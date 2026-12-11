@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "PPT presentation coach",
+    "description": "Open a PPTX, page through its slides, and read each slide's original PowerPoint speaker notes underneath.",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "key": "askScope",
+      "label": "追问范围",
+      "value": "只依据当时已展示页的讲稿与已讲原话",
+      "note": "翻页之前的页、下一句内容都不进入判断。"
+    },
+    {
+      "key": "maxQuestionChars",
+      "label": "追问长度上限",
+      "value": "60",
+      "note": "超过上限视为不合格，宁可这条不问。"
+    },
+    {
+      "key": "studySources",
+      "label": "研读取材",
+      "value": "整份课件讲稿 + 本场选中的参考文献",
+      "note": "研读与追问的取材范围不同，这是有意的。"
+    },
+    {
+      "key": "citationPolicy",
+      "label": "引文政策",
+      "value": "引文必须逐字命中来源，否则不显示",
+      "note": "核对由宿主执行，不依赖模型自述。"
+    },
+    {
+      "key": "askMaxTokens",
+      "label": "追问 token 预算",
+      "value": "180",
+      "note": "enable_thinking 固定为 false。"
+    },
+    {
+      "key": "studyMaxTokens",
+      "label": "研读 token 预算",
+      "value": "700",
+      "note": "研读单独预算，不占用追问额度。"
+    }
+  ],
+  "hooks": [
+    {
+      "id": "utterance.finalized",
+      "label": "定稿",
+      "when": "一句语音识别定稿",
+      "effect": "写入原话（页码、起止偏移），并记一条过程事件"
+    },
+    {
+      "id": "question.asked",
+      "label": "追问",
+      "when": "文字模型返回问题",
+      "effect": "写入追问（页码、时间、规则快照），右栏自动切到追问"
+    },
+    {
+      "id": "study.started",
+      "label": "研读开始",
+      "when": "追问产生后",
+      "effect": "后台启动研读，不阻塞录音"
+    },
+    {
+      "id": "study.completed",
+      "label": "研读完成",
+      "when": "研读返回并被核对",
+      "effect": "写入研读要点与核对结果，完成后按钮转绿"
+    },
+    {
+      "id": "citation.checked",
+      "label": "引文核对",
+      "when": "每条研读要点生成后",
+      "effect": "逐条在来源正文中查找引文，记录命中或丢弃"
+    }
+  ],
+  "citations": [
+    {
+      "id": "verbatim",
+      "label": "逐字命中",
+      "rule": "引文去掉首尾空白后，必须在所指标明来源的正文中逐字出现",
+      "onFail": "丢弃该条要点"
+    },
+    {
+      "id": "source-exists",
+      "label": "来源存在",
+      "rule": "来源必须是本场课件页码或本场导入的文献文件名",
+      "onFail": "丢弃该条要点"
+    },
+    {
+      "id": "insufficient",
+      "label": "证据不足",
+      "rule": "没有任何要点通过核对时，显示“证据不足”而不是空列表",
+      "onFail": "显示证据不足"
+    }
+  ]
+}

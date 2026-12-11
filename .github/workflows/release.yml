@@ -1,0 +1,59 @@
+name: Check and release
+on:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - if: startsWith(github.ref, 'refs/tags/')
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+      - run: pnpm build
+      - run: pnpm test
+      - name: Pack and verify installation
+        shell: bash
+        run: |
+          mkdir release-assets
+          pnpm pack --pack-destination release-assets
+          archive=$(realpath release-assets/*.tgz)
+          mkdir "$RUNNER_TEMP/install"
+          cd "$RUNNER_TEMP/install"
+          echo '{"private":true}' > package.json
+          pnpm add "$archive"
+          node "$GITHUB_WORKSPACE/scripts/check-install.mjs" "$PWD"
+          cd "$GITHUB_WORKSPACE/release-assets"
+          sha256sum *.tgz > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          name: release-assets
+          path: release-assets/
+          if-no-files-found: error
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: release-assets
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd release-assets
+          sha256sum -c SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" *.tgz SHA256SUMS --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes '下载下方 .tgz 附件，在 DeepSeek Harness 桌面端打开「插件 → 添加插件」，填入文件的本地绝对路径并启用。'

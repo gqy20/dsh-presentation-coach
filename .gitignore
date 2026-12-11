@@ -1,0 +1,9 @@
+node_modules/
+client.js
+.build-tmp/
+.pack/
+materials/
+.env
+.env.*
+__pycache__/
+release-assets/

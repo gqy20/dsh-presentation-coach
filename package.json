@@ -1,0 +1,65 @@
+{
+  "name": "dsh-presentation-coach",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "DeepSeek Harness 桌面端的 PPTX 演讲助手，支持讲者备注、实时字幕、现场追问、引用研读与录音回听。",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "AGENTS.md",
+    "definitions.json",
+    "host",
+    "locale/*.json",
+    "docs",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "tsc --noEmit && node scripts/build.mjs",
+    "build:client": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "clean": "node scripts/clean.mjs",
+    "test": "node --test tests/package.test.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.9",
+    "esbuild": "0.25.12",
+    "react": "^19.1.1",
+    "typescript": "^5.9.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gqy20/dsh-presentation-coach.git"
+  },
+  "homepage": "https://github.com/gqy20/dsh-presentation-coach#readme",
+  "packageManager": "pnpm@10.13.1"
+}
