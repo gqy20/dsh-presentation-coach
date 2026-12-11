@@ -4,6 +4,8 @@ DeepSeek Harness 桌面端插件：翻页看课件与讲稿，现场把说的话
 
 ## 安装
 
+在 DeepSeek Harness 桌面端打开「插件 → 添加插件」，选择 npm 官方源，输入 `dsh-presentation-coach` 并启用。
+
 从 [GitHub Releases](https://github.com/gqy20/dsh-presentation-coach/releases/latest) 下载附件中的 `.tgz`。打开 DeepSeek Harness 桌面端的「插件 → 添加插件」，填入安装包的本地绝对路径并启用。加载后从侧栏打开「演讲搭子」。
 
 自备一份 PPTX。Windows 安装 PowerPoint 时可显示原稿渲染；缺少 PowerPoint 时使用内置预览。实时转写、追问和研读需要为桌面宿主配置有对应模型权限的 `QIANWEN_API_KEY` 或 `DASHSCOPE_API_KEY`。使用这些功能时，音频和用于分析的文本会发送至千问服务。
@@ -35,3 +37,9 @@ DeepSeek Harness 桌面端插件：翻页看课件与讲稿，现场把说的话
 ## 放映预览
 
 没有 PowerPoint 时使用内置预览，复杂的旋转、渐变、图表和 SmartArt 可能与原稿有差异。
+
+## 发布新版本
+
+维护者在 npm 包的 Settings → Trusted publishing 中授权 GitHub Actions，仓库为 `gqy20/dsh-presentation-coach`，工作流文件为 `release.yml`，允许 `npm publish`。首次关联需要包维护者权限。
+
+更新 `package.json` 的版本并合入 `main`，在该提交上创建并推送同版本的 `vX.Y.Z` 标签。Actions 会构建、测试并安装检查打好的包，再将同一个 `.tgz` 发布到 npm 和 GitHub Release。Release 附带 SHA256SUMS。
