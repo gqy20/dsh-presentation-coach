@@ -1,3 +1,5 @@
+import { Icon } from './Controls';
+import { InspectorDialog } from './InspectorDialog';
 import * as React from 'react';
 import type { Translate } from '../i18n';
 import { getStudyRefs, setStudyRefs, subscribeStudyRefs } from '../live';
@@ -37,7 +39,7 @@ interface ReferenceFile {
   readonly title: string;
 }
 
-type Tab = 'rules' | 'hooks' | 'citations' | 'materials';
+type Tab = 'conventions' | 'rules' | 'hooks' | 'citations' | 'materials';
 
 export interface SettingsFocus {
   readonly tab: 'rules' | 'hooks' | 'citations' | 'materials';
@@ -51,7 +53,7 @@ export interface SettingsDialogProps {
   readonly focus?: SettingsFocus | null;
 }
 
-const TABS: readonly Tab[] = ['rules', 'hooks', 'citations', 'materials'];
+const TABS: readonly Tab[] = ['materials', 'rules', 'conventions', 'hooks', 'citations'];
 const FOLLOW_UP_KEY = 'askScope';
 
 export function SettingsDialog({ t, open, onClose, focus }: SettingsDialogProps): React.ReactElement | null {
@@ -65,18 +67,6 @@ export function SettingsDialog({ t, open, onClose, focus }: SettingsDialogProps)
   // import, checkbox, reopen, and deck switch all see the same selection.
   const selected = React.useSyncExternalStore(subscribeStudyRefs, getStudyRefs, getStudyRefs);
   const fileRef = React.useRef<HTMLInputElement | null>(null);
-
-  React.useEffect(() => {
-    if (!open) return undefined;
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -168,19 +158,8 @@ export function SettingsDialog({ t, open, onClose, focus }: SettingsDialogProps)
   if (!open) return null;
 
   return (
-    <div className="dshtl-modal" role="presentation" onMouseDown={(event) => {
-      if (event.target === event.currentTarget) onClose();
-    }}>
-      <div className="dshtl-modal-card" role="dialog" aria-modal="true" aria-label={t('settings.title')}>
-        <header className="dshtl-modal-head">
-          <span className="dshtl-modal-title">{t('settings.title')}</span>
-          <button type="button" className="dshtl-dismiss" onClick={onClose} aria-label={t('settings.close')}>
-            ×
-          </button>
-        </header>
-
-        <div className="dshtl-modal-body">
-          <nav className="dshtl-modal-side" aria-label={t('settings.title')}>
+    <InspectorDialog title={t('settings.title')} heading={t('settings.tab.' + tab)}
+      closeLabel={t('settings.close')} onClose={onClose} navigation={<>
             {TABS.map((key) => (
               <button
                 key={key}
@@ -189,18 +168,13 @@ export function SettingsDialog({ t, open, onClose, focus }: SettingsDialogProps)
                 aria-current={tab === key ? 'true' : undefined}
                 onClick={() => setTab(key)}
               >
-                {t(`settings.tab.${key}`)}
+                <Icon name={key}/>{t(`settings.tab.${key}`)}
               </button>
             ))}
-          </nav>
-
-          <section className="dshtl-modal-scroll">
+      </>}>
+            {tab === 'conventions' && <pre className="dshtl-pre">{definitions?.conventions ?? t('settings.loading')}</pre>}
             {tab === 'rules' && (
               <>
-                <h3 className="dshtl-section-title">{t('settings.conventions')}</h3>
-                <pre className="dshtl-pre">{definitions?.conventions ?? t('settings.loading')}</pre>
-
-                <h3 className="dshtl-section-title">{t('settings.rules')}</h3>
                 <div className="dshtl-rows">
                   {(definitions?.rules ?? []).map((rule) => (
                     <div className="dshtl-row" key={rule.key}>
@@ -232,7 +206,6 @@ export function SettingsDialog({ t, open, onClose, focus }: SettingsDialogProps)
 
             {tab === 'hooks' && (
               <>
-                <h3 className="dshtl-section-title">{t('settings.hooks')}</h3>
                 <div className="dshtl-rows">
                   {(definitions?.hooks ?? []).map((hook) => (
                     <div className="dshtl-row" key={hook.id} id={`dshtl-def-${hook.id}`}>
@@ -252,7 +225,6 @@ export function SettingsDialog({ t, open, onClose, focus }: SettingsDialogProps)
 
             {tab === 'citations' && (
               <>
-                <h3 className="dshtl-section-title">{t('settings.citations')}</h3>
                 <div className="dshtl-rows">
                   {(definitions?.citations ?? []).map((citation) => (
                     <div className="dshtl-row" key={citation.id}>
@@ -271,7 +243,6 @@ export function SettingsDialog({ t, open, onClose, focus }: SettingsDialogProps)
 
             {tab === 'materials' && (
               <>
-                <h3 className="dshtl-section-title">{t('settings.materials')}</h3>
                 <div className="dshtl-modal-actions">
                   <button type="button" className="dshtl-btn" onClick={() => fileRef.current?.click()}>
                     {t('settings.addReference')}
@@ -314,9 +285,6 @@ export function SettingsDialog({ t, open, onClose, focus }: SettingsDialogProps)
                 )}
               </>
             )}
-          </section>
-        </div>
-      </div>
-    </div>
+    </InspectorDialog>
   );
 }

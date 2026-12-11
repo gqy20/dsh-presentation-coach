@@ -11,9 +11,9 @@ import {
 import { SettingsDialog } from '../components/SettingsDialog';
 import type { SettingsFocus } from '../components/SettingsDialog';
 import { SessionsDialog } from '../components/SessionsDialog';
-import { LiveBar, LiveRail } from '../components/LivePanel';
+import { LiveBar, LiveCaption, LiveRail } from '../components/LivePanel';
 import { NotesPane } from '../components/NotesPane';
-import { PanelIcon } from '../components/PanelIcon';
+import { IconAction, Icon } from '../components/Controls';
 import { SlideCanvas } from '../components/SlideCanvas';
 import { detachSession, setDeckSlides, setLivePage, setPageContext, setReportDeck, setStudyRefs } from '../live';
 import { slideImageUrl } from '../render';
@@ -137,8 +137,8 @@ export function DeckPanel({ t }: DeckPanelProps): React.ReactElement {
   }, [pageDraft, index, total]);
 
   const aspect = deck === null ? 9 / 16 : deck.slideHeightEmu / deck.slideWidthEmu;
-  const availableWidth = Math.max(160, measured.width - 48);
-  const availableHeight = Math.max(90, measured.height - 24);
+  const availableWidth = Math.max(160, measured.width);
+  const availableHeight = Math.max(90, measured.height);
   const slideWidth = Math.max(120, Math.min(availableWidth, availableHeight / aspect));
   const renderedDeckId =
     state.renderer === 'powerpoint' && state.render?.state === 'ready' ? state.render.deckId : null;
@@ -177,31 +177,15 @@ export function DeckPanel({ t }: DeckPanelProps): React.ReactElement {
       <style>{STYLES}</style>
 
       <header className="dshtl-header">
-        <div className="dshtl-brand">
-          <span className="dshtl-brand-icon">
-            <PanelIcon size={18} />
-          </span>
-          <span className="dshtl-title">{t('app.title')}</span>
+        <h1 className="dshtl-title" title={deck?.fileName}>{deck?.fileName ?? t('app.title')}</h1>
+        <div className="dshtl-tools">
+          {deck && <>
+            <IconAction icon="folder" label={t('action.replace')} onClick={choose}/>
+            <LiveBar t={t} page={index + 1} deckName={deck.fileName} slideCount={total} onJumpPage={page => setSlideIndex(page - 1)}/>
+          </>}
+          <IconAction icon="records" label={t('records.title')} onClick={() => setRecordsOpen(true)}/>
+          <IconAction icon="settings" label={t('settings.open')} onClick={() => setSettingsOpen(true)}/>
         </div>
-        <span className="dshtl-header-spacer" />
-
-        {deck !== null && (
-          <>
-            <span className="dshtl-file" title={deck.fileName}>
-              <span className="dshtl-file-name">{deck.fileName}</span>
-            </span>
-            <button type="button" className="dshtl-btn" onClick={choose}>
-              {t('action.replace')}
-            </button>
-          </>
-        )}
-        {deck === null && !loading && null}
-        <button type="button" className="dshtl-btn dshtl-btn-ghost" onClick={() => setRecordsOpen(true)}>
-          {t('records.title')}
-        </button>
-        <button type="button" className="dshtl-btn dshtl-btn-ghost" onClick={() => setSettingsOpen(true)}>
-          {t('settings.open')}
-        </button>
         {fileField}
       </header>
 
@@ -213,7 +197,7 @@ export function DeckPanel({ t }: DeckPanelProps): React.ReactElement {
             ) : (
               <>
                 <button type="button" className="dshtl-btn dshtl-btn-primary dshtl-btn-lg" onClick={choose}>
-                  {t('action.open')}
+                  <Icon name="folder"/>{t('action.open')}
                 </button>
                 <p className="dshtl-empty-hint">{t('empty.hint')}</p>
                 {state.error !== null && (
@@ -254,7 +238,7 @@ export function DeckPanel({ t }: DeckPanelProps): React.ReactElement {
               aria-label={t('action.prev')}
               title={t('action.prev')}
             >
-              ←
+              <Icon name="prev"/>
             </button>
             <div className="dshtl-pager-count">
               <input
@@ -281,18 +265,14 @@ export function DeckPanel({ t }: DeckPanelProps): React.ReactElement {
               aria-label={t('action.next')}
               title={t('action.next')}
             >
-              →
+              <Icon name="next"/>
             </button>
           </div>
 
-            <LiveBar
-              t={t}
-              page={index + 1}
-              deckName={deck.fileName}
-              slideCount={total}
-              onJumpPage={(page) => setSlideIndex(page - 1)}
-            />
-            {slide !== undefined && <NotesPane slide={slide} t={t} />}
+            <div className="dshtl-footer">
+              <LiveCaption t={t} page={index + 1}/>
+              {slide && slide.notes.length > 0 && <NotesPane slide={slide} t={t}/>}
+            </div>
           </main>
           <LiveRail
             t={t}

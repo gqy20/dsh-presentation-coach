@@ -1,6 +1,6 @@
 {
   "name": "dsh-presentation-coach",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "description": "DeepSeek Harness 桌面端的 PPTX 演讲助手，支持讲者备注、实时字幕、现场追问、引用研读与录音回听。",

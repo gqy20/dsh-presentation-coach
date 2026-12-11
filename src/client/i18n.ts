@@ -15,6 +15,12 @@ export type Translate = (key: string, params?: Record<string, string | number>) 
 
 export const DICTIONARIES: Record<'zh' | 'en', Dictionary> = {
   zh: {
+    'live.caption': '字幕',
+    'live.captionEmpty': '等待发言',
+    'rail.speech': '讲解',
+    'rail.page': '第 {page} 页',
+    'settings.tab.conventions': '项目约定',
+    'records.sessions': '场次',
     'panel.label': '演讲搭子',
     'app.title': 'PPT 演讲搭子',
     'action.open': '打开课件',
@@ -83,6 +89,12 @@ export const DICTIONARIES: Record<'zh' | 'en', Dictionary> = {
     'records.noRules': '没有规则快照',
   },
   en: {
+    'live.caption': 'Captions',
+    'live.captionEmpty': 'Waiting for speech',
+    'rail.speech': 'Speech',
+    'rail.page': 'Slide {page}',
+    'settings.tab.conventions': 'Conventions',
+    'records.sessions': 'Sessions',
     'panel.label': 'Presentation coach',
     'app.title': 'PPT presentation coach',
     'action.open': 'Open deck',

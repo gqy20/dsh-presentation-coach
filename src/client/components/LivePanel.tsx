@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { Icon, IconAction } from './Controls';
 import type { LogEntry } from '../live';
 import type { Translate } from '../i18n';
 import {
@@ -10,7 +11,6 @@ import {
   startFromMic,
   stopLive,
   subscribeLive,
-  toggleFollow,
 } from '../live';
 
 export interface LiveProps {
@@ -88,56 +88,14 @@ export function LiveBar({ t, page, deckName, slideCount }: LiveProps): React.Rea
   const input = React.useRef<HTMLInputElement | null>(null);
   const busy = live.phase === 'starting' || live.phase === 'stopping';
 
-  const status =
-    live.phase === 'live'
-      ? `${t('live.recording')} · ${t('live.page')} ${String(page)}`
-      : live.phase === 'starting'
-        ? t('live.connecting')
-        : live.phase === 'error'
-          ? `${t('live.error')}：${live.error ?? ''}`
-          : t('live.idle');
-
   return (
-    <div className="dshtl-livebar">
-      <span
-        className={live.phase === 'live' ? 'dshtl-live-dot is-live' : 'dshtl-live-dot'}
-        role="img"
-        aria-label={status}
-        title={status}
-      />
-
-      {live.partial !== null && (
-        <span className="dshtl-live-partial" aria-live="polite">
-          {live.partial.text}
-        </span>
-      )}
-
-      <span className="dshtl-livebar-spacer" />
-
-      {live.phase === 'idle' || live.phase === 'error' ? (
-        <>
-          <button type="button" className="dshtl-btn" onClick={() => input.current?.click()}>
-            {t('live.choose')}
-          </button>
-          <button type="button" className="dshtl-btn" onClick={() => void startFromMic()}>
-            {t('live.mic')}
-          </button>
-        </>
-      ) : (
-        <button type="button" className="dshtl-btn" onClick={() => void stopLive()} disabled={busy}>
-          {t('live.stop')}
-        </button>
-      )}
-
-      <button
-        type="button"
-        className="dshtl-btn dshtl-btn-ghost"
-        disabled={live.saving || live.utterances.length === 0}
-        onClick={() => void persistReport({ fileName: deckName, slides: slideCount })}
-      >
-        {live.reportFile === null ? t('live.report') : t('live.reported')}
-      </button>
-
+    <>
+      {live.phase === 'idle' || live.phase === 'error' ? <>
+        <IconAction label={t('live.choose')} icon="audio" onClick={() => input.current?.click()}/>
+        <IconAction label={t('live.mic')} icon="mic" onClick={() => void startFromMic()}/>
+      </> : <IconAction icon="stop" label={t('live.stop')} data-recording="true" disabled={busy} onClick={() => void stopLive()}/>}
+      {live.utterances.length > 0 && <IconAction label={live.reportFile ? t('live.reported') : t('live.report')}
+        icon={live.reportFile ? 'saved' : 'save'} disabled={live.saving} onClick={() => void persistReport({ fileName: deckName, slides: slideCount })}/>}
       <input
         ref={input}
         type="file"
@@ -149,8 +107,19 @@ export function LiveBar({ t, page, deckName, slideCount }: LiveProps): React.Rea
           if (file !== undefined) void startFromFile(file);
         }}
       />
-    </div>
+    </>
   );
+}
+
+export function LiveCaption({ t, page }: { t: Translate; page: number }) {
+  const live = useLiveState();
+  const last = live.utterances.filter(line => line.page === page).at(-1);
+  const text = live.partial?.page === page ? live.partial.text : last?.text;
+  return <section className="dshtl-caption">
+    <h2>{t('live.caption')}{live.phase === 'live' && <small>{t('live.recording')}</small>}</h2>
+    {live.error && <p role="alert">{live.error}</p>}
+    <p className={text ? '' : 'dshtl-muted'}>{text ?? t('live.captionEmpty')}</p>
+  </section>;
 }
 
 type Tab = 'transcript' | 'study' | 'process';
@@ -197,44 +166,22 @@ export function LiveRail({ t, page, onJumpPage, onLocateHook = () => undefined }
     .filter((item) => item.studyId !== null)
     .map((item) => ({ item, study: item.studyId === null ? undefined : live.studies[item.studyId] }))
     .filter((entry) => entry.study !== undefined && (scopedPage === null || entry.item.page === scopedPage));
-  const logs = live.logs;
+  const logs = live.logs.filter(entry => entry.page == null || entry.page === scopedPage);
+  const ready = studies.some(({ study }) => study?.state === 'ready' && study.points.length > 0);
 
   return (
     <aside className="dshtl-rail" aria-label={t('rail.title')}>
-      {question !== undefined && (
-        <button
-          type="button"
-          className="dshtl-question-strip"
-          onClick={() => onJumpPage(question.page)}
-          title={question.text}
-        >
-          <span className="dshtl-question-strip-head">
-            <span className="dshtl-question-label">{t('rail.questions')}</span>
-            <span className="dshtl-question-sep" aria-hidden="true">·</span>
-            <span>第 {question.page} 页</span>
-            <span className="dshtl-question-sep" aria-hidden="true">·</span>
-            <span
-              className="dshtl-time"
-              role="button"
-              tabIndex={0}
-              onClick={(event) => {
-                event.stopPropagation();
-                void replayUtterance(question.refs.at(-1) ?? '');
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.stopPropagation();
-                  void replayUtterance(question.refs.at(-1) ?? '');
-                }
-              }}
-            >
-              {clock(question.atMs)}
-            </span>
-          </span>
-          <span className="dshtl-question-strip-text">{question.text}</span>
+      <div className="dshtl-question-head">
+        <h2>{question ? t('rail.questions') : t('rail.speech')}</h2>
+        <button type="button" className="dshtl-origin" onClick={() => onJumpPage(scopedPage ?? page)}>
+          {t('rail.page', { page: scopedPage ?? page })}
         </button>
-      )}
-
+        {question && <>· <button type="button" className="dshtl-time" title={t('rail.replay')}
+          onClick={() => void replayUtterance(question.refs.at(-1) ?? '')}>{clock(question.atMs)}</button></>}
+        <IconAction icon={pinned === null ? 'pin' : 'pinned'} aria-pressed={pinned !== null}
+          label={pinned === null ? t('rail.pinCurrent') : t('rail.follow')} onClick={() => pinPage(pinned === null ? page : null)}/>
+      </div>
+      {question && <p className="dshtl-question-strip-text">{question.text}</p>}
       <div className="dshtl-tabs" role="tablist">
         {(['transcript', 'study', 'process'] as const).map((key) => (
           <button
@@ -242,40 +189,14 @@ export function LiveRail({ t, page, onJumpPage, onLocateHook = () => undefined }
             type="button"
             role="tab"
             aria-selected={tab === key}
+            data-ready={key === 'study' && ready}
             className={tab === key ? 'dshtl-tab is-active' : 'dshtl-tab'}
             onClick={() => setTab(key)}
           >
-            {key === 'transcript' ? t('rail.transcript') : key === 'study' ? t('rail.study') : '过程'}
+            {key === 'study' && ready && <Icon name="saved"/>}
+            {key === 'transcript'  ? t('rail.transcript') : key === 'study' ? t('rail.study') : '过程'}
           </button>
         ))}
-      </div>
-
-      <div className="dshtl-tabline">
-        <button
-          type="button"
-          className={live.follow ? 'dshtl-chip is-active' : 'dshtl-chip'}
-          onClick={() => toggleFollow()}
-        >
-          {t('rail.follow')}
-        </button>
-        <button
-          type="button"
-          className={pinned === null ? 'dshtl-pin' : 'dshtl-pin is-active'}
-          aria-pressed={pinned !== null}
-          aria-label={pinned === null ? t('rail.pinCurrent') : t('rail.pinned', { page: pinned })}
-          title={pinned === null ? t('rail.pinCurrent') : t('rail.pinned', { page: pinned })}
-          onClick={() => pinPage(pinned === null ? page : null)}
-        >
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path
-              d="M9 3.5h6l-.8 6.2 3.3 3.1v1.7H6.5v-1.7l3.3-3.1L9 3.5Z"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinejoin="round"
-            />
-            <path d="M12 14.5V21" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-          </svg>
-        </button>
       </div>
 
       <div className="dshtl-railbody">

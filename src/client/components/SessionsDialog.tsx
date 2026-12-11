@@ -1,3 +1,4 @@
+import { InspectorDialog } from './InspectorDialog';
 import * as React from 'react';
 import type { Translate } from '../i18n';
 
@@ -70,18 +71,6 @@ export function SessionsDialog({ t, open, onClose }: SessionsDialogProps): React
   const player = React.useRef<HTMLAudioElement | null>(null);
 
   React.useEffect(() => {
-    if (!open) return undefined;
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
-
-  React.useEffect(() => {
     if (!open) return;
     let cancelled = false;
     void (async () => {
@@ -126,12 +115,11 @@ export function SessionsDialog({ t, open, onClose }: SessionsDialogProps): React
   const replay = React.useCallback((startMs: number): void => {
     const name = audioName(report?.audioFile);
     if (name === null) return;
-    player.current?.pause();
-    const audio = new Audio(`/dsh-presentation-coach/audio?name=${encodeURIComponent(name)}`);
+    const audio = player.current;
+    if (!audio) return;
     audio.currentTime = Math.max(0, startMs / 1000);
-    player.current = audio;
-    void audio.play();
-  }, [report]);
+    void audio.play().catch(() => setError(t('records.noAudio')));
+  }, [report, t]);
 
   if (!open) return null;
 
@@ -139,24 +127,8 @@ export function SessionsDialog({ t, open, onClose }: SessionsDialogProps): React
   const studies = Object.values(report?.studies ?? {});
 
   return (
-    <div
-      className="dshtl-modal"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div className="dshtl-modal-card" role="dialog" aria-modal="true" aria-label={t('records.title')}>
-        <header className="dshtl-modal-head">
-          <span className="dshtl-modal-title">{t('records.title')}</span>
-          <button type="button" className="dshtl-dismiss" onClick={onClose} aria-label={t('settings.close')}>
-            ×
-          </button>
-        </header>
-
-        <div className="dshtl-modal-body">
-          <nav className="dshtl-modal-side" aria-label={t('records.title')}>
-            {sessions.length === 0 && <p className="dshtl-modal-empty">{t('records.empty')}</p>}
+    <InspectorDialog title={t('records.title')} heading={report?.deck?.fileName ?? t('records.sessions')}
+      closeLabel={t('settings.close')} onClose={onClose} navigation={<>
             {sessions.map((session) => (
               <button
                 key={session.id}
@@ -165,35 +137,19 @@ export function SessionsDialog({ t, open, onClose }: SessionsDialogProps): React
                 onClick={() => setSelected(session.id)}
                 title={session.deck?.fileName ?? session.id}
               >
-                {session.deck?.fileName ?? session.id}
+                <span>{session.deck?.fileName ?? session.id}</span>
+                {session.savedAt && <small>{new Date(session.savedAt).toLocaleString()}</small>}
               </button>
             ))}
-          </nav>
-
-          <section className="dshtl-modal-scroll">
+      </>}>
             {error !== null && <p className="dshtl-modal-empty">{error}</p>}
             {report === null ? (
-              <p className="dshtl-modal-empty">{t('records.pick')}</p>
+              <p className="dshtl-modal-empty">{sessions.length > 0 ? t('records.pick') : t('records.empty')}</p>
             ) : (
               <>
-                <h3 className="dshtl-section-title">{t('records.summary')}</h3>
-                <div className="dshtl-rows">
-                  <div className="dshtl-row">
-                    <span className="dshtl-row-label">{t('records.deck')}</span>
-                    <span className="dshtl-row-value">{report.deck?.fileName ?? '—'}</span>
-                  </div>
-                  <div className="dshtl-row">
-                    <span className="dshtl-row-label">{t('records.savedAt')}</span>
-                    <span className="dshtl-row-value">{report.savedAt ?? '—'}</span>
-                  </div>
-                  <div className="dshtl-row">
-                    <span className="dshtl-row-label">{t('records.audio')}</span>
-                    <span className="dshtl-row-value dshtl-row-path">
-                      {audioName(report.audioFile) ?? t('records.noAudio')}
-                    </span>
-                  </div>
-                </div>
-
+                <p className="dshtl-record-date">{report.savedAt && new Date(report.savedAt).toLocaleString()}</p>
+                {audioName(report.audioFile) && <audio controls preload="metadata" ref={player}
+                  src={'/dsh-presentation-coach/audio?name=' + encodeURIComponent(audioName(report.audioFile)!)} />}
                 <h3 className="dshtl-section-title">{t('rail.transcript')}</h3>
                 {(report.utterances ?? []).length === 0 ? (
                   <p className="dshtl-modal-empty">{t('rail.empty.transcript')}</p>
@@ -201,7 +157,7 @@ export function SessionsDialog({ t, open, onClose }: SessionsDialogProps): React
                   <div className="dshtl-rows">
                     {(report.utterances ?? []).map((line) => (
                       <div className="dshtl-row" key={line.id}>
-                        <button type="button" className="dshtl-time" onClick={() => replay(line.startMs)}>
+                        <button type="button" className="dshtl-time" disabled={!audioName(report.audioFile)} onClick={() => replay(line.startMs)}>
                           {clock(line.startMs)}
                         </button>
                         <span className="dshtl-row-value">
@@ -219,7 +175,7 @@ export function SessionsDialog({ t, open, onClose }: SessionsDialogProps): React
                   <div className="dshtl-rows">
                     {(report.questions ?? []).map((question) => (
                       <div className="dshtl-row" key={question.id}>
-                        <button type="button" className="dshtl-time" onClick={() => replay(question.atMs)}>
+                        <button type="button" className="dshtl-time" disabled={!audioName(report.audioFile)} onClick={() => replay(question.atMs)}>
                           {clock(question.atMs)}
                         </button>
                         <span className="dshtl-row-value">
@@ -262,9 +218,6 @@ export function SessionsDialog({ t, open, onClose }: SessionsDialogProps): React
                 )}
               </>
             )}
-          </section>
-        </div>
-      </div>
-    </div>
+    </InspectorDialog>
   );
 }

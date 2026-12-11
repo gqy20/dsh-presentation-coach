@@ -20,7 +20,7 @@ const result = await build({
   format: 'cjs',
   platform: 'browser',
   target: ['chrome120'],
-  external: ['react'],
+  external: ['react', '@deepseek-ai/dsh-client-ui-primitives'],
   jsx: 'transform',
   jsxFactory: 'React.createElement',
   jsxFragment: 'React.Fragment',
