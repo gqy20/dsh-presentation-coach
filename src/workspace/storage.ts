@@ -1,0 +1,42 @@
+import type { Evidence } from './evidence'
+import type { DefinitionId } from './definitions'
+
+export type TraceEvent = {
+  at: number
+  kind: 'hook' | 'rule' | 'check' | 'result' | 'warning'
+  title: string
+  detail: string
+  definition?: DefinitionId
+  ruleSnapshot?: string
+}
+export type Line = { id: string; text: string; page: number; begin: number; end: number; question?: string; result?: string; evidence?: Evidence[]; sourceName?: string; error?: string; trace?: TraceEvent[] }
+type Visit = { page: number; at: number }
+export type Report = { id: string; title: string; lines: Line[]; visits: Visit[] }
+export function stamp(ms: number) {
+  const seconds = Math.floor(ms / 1000)
+  return [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, '0')).join(':')
+}
+
+const database = new Promise<IDBDatabase>((resolve, reject) => {
+  const req = indexedDB.open('presentation-coach-v1', 1)
+  req.onupgradeneeded = () => req.result.createObjectStore('local')
+  req.onsuccess = () => resolve(req.result)
+  req.onerror = () => reject(req.error)
+})
+export async function read<T>(key: string): Promise<T | undefined> {
+  const db = await database
+  return new Promise((resolve, reject) => {
+    const r = db.transaction('local').objectStore('local').get(key)
+    r.onsuccess = () => resolve(r.result)
+    r.onerror = () => reject(r.error)
+  })
+}
+export async function save(key: string, value: unknown) {
+  const db = await database
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('local','readwrite')
+    tx.objectStore('local').put(value, key)
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error)
+  })
+}

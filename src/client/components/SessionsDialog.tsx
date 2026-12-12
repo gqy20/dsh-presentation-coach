@@ -76,7 +76,7 @@ function StudyEvidence({ study, t }: { study: NonNullable<RecordedReport['studie
   </div>;
 }
 
-function ReportDetail({ id, t }: { id: string; t: Translate }) {
+export function ReportDetail({ id, t }: { id: string; t: Translate }) {
   const [report, setReport] = React.useState<RecordedReport | null>(null);
   const [failed, setFailed] = React.useState(false);
   const [attempt, setAttempt] = React.useState(0);

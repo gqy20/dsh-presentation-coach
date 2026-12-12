@@ -2,7 +2,7 @@
 //
 // esbuild emits a CommonJS bundle with `react` left external; `wrap.mjs` gives
 // it the loader factory shape the Client module table expects.
-import { readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
@@ -12,18 +12,32 @@ const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
 const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'));
 const outfile = resolve(root, 'client.js');
 
+const assets = resolve(root, 'workspace-assets');
+await mkdir(assets, { recursive: true });
+await Promise.all([
+  build({ entryPoints: ['src/workspace/host.ts'], bundle: true, platform: 'node', format: 'cjs',
+    target: 'node22', outfile: resolve(assets, 'host.cjs'), external: ['ws'] }),
+  build({ entryPoints: ['src/workspace/pdf-engine.ts'], bundle: true, format: 'esm',
+    target: 'chrome130', outfile: resolve(assets, 'pdf.js') }),
+  copyFile(fileURLToPath(import.meta.resolve('pdfjs-dist/build/pdf.worker.min.mjs')), resolve(assets, 'worker.mjs')),
+  ...['capture.js', 'client.css'].map(name => copyFile(resolve(root, 'src/workspace', name), resolve(assets, name))),
+  copyFile(resolve(root, 'scripts/import-powerpoint.ps1'), resolve(assets, 'import-powerpoint.ps1')),
+]);
 const result = await build({
   absWorkingDir: root,
-  entryPoints: [resolve(root, 'src/client/index.tsx')],
+  entryPoints: [resolve(root, 'src/workspace/launcher.ts')],
   bundle: true,
   write: false,
   format: 'cjs',
   platform: 'browser',
   target: ['chrome120'],
-  external: ['react', '@deepseek-ai/dsh-client-ui-primitives'],
-  jsx: 'transform',
-  jsxFactory: 'React.createElement',
-  jsxFragment: 'React.Fragment',
+  external: ['react', 'react/jsx-runtime', 'react-dom/client', '@deepseek-ai/dsh-client-ui-primitives'],
+  jsx: 'automatic',
+  define: {
+    coachHookSource: JSON.stringify(await readFile(resolve(root,'src/workspace/hooks.ts'),'utf8')),
+    coachEvidenceSource: JSON.stringify(await readFile(resolve(root,'src/workspace/evidence.ts'),'utf8')),
+    coachProjectText: JSON.stringify(await readFile(resolve(root,'AGENTS.md'),'utf8')),
+  },
   legalComments: 'none',
   charset: 'utf8',
   minify: false,

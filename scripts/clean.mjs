@@ -4,4 +4,4 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
 await rm(resolve(root, 'client.js'), { force: true });
-console.log('removed client.js');
+await rm(resolve(root, 'workspace-assets'), { recursive: true, force: true });

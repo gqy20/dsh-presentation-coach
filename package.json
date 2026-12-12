@@ -1,6 +1,6 @@
 {
   "name": "@gqy20/dsh-presentation-coach",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "type": "module",
   "description": "DeepSeek Harness 桌面端的 PPTX 演讲助手，支持讲者备注、实时字幕、现场追问、引用研读与录音回听。",
   "exports": {
@@ -18,7 +18,8 @@
     "host",
     "locale/*.json",
     "docs",
-    "icon.svg"
+    "icon.svg",
+    "workspace-assets"
   ],
   "dsh": {
     "bundle": {
@@ -45,8 +46,13 @@
     "ws": "^8.18.0"
   },
   "devDependencies": {
+    "@types/node": "^22.20.8",
     "@types/react": "^19.1.9",
+    "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
     "esbuild": "0.25.12",
+    "pdfjs-dist": "5.4.624",
+    "playwright-core": "1.65.2",
     "react": "^19.1.1",
     "typescript": "^5.9.2"
   },

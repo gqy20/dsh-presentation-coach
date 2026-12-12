@@ -1,0 +1,182 @@
+import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { importSlides } from './powerpoint'
+import { instructions } from './definitions'
+import WebSocket from 'ws'
+import { matchEvidence, type Source } from './evidence'
+
+export const name = 'dsh-presentation-coach'
+export const inject = ['webServer']
+const base = '/dsh-presentation-coach/workspace'
+const asrModel = 'qwen-audio-3.0-realtime-plus'
+const chatModel = 'qwen3.8-max'
+type Caption = { text: string; final: boolean; begin: number; end: number }
+type Stage = 'connecting' | 'ready' | 'finishing' | 'finished' | 'failed'
+
+class Recognition {
+  readonly id = randomUUID()
+  readonly events: Caption[] = []
+  stage: Stage = 'connecting'
+  error = ''
+  lastUse = Date.now()
+  private socket: WebSocket
+  private utterances = new Map<string, { begin: number; end: number }>()
+  private finishTimer?: ReturnType<typeof setTimeout>
+  private timeout?: ReturnType<typeof setTimeout>
+  constructor(key: string) {
+    const domain = key.startsWith('sk-sp-') ? 'token-plan.maas.qianwenaiapi.com' : 'maas.qianwenaiapi.com'
+    this.socket = new WebSocket('wss://' + domain + '/api-ws/v1/realtime?model=' + asrModel, {
+      headers: { Authorization: 'Bearer ' + key }, handshakeTimeout: 15000,
+    })
+    this.socket.on('error', () => this.fail('千问实时识别连接失败'))
+    this.socket.on('close', () => { if (this.stage !== 'finished') this.fail('千问实时识别连接已关闭') })
+    this.socket.on('open', () => this.send({ type:'session.update', session:{
+      modalities:['text'], input_audio_format:'pcm', input_audio_transcription:{model:'gummy-realtime-v1'},
+      turn_detection:{type:'server_vad',threshold:0.5,silence_duration_ms:600,create_response:false},
+    } }))
+    this.socket.on('message', data => {
+      try {
+        const message = JSON.parse(data.toString())
+        const event = message.type
+        if (event === 'session.updated') this.stage = 'ready'
+        const id = message.item_id
+        if (event === 'input_audio_buffer.speech_started') {
+          clearTimeout(this.finishTimer)
+          this.utterances.set(id, {begin:message.audio_start_ms, end:0})
+        }
+        const timing = this.utterances.get(id)
+        if (event === 'input_audio_buffer.speech_stopped' && timing) timing.end = message.audio_end_ms
+        if (event === 'conversation.item.input_audio_transcription.delta' ||
+          event === 'conversation.item.input_audio_transcription.completed') {
+          const final = event.endsWith('.completed')
+          const text = final ? message.transcript : (message.text ?? '') + (message.stash ?? message.delta ?? '')
+          if (text) this.events.push({text,final,begin:timing?.begin ?? 0,end:timing?.end ?? 0})
+          if (final) { this.utterances.delete(id); this.settle() }
+        }
+        if (event === 'error' || event === 'conversation.item.input_audio_transcription.failed') this.fail('识别失败：' + (message.error?.message ?? event))
+      } catch { this.fail('实时识别返回了无效事件') }
+    })
+  }
+  private send(event: object) { this.socket.send(JSON.stringify(event)) }
+  private settle() {
+    if (this.stage !== 'finishing' || this.utterances.size) return
+    clearTimeout(this.finishTimer)
+    this.finishTimer = setTimeout(() => {
+      clearTimeout(this.timeout); this.stage = 'finished'; this.socket.close()
+    }, 1800)
+  }
+  fail(message: string) {
+    if (!this.error) this.error = message
+    clearTimeout(this.timeout); clearTimeout(this.finishTimer)
+    this.stage = 'failed'
+    if (this.socket.readyState !== WebSocket.CLOSED) this.socket.terminate()
+  }
+  audio(data: Buffer) {
+    if (this.stage !== 'ready') throw new Error('当前会话未就绪')
+    this.send({type:'input_audio_buffer.append', audio:data.toString('base64')})
+  }
+  finish() {
+    if (this.stage !== 'ready') return
+    this.stage = 'finishing'
+    this.send({type:'input_audio_buffer.append',audio:Buffer.alloc(32000).toString('base64')})
+    this.timeout=setTimeout(()=>this.fail('等待最后一句转写超时'),20000)
+    this.settle()
+  }
+}
+
+async function body(req: IncomingMessage, limit: number) {
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of req) {
+    size += chunk.length
+    if (size > limit) throw new Error('输入超过本次处理上限')
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks)
+}
+
+async function analyze(mode: keyof typeof instructions, input: { sources?: Source[] }, key: string, model: string) {
+  const domain = key.startsWith('sk-sp-') ? 'token-plan.cn-beijing.maas.aliyuncs.com' : 'maas.qianwenaiapi.com'
+  const result = await fetch('https://' + domain + '/compatible-mode/v1/chat/completions', {
+    method: 'POST', signal: AbortSignal.timeout(mode === 'question' ? 15000 : 40000),
+    headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model, enable_thinking: false, max_tokens: mode === 'question' ? 180 : 700,
+      messages: [{ role: 'system', content: instructions[mode] },
+        { role: 'user', content: JSON.stringify(input) }] }),
+  })
+  if (!result.ok) throw new Error('千问分析服务 HTTP ' + result.status)
+  const answer = (await result.json()).choices?.[0]?.message?.content?.trim()
+  if (typeof answer !== 'string') throw new Error('模型未返回正文')
+  const value = JSON.parse(answer.replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/g, ''))
+  if (mode === 'research') {
+    const evidence = matchEvidence(input.sources ?? [], value.evidence)
+    if (!evidence.length) return { answer:'这次研读没有找到可逐字核对的引用，请检查补充材料。', evidence }
+    if (typeof value.answer !== 'string') throw new Error('研读未返回解析')
+    return { answer:value.answer, evidence }
+  }
+  if (typeof value.question !== 'string') throw new Error('现场追问格式错误')
+  return { question: value.question.trim() }
+}
+
+type Host = { effect: (setup: () => () => void) => void; webServer: { register: (route: {
+  kind: string; path: string; handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>
+}) => () => void } }
+export function apply(ctx: Host, config: { chatModel?: string } = {}) {
+  const sessions = new Map<string, Recognition>()
+  const assets: Record<string, [string, string]> = {
+    'pdf.js': ['pdf.js', 'text/javascript'], 'client.css': ['client.css', 'text/css'],
+    'worker.mjs': ['worker.mjs', 'text/javascript'], 'capture.js': ['capture.js', 'text/javascript'],
+  }
+  ctx.effect(() => {
+    const timer = setInterval(() => {
+      for (const [id, session] of sessions) if (Date.now() - session.lastUse > 120000) {
+        session.fail('会话已过期'); sessions.delete(id)
+      }
+    }, 30000)
+    return () => { clearInterval(timer); for (const s of sessions.values()) s.fail('插件已卸载'); sessions.clear() }
+  })
+  ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: base, async handler(req, res) {
+    const url = new URL(req.url ?? '/', 'http://localhost')
+    const op = url.pathname.slice(base.length + 1)
+    const json = (data: unknown, status = 200) => {
+      res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+      res.end(JSON.stringify(data))
+    }
+    try {
+      if (req.method === 'GET' && Object.hasOwn(assets, op)) {
+          const [file, mime] = assets[op]
+          const bytes = await readFile(join(__dirname, file))
+          res.writeHead(200, { 'content-type': mime }); res.end(bytes)
+        return
+      }
+      const origin = req.headers.origin
+      if (req.method !== 'POST' || req.headers['x-presentation-coach'] !== '1' ||
+          (origin && origin !== 'dsh-app://app' && origin !== 'http://' + req.headers.host && origin !== 'https://' + req.headers.host)) {
+        json({ error: '需要从插件工作区操作' }, 403); return
+      }
+      if (op === 'import') {
+        json(await importSlides(await body(req, 256 * 1024 * 1024), url.searchParams.get('format')))
+        return
+      }
+      const key = process.env.QIANWEN_API_KEY ?? process.env.DASHSCOPE_API_KEY
+      if (!key) throw new Error('请为桌面进程加载 QIANWEN_API_KEY')
+      if (op === 'start') {
+        if ([...sessions.values()].filter(s => ['ready','connecting','finishing'].includes(s.stage)).length >= 4) throw new Error('实时录音会话已满')
+        const s = new Recognition(key); sessions.set(s.id, s); json({ id: s.id }); return
+      }
+      if (op === 'question' || op === 'research') {
+        json(await analyze(op, JSON.parse((await body(req, 512000)).toString()), key, config.chatModel ?? chatModel)); return
+      }
+      const s = sessions.get(url.searchParams.get('id') ?? '')
+      if (!s) { json({ error: '会话已过期' }, 404); return }
+      s.lastUse = Date.now()
+      if (op === 'audio') s.audio(await body(req, 128000))
+      else if (op === 'finish') s.finish()
+      else if (op !== 'events') { json({ error: '未知操作' }, 404); return }
+      const cursor = Number(url.searchParams.get('after') ?? 0)
+      json({ stage: s.stage, error: s.error, ...(op === 'events' && { events: s.events.slice(cursor), cursor: s.events.length }) })
+    } catch (error) { json({ error: error instanceof Error ? error.message : '插件请求失败' }, 400) }
+  } }))
+}
