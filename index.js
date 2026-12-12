@@ -8,7 +8,7 @@ import { applyDefinitions } from './host/definitions.mjs'
 import { applyHost } from './host/render.mjs'
 import { applyLive } from './host/live.mjs'
 
-export const inject = ['webServer', 'credentials']
+export const inject = ['webServer', 'credentials', 'agents', 'tools', 'agentDefaultModel']
 
 export function apply(ctx) {
   workspace.apply(ctx)

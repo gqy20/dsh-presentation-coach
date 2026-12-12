@@ -3,12 +3,13 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { importSlides } from './powerpoint'
-import { instructions } from './definitions'
+import { instructions, questionLimit } from './definitions'
 import WebSocket from 'ws'
-import { matchEvidence, type Source } from './evidence'
+import { evaluate, validateSources } from './evidence'
+import { investigate, type Native, type Study } from './agent'
 
 export const name = 'dsh-presentation-coach'
-export const inject = ['webServer','credentials']
+export const inject = ['webServer','credentials','agents','tools','agentDefaultModel']
 const base = '/dsh-presentation-coach/workspace'
 const asrModel = 'qwen-audio-3.0-realtime-plus'
 const chatModel = 'qwen3.8-max'
@@ -102,7 +103,7 @@ async function body(req: IncomingMessage, limit: number) {
   return Buffer.concat(chunks)
 }
 
-async function analyze(mode: keyof typeof instructions, input: { sources?: Source[] }, key: string, model: string) {
+async function complete(mode: keyof typeof instructions, input: unknown, key: string, model: string) {
   const domain = key.startsWith('sk-sp-') ? 'token-plan.cn-beijing.maas.aliyuncs.com' : 'maas.qianwenaiapi.com'
   const result = await fetch('https://' + domain + '/compatible-mode/v1/chat/completions', {
     method: 'POST', signal: AbortSignal.timeout(mode === 'question' ? 15000 : 40000),
@@ -115,14 +116,26 @@ async function analyze(mode: keyof typeof instructions, input: { sources?: Sourc
   const answer = (await result.json()).choices?.[0]?.message?.content?.trim()
   if (typeof answer !== 'string') throw new Error('模型未返回正文')
   const value = JSON.parse(answer.replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/g, ''))
-  if (mode === 'research') {
-    const evidence = matchEvidence(input.sources ?? [], value.evidence)
-    if (!evidence.length) return { answer:'这次研读没有找到可逐字核对的引用，请检查补充材料。', evidence }
-    if (typeof value.answer !== 'string') throw new Error('研读未返回解析')
-    return { answer:value.answer, evidence }
+  return value
+}
+
+async function analyze(ctx: Host, mode:'question'|'research', input: Study & {engine?:string}, key:string, model:string) {
+  if (mode === 'question') {
+    const value = await complete(mode,input,key,model)
+    if (typeof value?.question !== 'string') throw Error('现场追问格式错误')
+    const q = value.question.trim()
+    return {question:Array.from(q).length<=questionLimit ? q : '', updates:value.updates, model}
   }
-  if (typeof value.question !== 'string') throw new Error('现场追问格式错误')
-  return { question: value.question.trim() }
+  const sources = validateSources(input.sources)
+  const study = {...input,sources}
+  const result = input.engine==='qwen'
+    ? {proposal:await complete('research',study,key,model),sources,activity:[],selection:{provider:'千问',model},sessionId:undefined}
+    : await investigate(ctx,study,AbortSignal.timeout(90000))
+  const checked=await evaluate(result.sources,result.proposal,async claims=>{
+    const review=await complete('review',{claims},key,model)
+    return review?.decisions
+  })
+  return {...checked,activity:result.activity,sessionId:result.sessionId,selection:result.selection,reviewer:model}
 }
 
 type Credentials = {
@@ -151,7 +164,7 @@ async function verifySpeech(key: string) {
   }
 }
 
-type Host = { credentials: Credentials; effect: (setup: () => () => void) => void; webServer: { register: (route: {
+type Host = Native & { credentials: Credentials; effect: (setup: () => () => void) => void; webServer: { register: (route: {
   kind: string; path: string; handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>
 }) => () => void } }
 export function apply(ctx: Host, config: { chatModel?: string } = {}) {
@@ -218,7 +231,7 @@ export function apply(ctx: Host, config: { chatModel?: string } = {}) {
       if (op === 'question' || op === 'research') {
         const current = await credential(ctx.credentials)
         if (!current) throw new Error('请在「设置 → 语音识别」中填写千问 API Key')
-        json(await analyze(op, JSON.parse((await body(req, 512000)).toString()), current.value, config.chatModel ?? chatModel)); return
+        json(await analyze(ctx, op, JSON.parse((await body(req, 16 * 1024 * 1024)).toString()), current.value, config.chatModel ?? chatModel)); return
       }
       const s = sessions.get(url.searchParams.get('id') ?? '')
       if (!s) { json({ error: '会话已过期' }, 404); return }

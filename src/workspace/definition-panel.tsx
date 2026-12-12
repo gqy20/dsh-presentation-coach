@@ -7,7 +7,7 @@ declare const coachProjectText: string
 export function DefinitionPanel({id, rules, edit, locked}: {
   id: DefinitionId; rules: string; edit: (value: string) => void; locked: boolean
 }) {
-  const clauses = id === 'question' || id === 'research' ? analysisRules[id] : undefined
+  const clauses = id === 'question' || id === 'research' ? [...analysisRules[id], ...(id === 'research' ? analysisRules.review : [])] : undefined
   return <section key={id} className="coach-def-body" aria-label="定义原文">
     {id === 'session' && <label className="coach-session-rule">用于现场分析和研读
       <textarea aria-label="本场追问规则" value={rules} disabled={locked} rows={4} onChange={e => edit(e.currentTarget.value)}/>
@@ -15,7 +15,7 @@ export function DefinitionPanel({id, rules, edit, locked}: {
     {clauses && <ul className="coach-rule-list">{clauses.map(clause => <li key={clause}>{clause}</li>)}</ul>}
     {id === 'hooks' && <>
       <dl><dt>字幕定稿</dt><dd>加入现场分析队列</dd>
-        <dt>产生追问</dt><dd>启动后台研读</dd></dl>
+        <dt>产生追问</dt><dd>启动后台研读</dd><dt>引文命中</dt><dd>逐条独立核查论断</dd><dt>补答定位</dt><dd>挂回原问题，等待讲者确认</dd></dl>
       <small>src/workspace/hooks.ts</small><pre>{coachHookSource.trim()}</pre>
     </>}
     {id === 'evidence' && <>

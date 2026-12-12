@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Button, IconChevronLeftOutlineMedium, IconChevronRightOutlineMedium, IconClockOutlineRegular,
   IconFolderOpenOutlineRegular, IconMicrophoneOutlineRegular, IconSettingsOutlineRegular,
-  IconStopFillRegular, IconCheckOutlineRegular, IconPinOutlineRegular, IconPinFillRegular, SegmentedTabs,
+  IconPlayOutlineRegular, IconStopFillRegular, IconCheckOutlineRegular, IconPinOutlineRegular, IconPinFillRegular, SegmentedTabs,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { api, listen } from './transport'
@@ -11,16 +11,18 @@ import { Slide, openPdf, openSavedDeck, type SlideDocument } from './slides'
 import { Review } from './review'
 import { CoachSettings } from './settings'
 import { defaultRule, type DefinitionId } from './definitions'
-import { onCaption, onQuestion } from './hooks'
+import { liveContext, linkReplies, questionStatus, onCaption, onQuestion } from './hooks'
 import { recordEvent, RunTrace } from './trace'
-import type { Source } from './evidence'
+import { sourceList, snapshot, verifySnapshot, type Snapshot } from './snapshot'
+import { Findings, verdict } from './findings'
+import type { Activity } from './agent'
 
 
-async function extract(pdf: PDFDocumentProxy) {
+async function extract(pdf: PDFDocumentProxy, limit=5000) {
   const pages: string[] = []
   for (let p = 1; p <= pdf.numPages; p++) {
     const content = await (await pdf.getPage(p)).getTextContent()
-    pages.push(content.items.map(item => 'str' in item ? item.str : '').join(' ').slice(0, 5000))
+    pages.push(content.items.map(item => 'str' in item ? item.str : '').join(' ').slice(0, limit))
   }
   return pages
 }
@@ -32,6 +34,8 @@ const questionTabs = [
 
 type PageNotesProps = {
   lines: Line[]
+  all: Line[]
+  decide:(line:Line)=>void
   page: number
   researching: ReadonlySet<string>
   flip: (page: number) => void
@@ -41,81 +45,99 @@ type PageNotesProps = {
   openDefinition: (id: DefinitionId) => void
 }
 
-function PageNotes({ lines, page, researching, flip, replay, fixed, togglePin, traceOpen, setTraceOpen, openDefinition }: PageNotesProps & {fixed: boolean; togglePin: () => void}) {
-  const [selectedId, setSelectedId] = useState<string>()
+function PageNotes({ lines, all, decide, jump, initial, page, researching, flip, replay, fixed, togglePin, traceOpen, setTraceOpen, openDefinition }: PageNotesProps & {initial?:string; jump:(line:Line)=>void; fixed: boolean; togglePin: () => void}) {
+  const [selectedId, setSelectedId] = useState<string|undefined>(initial)
   const [tab, setTab] = useState<'quote' | 'research'>('quote')
   const questions = lines.filter(l => l.question)
   const line = questions.find(q => q.id === selectedId) ?? questions.at(-1)
   const index = line ? questions.indexOf(line) : -1
+  const tracked=all.filter(l=>l.question && l.snapshot)
   const otherSpeech = lines.filter(l => !l.question)
   const time = (l: Line) => <button className="citation timestamp" disabled={!replay}
     aria-label={'回听 ' + stamp(l.begin)} title={replay ? '从这句话开始回听' : '此记录没有可用录音'}
-    onClick={() => replay?.(l)}>{stamp(l.begin)}</button>
-  const researchState = line?.error ? 'failed' : line?.result ? 'ready' : line && researching.has(line.id) ? 'pending' : 'idle'
-  const researchDescription = {ready:'研读完成', pending:'研读中', failed:'研读失败', idle:'无研读结果'}[researchState]
-  function selectQuestion(n: number) {
-    setSelectedId(questions[n].id)
-    setTraceOpen(false)
-    setTab('quote')
-  }
+    onClick={() => replay?.(l)}>{replay && <IconPlayOutlineRegular size={13}/>}{stamp(l.begin)}</button>
+  const researchState = line?.result && !line.checks ? 'legacy' : line?.error ? 'failed'
+    : line?.result ? (line.evidence?.length ? (line.checks?.some(c=>c.status!=='supports') ? 'mixed' : 'ready') : 'insufficient')
+    : line && researching.has(line.id) ? 'pending' : 'idle'
+  const researchDescription = {
+    mixed:'部分论断未通过核查', legacy:'旧版记录，未经逐条核查', ready:'研读完成', insufficient:'证据不足', pending:'研读中', failed:'研读失败', idle:'无研读结果',
+  }[researchState]
   return <aside aria-label="逐页讲解">
     <header className="question-head">
       <div className="question-origin"><h2>{line ? '追问' : '讲解'}</h2>
         <span className="meta">第 {page} 页</span>{line && <><span aria-hidden="true">·</span>{time(line)}</>}
       </div>
       {questions.length > 1 && <div className="question-nav">
-        <Button size="sm" aria-label="上一条追问" disabled={index === 0} icon={<IconChevronLeftOutlineMedium/>} onClick={() => selectQuestion(index-1)}/>
-        <small>{index+1}/{questions.length}</small>
-        <Button size="sm" aria-label="下一条追问" disabled={index === questions.length-1} icon={<IconChevronRightOutlineMedium/>} onClick={() => selectQuestion(index+1)}/>
+        <Button size="sm" aria-label="上一条追问" disabled={index === 0} icon={<IconChevronLeftOutlineMedium/>} onClick={() => setSelectedId(questions[index-1].id)}/>
+        <small aria-live="polite">{index+1} / {questions.length}</small>
+        <Button size="sm" aria-label="下一条追问" disabled={index === questions.length-1} icon={<IconChevronRightOutlineMedium/>} onClick={() => setSelectedId(questions[index+1].id)}/>
       </div>}
+      {tracked.length>0 && <label className="question-list">
+        待确认 {tracked.filter(q=>!q.resolved).length}
+        <select aria-label="本场追问" value="" onChange={event=>{
+          const q=tracked.find(item=>item.id===event.currentTarget.value)
+          if(q) {setSelectedId(q.id);jump(q)}
+        }}>
+          <option disabled value="">本场追问</option>
+          {tracked.map(q=><option key={q.id} value={q.id}>{questionStatus(q)} · 第 {q.page} 页 · {q.question}</option>)}
+        </select>
+      </label>}
       {(fixed || lines.length > 0) && <Button size="sm" className="pin" aria-pressed={fixed} aria-label={fixed ? '跟随当前页' : '固定'} title={fixed ? '恢复跟随当前页' : '固定此页'}
         icon={fixed ? <IconPinFillRegular/> : <IconPinOutlineRegular/>}
         onClick={() => { if (!fixed && line) setSelectedId(line.id); togglePin() }}/>}
     </header>
     <article>
-      {line && <strong>{line.question}</strong>}
+      {line && <strong key={line.id}>{line.question}</strong>}
+      {line?.snapshot && <div className="followup">
+        <span className="meta">{questionStatus(line)}</span>
+        <button className="citation" onClick={()=>decide(line)}>{line.resolved?'重新打开':'确认解决'}</button>
+        {line.replies?.map(reply=>{
+          const spoken=all.find(l=>l.id===reply.lineId)
+          return <div key={reply.lineId}>
+          <button className="citation" onClick={()=>flip(reply.page)}>第 {reply.page} 页</button>
+          {spoken && time(spoken)} {reply.quote}
+        </div>})}
+      </div>}
       <SegmentedTabs label="追问内容" size="sm" className="question-tabs"
         items={[questionTabs[0], {...questionTabs[1], label:<span className={'research-label ' + researchState} title={researchDescription}>
           {researchState === 'ready' && <IconCheckOutlineRegular size={14}/>}
           {researchState === 'pending' && <i className="spinner" aria-hidden="true"/>}
-          {researchState === 'failed' && <span aria-hidden="true">!</span>}
+          {(researchState === 'failed' || researchState === 'insufficient' || researchState === 'mixed') && <span aria-hidden="true">!</span>}
           研读</span>}, questionTabs[2]]} value={traceOpen ? 'trace' : tab} onChange={next => {
             setTraceOpen(next === 'trace')
-            if (next !== 'trace') { setSelectedId(line?.id); setTab(next) }
+            if (next !== 'trace') { setSelectedId(line?.id??""); setTab(next) }
           }}/>
       <section id="coach-trace" role="tabpanel" aria-labelledby="coach-trace-tab" hidden={!traceOpen} tabIndex={0}>
         {traceOpen && <RunTrace lines={lines} openDefinition={openDefinition}/>}
       </section>
-      <section id="coach-quote" role="tabpanel"
+      <section key={'quote-' + line?.id} id="coach-quote" role="tabpanel"
         aria-labelledby="coach-quote-tab" hidden={traceOpen || tab !== 'quote'} tabIndex={0}>
         {!lines.length && <p className="muted">暂无讲解记录</p>}
         {line && <blockquote>{line.text}</blockquote>}
         <span className="sr-only" role="status">{researchDescription}</span>
         {line?.error && <p role="alert">{line.error}</p>}
+        {!!otherSpeech.length && <section className="page-speech" aria-label="本页发言">
+          {line && <h3>其他发言</h3>}
+          {otherSpeech.map(l => <div key={l.id}>{time(l)}<p>{l.text}</p>{l.error && <p role="alert">{l.error}</p>}</div>)}
+        </section>}
       </section>
-      <section id="coach-research" role="tabpanel" aria-labelledby="coach-research-tab" hidden={traceOpen || tab !== 'research'} tabIndex={0}>
+      <section key={'study-' + line?.id} id="coach-research" role="tabpanel" aria-labelledby="coach-research-tab" hidden={traceOpen || tab !== 'research'} tabIndex={0}>
         {line?.error ? <p role="alert">{line.error}</p> : line?.result ? <>
-          <div className="analysis">{line.result.split(/(【P\d+】)/g).map((t,i) => /^【P\d+】$/.test(t)
-            ? <button key={i} className="citation" onClick={() => flip(Number(t.slice(2,-1)))}>{t}</button> : t)}</div>
-          {!!line.evidence?.length && <section aria-label="引文"><h3>引文</h3>
-            {line.evidence.map((e,i) => <blockquote key={i} className="evidence"><small>{e.id.startsWith('P') ? '幻灯片' : line.sourceName} · {e.id}</small><div>{e.quote}</div></blockquote>)}
-          </section>}
+          {researchState === 'insufficient' && <h3 className="insufficient" role="status">证据不足</h3>}
+          <Findings line={line} flip={flip}/>
         </> : <p className="muted" role="status">{researchState === 'pending' ? '研读中…' : '无研读结果'}</p>}
       </section>
-
     </article>
-    {!traceOpen && tab === 'quote' && !!otherSpeech.length && <section className="page-speech" aria-label="本页发言">
-      {line && <h3>其他发言</h3>}
-      {otherSpeech.map(l => <div key={l.id}>{time(l)}<p>{l.text}</p>{l.error && <p role="alert">{l.error}</p>}</div>)}
-    </section>}
   </aside>
 }
 
 function QuestionPanel(props: PageNotesProps) {
   const [fixedPage, setFixedPage] = useState<number>()
+  const [target,setTarget]=useState<Line>()
   const page = fixedPage ?? props.page
-  return <PageNotes key={page} {...props} page={page} lines={props.lines.filter(l => l.page === page)}
-    fixed={fixedPage !== undefined} togglePin={() => setFixedPage(fixedPage === undefined ? page : undefined)}/>
+  return <PageNotes key={page+'-'+(target?.id??'')} initial={target?.page===page?target.id:undefined}
+    jump={q=>{setTarget(q); setFixedPage(q.page);props.setTraceOpen(false)}} {...props} page={page} lines={props.lines.filter(l => l.page === page)}
+    fixed={fixedPage !== undefined} togglePin={() => {setTarget(undefined);setFixedPage(fixedPage === undefined ? page : undefined)}}/>
 }
 
 export function App() {
@@ -123,8 +145,10 @@ export function App() {
   const [traceOpen,setTraceOpen] = useState(false)
   const [pdf,setPdf] = useState<SlideDocument>(), [page,setPage] = useState(1)
   const [texts,setTexts] = useState<string[]>([]), [title,setTitle] = useState('')
-  const [sample,setSample] = useState<File>(), [material,setMaterial] = useState(''), [materialName,setMaterialName] = useState('')
+  const [sample,setSample] = useState<File>(), [material,setMaterial] = useState<string[]>([]), [materialName,setMaterialName] = useState('')
   const materialRequest = useRef(0)
+  const materialFile=useRef<File|undefined>(undefined), original=useRef<File|undefined>(undefined)
+  const [engine,setEngine]=useState<'dsh'|'qwen'>(()=>localStorage.getItem('presentation-coach.engine')==='qwen'?'qwen':'dsh')
   const [materialError,setMaterialError] = useState('')
   const [readingMaterial,setReadingMaterial] = useState(false)
   const [rules,setRules] = useState(defaultRule)
@@ -162,6 +186,18 @@ export function App() {
   const pending = useRef<Promise<void>>(Promise.resolve())
   const [canStop, setCanStop] = useState(false)
   const [loading,setLoading] = useState(false)
+  const [dragging, setDragging] = useState(false)
+  const caption = useRef<HTMLParagraphElement>(null)
+  const captionText = partial || lines.at(-1)?.text
+  useEffect(() => {
+    const node = caption.current
+    if (!busy || !node) return
+    const follow = () => { node.scrollTop = node.scrollHeight }
+    follow()
+    const observer = new ResizeObserver(follow)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [captionText, busy])
   const opening = useRef(false)
   const [notes,setNotes] = useState<string[]>()
   const locked = busy || jobs > 0 || loading
@@ -194,7 +230,7 @@ export function App() {
       ).join(' ').slice(0, 5000)) : await extract(doc)
       deckFile.current = slides
       ++materialRequest.current
-      setMaterialError(''); setReadingMaterial(false); setMaterial(''); setMaterialName(''); setSample(undefined)
+      setMaterialError(''); setReadingMaterial(false); setMaterial([]); materialFile.current=undefined; original.current=file; setMaterialName(''); setSample(undefined)
       setTexts(pages); setNotes(speakerNotes); setPdf(doc); setTitle(displayTitle)
       currentPage.current = 1; setPage(1); setStatus('课件就绪')
     } catch (err) { await doc.destroy(); throw err }
@@ -219,8 +255,8 @@ export function App() {
     if (!pdf || pane) return
     const navigate = (event: KeyboardEvent) => {
       const target = event.target
-      if (event.defaultPrevented || pane || target instanceof HTMLElement &&
-          (target.isContentEditable || target.closest('input, textarea, select, button, [role="tablist"], [role="dialog"]'))) return
+      if (event.defaultPrevented || pane || !pdfInput.current?.isConnected || target instanceof HTMLElement &&
+          (target.isContentEditable || target.closest('input, textarea, select, button, .subtitle p, [role="tablist"], [role="dialog"], [role="tabpanel"], .note-text, audio'))) return
       const next = {ArrowLeft: page - 1, ArrowRight: page + 1, PageUp: page - 1, PageDown: page + 1, Home: 1, End: pdf.numPages}[event.key]
       if (next !== undefined) { event.preventDefault(); flip(next) }
     }
@@ -231,44 +267,53 @@ export function App() {
     researching.current.add(line.id)
     setJobs(n => n+1)
     try {
-      const sources: Source[] = texts.map((text,i)=>({id:'P'+(i+1),text}))
-      let budget = 100000
-      for (const [i,section] of material.split(/\n\s*\n/).entries()) {
-        if (budget<=0) break
-        if (section.trim()) {
-          const text=section.trim().slice(0,budget); sources.push({id:'R'+(i+1),text}); budget-=text.length
-        }
-      }
+      const sources=sourceList(texts,material,/\.pdf$/i.test(materialName))
       recordEvent(line, 'hook', '追问触发研读', `本次研读输入了 ${texts.length} 页课件和 ${sources.length-texts.length} 段补充材料。`, 'hooks')
       refresh(r)
-      const data = await api('research', { question: line.question, quote: line.text, page: line.page, rules,
-        discussion: r.lines.map(l => ({page:l.page, speech:l.text, question:l.question})).slice(-50),
+      const data = await api('research', { engine, question: line.question, quote: line.text, page: line.page, rules,
+        discussion: r.lines.slice(0,r.lines.indexOf(line)+1).map(l => ({page:l.page, speech:l.text, question:l.question})).slice(-50),
         sources, reference:materialName })
+      if(!Array.isArray(data.checks)) throw Error('宿主未返回逐条核查记录，请重新加载插件。')
       line.result = data.answer
       line.evidence = data.evidence
       line.sourceName = materialName
-      const quotes = line.evidence ?? []
-      recordEvent(line, quotes.length ? 'check' : 'warning', quotes.length ? `${quotes.length} 条摘录匹配原文` : '未匹配到原文', quotes.length
-        ? quotes.map(e => e.id + ' · ' + e.quote).join('\n') : data.answer, 'evidence')
+      line.checks = data.checks
+      line.research={session:data.sessionId,selection:data.selection,reviewer:data.reviewer,activity:data.activity}
+      recordEvent(line,'result','研读与独立核查',data.selection.provider+' / '+data.selection.model+' · 复核 '+data.reviewer+(data.sessionId?' · '+data.sessionId:''),'research')
+      for(const item of data.activity as Activity[]){
+        const name = item.action==='search'?'检索材料':item.action==='read'?'读取原文':'提交论断'
+        recordEvent(line,'hook',name,[item.query,item.ids.join('、')].filter(Boolean).join(' · ')||name,'hooks')
+        line.trace!.at(-1)!.at=item.at
+      }
+      for(const check of line.checks??[]){
+        recordEvent(line,check.status==='supports'?'check':'warning','论断 '+(check.index+1)+' · '+verdict[check.status],
+          [check.reason,...check.evidence.map(e=>e.id+' · '+e.quote)].join('\n'),'evidence')
+      }
+      if(!line.checks?.length) recordEvent(line,'warning','证据不足','未提交可核查的论断。','evidence')
     } catch (e) { line.error = '研读失败：' + (e as Error).message; recordEvent(line, 'warning', '研读失败', line.error) }
     finally { researching.current.delete(line.id); refresh(r); setJobs(n=>n-1) }
   }
   function finalLine(r: Report, ev: { text: string; begin: number; end: number }) {
     const visits = r.visits.filter(v => v.at <= ev.begin + 1)
     const page = visits.at(-1)?.page ?? r.visits[0].page
-    const line: Line = { ...ev, id: crypto.randomUUID(), page }
-    const spoken = r.lines.map(l => l.text).slice(-32)
+    const line: Line = { ...ev, id: crypto.randomUUID(), page, rules, snapshot:r.snapshot }
     recordEvent(line, 'hook', '字幕定稿', '原话：' + ev.text, 'hooks')
     r.lines.push(line); refresh(r)
     setJobs(n=>n+1)
     pending.current = pending.current.then(async () => {
       try {
-        const seen = [...new Set(r.visits.filter(v => v.at <= ev.end).map(v => v.page))]
-        const seenPages = seen.slice(-30).map(p => ({page:p, text:texts[p-1]}))
-        recordEvent(line, 'rule', '现场分析取材', `已展示页：${seenPages.map(p => p.page).join('、')}。此前 ${spoken.length} 句发言。`, 'session', rules)
+        const context=liveContext(r,line,texts)
+        line.seen=context.seenPages.map(p=>p.page)
+        recordEvent(line,'rule','现场分析取材','已展示页：'+line.seen.join('、')+'。此前 '+context.spoken.length+' 句发言。','session',rules)
         refresh(r)
-        const q = await api('question', { rules, page, latest: ev.text, spoken, seenPages,
-          previousQuestions:r.lines.filter(l => l.question).map(l => l.question).slice(-15) })
+        const q = await api('question',{rules,...context})
+        line.model=q.model
+        for(const prior of linkReplies(r,line,q.updates)){
+          const reply=prior.replies!.at(-1)!
+          recordEvent(prior,'result',questionStatus(prior),'第 '+line.page+' 页 · '+stamp(line.begin)+' · '+reply.quote,'hooks')
+          recordEvent(line,'hook','关联此前追问','第 '+prior.page+' 页 · '+prior.question,'hooks')
+        }
+        if(context.previousQuestions.includes(q.question)) q.question=''
         recordEvent(line, 'result', q.question ? '生成现场追问' : '本句无需追问', q.question || '现场分析返回空问题，本句保留在原话中。', 'question')
         line.question = q.question || undefined
         refresh(r)
@@ -286,10 +331,15 @@ export function App() {
       }
       const r: Report = { id:crypto.randomUUID(), title, lines:[], visits:[{page:currentPage.current,at:0}] }
       const deck = deckFile.current
+      const ref=materialFile.current, raw=original.current??deck
+      const files=[{kind:'deck',file:deck},...(raw!==deck?[{kind:'original',file:raw}]:[]),...(ref?[{kind:'reference',file:ref}]:[])]
+      const frozen=await snapshot(sourceList(texts,material,/\.pdf$/i.test(materialName)),files,rules,engine)
+      r.snapshot=frozen.sha256
       const keep = (audio: Blob) => { void save(r.id+':audio',audio).catch(warn); setAudioUrl(URL.createObjectURL(audio)) }
       stop.current = await listen(file,{
         ready:async () => {
-          await save(r.id+':deck',deck)
+          for(const {kind,file} of files) await save(r.id+':'+kind,file)
+          await save(r.id+':snapshot',frozen)
           if (notes) await save(r.id+':notes',notes)
           await save(r.id,r)
           const list = [{id:r.id,title:title+' · '+new Date().toLocaleString()},...history]
@@ -315,7 +365,16 @@ export function App() {
   async function reopen(id: string) {
     const [r,f,a,savedNotes] = await Promise.all([read<Report>(id),read<File>(id+':deck'),read<Blob>(id+':audio'),read<string[]>(id+':notes')])
     if (!r || !f) throw new Error('本地记录不完整')
-    await loadDeck(f,r.title,savedNotes); setPlaying(false); report.current=r; setLines(r.lines); setAudioUrl(a?URL.createObjectURL(a):'')
+    const [frozen,raw,ref]=await Promise.all([read<Snapshot>(id+':snapshot'),read<File>(id+':original'),read<File>(id+':reference')])
+    if(r.snapshot && (!frozen || frozen.sha256!==r.snapshot ||
+      r.lines.some(l=>l.snapshot!==r.snapshot || l.rules!==frozen.rules) ||
+      !(await verifySnapshot(frozen,[
+      {kind:'deck',file:f},{kind:'original',file:raw},{kind:'reference',file:ref}
+    ])))) throw Error('课件或文献快照不完整，无法按已核验报告打开。可在记录中回听。')
+    await loadDeck(f,r.title,savedNotes)
+    if(raw) original.current=raw
+    if(ref) await loadMaterial(ref)
+    setPlaying(false); report.current=r; setLines(r.lines); setAudioUrl(a?URL.createObjectURL(a):'')
     const n=r.lines[0]?.page??r.visits[0].page; setPage(n);currentPage.current=n;setStatus('回看记录')
   }
   const historyButton = useRef<HTMLButtonElement>(null)
@@ -351,8 +410,8 @@ export function App() {
     let document: PDFDocumentProxy | undefined
     try {
       if (file.name.toLowerCase().endsWith('.pdf')) document = await openPdf(file)
-      const text = document ? (await extract(document)).join('\n') : await file.text()
-      if (request === materialRequest.current) { setMaterial(text); setMaterialName(file.name) }
+      const text = document ? await extract(document,Number.MAX_SAFE_INTEGER) : [await file.text()]
+      if (request === materialRequest.current) { materialFile.current=file; setMaterial(text); setMaterialName(file.name) }
     } catch (err) {
       if (request === materialRequest.current) setMaterialError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -360,15 +419,24 @@ export function App() {
       void document?.destroy()
     }
   }
-  const deckName = title.replace(/\.(?:pptx?|pdf)$/i, '')
+  const deckName = title.replace(/\.(?:ppt[xm]?|ppsx|pdf)$/i, '')
   function leaveReview() {
     setPane(null)
     requestAnimationFrame(() => historyButton.current?.focus())
   }
-  return <main onDragOver={event => event.preventDefault()} onDrop={event => {
-    event.preventDefault()
-    if (!locked && !pane) selectDeck(event.dataTransfer.files[0])
-  }}>
+  return <main className={pane === 'history' ? undefined : 'presenting'}
+    onDragOver={event => {
+      event.preventDefault()
+      if (!locked && !pane && event.dataTransfer.types.includes('Files')) setDragging(true)
+    }}
+    onDragLeave={event => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false)
+    }}
+    onDrop={event => {
+      setDragging(false)
+      event.preventDefault()
+      if (!locked && !pane) selectDeck(event.dataTransfer.files[0])
+    }}>
     {error && <p role="alert">{error}</p>}
     {pane === 'history' && <Review entries={history} currentId={report.current?.id}
       current={pdf ? {pdf, lines, audio:audioUrl, snapshot:liveRecording.current} : undefined} locked={locked}
@@ -379,16 +447,19 @@ export function App() {
         setRules(value)
         void save('followup-rule', value).catch(warn)
       }}
-      materialName={materialName} materialError={materialError} reading={readingMaterial} onMaterial={loadMaterial}
+      engine={engine} onEngine={next=>{setEngine(next); localStorage.setItem('presentation-coach.engine',next)}} materialName={materialName} materialError={materialError} reading={readingMaterial} onMaterial={loadMaterial}
       sample={sample} onSample={setSample} locked={locked} canPlay={!!pdf && !locked && !readingMaterial}
       onPlay={() => { setPane(null); void begin(sample) }}/>
-    <div hidden={pane === 'history'}>
+    <div className="presenter" data-dragging={dragging} hidden={pane === 'history'}>
       <header className="toolbar">
         <div className="title">
+          {!pdf && <h1>PPT 演讲搭子</h1>}
           {pdf && <><h1 title={title}>{deckName}</h1>
             <Button size="sm" aria-label="更换课件" title="更换课件" disabled={locked}
               icon={<IconFolderOpenOutlineRegular/>} onClick={() => pdfInput.current?.click()}>{loading ? '打开中…' : '换课件'}</Button></>}
         </div>
+        <audio key={report.current?.id ?? 'idle'} ref={player} controls aria-label="原音回听" preload="auto" src={audioUrl || undefined}
+          hidden={!playing} onPlay={() => setPlaying(true)} onEnded={() => setPlaying(false)}/>
         <div className="actions">
           <Button size="sm" ref={historyButton} icon={<IconClockOutlineRegular/>} aria-label="记录" title="演讲记录"
             onClick={() => { player.current?.pause(); setPlaying(false); setPane('history') }}/>
@@ -396,18 +467,19 @@ export function App() {
             onClick={() => { setDefinition(null); setPane('settings') }}/>
           {pdf && <Button size="sm" className="capture-button" data-active={busy} variant="primary" icon={busy ? <IconStopFillRegular/> : <IconMicrophoneOutlineRegular/>}
             aria-label={busy ? '停止录音' : '开始录音'} title={busy ? '停止录音' : '开始录音'}
-            disabled={busy ? !canStop : locked || readingMaterial} onClick={() => busy ? void stop.current?.() : void begin()}/>}
+            disabled={busy ? !canStop : locked || readingMaterial} onClick={() => busy ? void stop.current?.() : void begin()}>
+            {busy ? '停止' : '录音'}
+          </Button>}
         </div>
       </header>
       <input ref={pdfInput} type="file" hidden aria-label="选择课件" accept=".ppt,.pptx,.pptm,.ppsx,.pdf"
         disabled={locked} onChange={e => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ''; selectDeck(file) }}/>
-      <audio key={report.current?.id ?? 'idle'} ref={player} controls aria-label="原音回听" preload="auto" src={audioUrl || undefined}
-        hidden={!playing} onPlay={() => setPlaying(true)} onEnded={() => setPlaying(false)}/>
       {!pdf ? <section className="empty">
+        <h2>{loading ? '正在准备放映' : dragging ? '松开以打开课件' : '拖入课件开始演讲'}</h2>
+        <small>{loading ? '正在读取页面和讲者备注…' : '支持 PPT、PPTX 和 PDF'}</small>
         <Button variant="primary" disabled={loading} title="选择 PPTX、PPT 或 PDF" icon={<IconFolderOpenOutlineRegular/>} onClick={() => pdfInput.current?.click()}>
           {loading ? '打开中…' : '打开课件'}
         </Button>
-        <small>也可将 PPT 或 PDF 拖到这里</small>
       </section> : <div className="workspace">
         <section className="stage" aria-label="课件与字幕">
           <div className="slide"><Slide pdf={pdf} page={page}/></div>
@@ -426,10 +498,12 @@ export function App() {
               icon={<IconChevronRightOutlineMedium/>} onClick={() => flip(page+1)}/>
           </div>
           <div className="stage-footer">
-            <div className="subtitle" aria-live="polite"><h2>字幕</h2>
-              {busy ? <small className="state capturing">{partial ? '识别中' : status}</small>
-                : lines.length === 0 && <small className="state">待录音</small>}
-              {(partial || lines.length > 0) && <p>{partial || lines.at(-1)?.text}</p>}
+            <div className="subtitle" aria-live="polite">
+              <header><h2>字幕</h2>
+                {busy ? <small className="state capturing">{partial ? '识别中' : status}</small>
+                  : lines.length === 0 && <small className="state">待录音</small>}
+              </header>
+              {captionText && <p ref={caption} tabIndex={0}>{captionText}</p>}
             </div>
             {notes?.[page-1]?.trim() && <section className="speaker-notes" aria-label="本页备注">
               <h2>讲稿</h2>
@@ -437,7 +511,13 @@ export function App() {
             </section>}
           </div>
         </section>
-        <QuestionPanel key={report.current?.id ?? 'idle'} lines={lines} page={page} researching={researching.current} flip={flip} traceOpen={traceOpen} setTraceOpen={setTraceOpen} openDefinition={id => { setDefinition(id); setPane('settings') }} replay={audioUrl || liveRecording.current ? replay : undefined}/>
+        <QuestionPanel all={lines} decide={selected=>{
+          const r=report.current, q=r?.lines.find(l=>l.id===selected.id)
+          if(!q || !r) return
+          q.resolved=!q.resolved
+          recordEvent(q,'result',q.resolved?'讲者确认解决':'讲者重新打开','人工判断仅改变追问状态，不改变引文核验结果。')
+          refresh(r)
+        }} key={report.current?.id ?? 'idle'} lines={lines} page={page} researching={researching.current} flip={flip} traceOpen={traceOpen} setTraceOpen={setTraceOpen} openDefinition={id => { setDefinition(id); setPane('settings') }} replay={audioUrl || liveRecording.current ? replay : undefined}/>
       </div>}
     </div>
   </main>

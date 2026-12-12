@@ -48,6 +48,8 @@ function FileRow({label, name, hint, accept, disabled, onSelect, children}: File
 }
 
 type Props = {
+  engine:'dsh'|'qwen'
+  onEngine:(v:'dsh'|'qwen')=>void
   definition: DefinitionId | 'speech' | null
   onDefinition: (id: DefinitionId | 'speech' | null) => void
   open: boolean
@@ -87,6 +89,10 @@ export function CoachSettings(props: Props) {
       aria-label={heading}>
       {props.definition === 'speech' ? (props.open && <SpeechSettings locked={props.locked}/>) : props.definition ? <DefinitionPanel id={props.definition} rules={props.rules} locked={props.locked} edit={props.onRules}/> :
       <section className="coach-def-body">
+        <label>研读方式 <select disabled={props.locked} value={props.engine} onChange={e=>props.onEngine(e.currentTarget.value==='qwen'?'qwen':'dsh')}>
+          <option value="dsh">DSH 原生 Agent</option><option value="qwen">千问直接研读</option>
+        </select></label>
+        <p className="muted">{props.engine==='dsh'?'DSH 默认模型可检索本场课件和文献，调用记录可留在宿主会话中。':'课件和文献文本将发送至千问。'}语音、现场分析和独立核查使用千问。</p>
         <FileRow label="参考文献" name={props.reading ? '读取中…' : props.materialName} hint="PDF、Markdown 或文本"
           accept=".pdf,.md,.txt" disabled={props.locked} onSelect={props.onMaterial}/>
         {props.materialError && <p role="alert">{props.materialError}</p>}

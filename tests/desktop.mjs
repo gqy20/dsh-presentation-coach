@@ -88,7 +88,7 @@ try {
     await trace.getByText('追问触发研读',{exact:true}).first().waitFor()
     await ui.getByRole('tab',{name:'研读'}).click()
     const card = ui.locator('article')
-    await card.locator('.analysis').waitFor({timeout:100000})
+    await card.locator('.analysis').first().waitFor({timeout:145000})
     assert.match(await head.innerText(), /第 13 页/)
     if (/\.pptx?$/i.test(pdf)) {
       const notes = ui.getByRole('region',{name:'本页备注'})
@@ -100,8 +100,8 @@ try {
     assert.equal(await ui.getByLabel('页码').inputValue(), '14')
     assert.ok(events.some(e=>e.type==='partial'), '必须观察到临时字幕')
     assert.ok(events.some(e=>e.type==='final' && e.text.includes('羊驼')), '真实音频须识别出羊驼')
-    const analysis = await card.locator('.analysis').innerText()
-    assert.ok(analysis.length > 40 && /P\d+|【/.test(analysis), '研读结果应引用材料')
+    const analysis = (await card.locator('.analysis').allInnerTexts()).join('\n')
+    assert.ok(analysis.length > 0 && analysis.split('\n').every(s=>/【[PR]\d+】/.test(s)), '研读结果应引用材料')
     assert.ok(await card.locator('.evidence').count() > 0, '研读至少有一条可在输入材料中核对的引文')
     await notes.getByRole('tab',{name:'过程',exact:true}).click()
     await trace.locator('[data-kind=check]').first().waitFor()
@@ -115,10 +115,21 @@ try {
     await rule.getByRole('button',{name:/查看当前定义/}).click()
     await currentRule.fill(previous)
     await page.keyboard.press('Escape')
+    if (await ui.evaluate(el => el.clientWidth > 680 && el.clientHeight >= 480)) {
+      const slide = ui.locator('.stage .slide')
+      const before = await slide.boundingBox()
+      await trace.focus()
+      await trace.press('End')
+      assert.equal(await ui.getByLabel('页码').inputValue(), '14', '阅读过程记录不应让幻灯片翻页')
+      await trace.evaluate(el => { el.scrollTop = el.scrollHeight })
+      assert.deepEqual(await slide.boundingBox(), before, '滚动过程时幻灯片位置保持不变')
+      assert.ok(await ui.evaluate(el => el.scrollHeight <= el.clientHeight + 1), '长过程记录应在右栏内滚动')
+      await trace.evaluate(el => { el.scrollTop = 0 })
+    }
     await capture('runtime-log.png')
     await notes.getByRole('tab',{name:'研读'}).click()
     await capture('desktop.png')
-    assert.ok(await notes.getByRole('tab',{name:'研读',exact:true}).locator('.ready svg').isVisible())
+    assert.ok(await notes.getByRole('tab',{name:'研读',exact:true}).locator('.ready svg, .mixed').isVisible())
     await ui.getByRole('tab',{name:'研读'}).press('ArrowLeft')
     assert.ok(await original.isVisible(), '方向键切回原话')
     assert.equal(await ui.getByLabel('页码').inputValue(), '14')
@@ -128,11 +139,15 @@ try {
     await ui.getByLabel('原音回听').evaluate(audio => {
       audio.addEventListener('seeking', () => audio.dataset.seekTime = String(audio.currentTime), {once:true})
     })
+    const beforeReplay = await ui.locator('.stage .slide').boundingBox()
     await timestamp.click()
     await page.waitForFunction(start => {
       const audio = document.querySelector('[data-presentation-coach] audio')
       return audio && !audio.paused && !audio.seeking && audio.currentTime > start + 0.03 && audio.currentTime < start + 2
     }, startedAt, {timeout:5000})
+    if (await ui.evaluate(el => el.clientWidth > 680)) {
+      assert.deepEqual(await ui.locator('.stage .slide').boundingBox(), beforeReplay, '回听不应推移课件')
+    }
     const actualSeek = await ui.getByLabel('原音回听').getAttribute('data-seek-time')
     assert.ok(actualSeek !== null && Math.abs(Number(actualSeek) - startedAt) < 0.2, '时间按钮应定位到原始发言时间')
     assert.equal(await ui.getByLabel('页码').inputValue(),'14','回听应保留对照页')

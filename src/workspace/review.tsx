@@ -119,7 +119,7 @@ export function Review({entries,currentId,current,onReturn,onOpen,locked,stop,ca
             {entries.map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
           </select></label>}
         {entry && !oldReport && entry.id !== currentId && <Button size="sm" disabled={locked} onClick={()=>onOpen(entry.id)}>打开到演讲</Button>}
-        {stop && <Button size="sm" className="capture-button" data-active="true" aria-label="停止录音" title="停止录音" disabled={!canStop} icon={<IconStopFillRegular/>} onClick={stop}/>}
+        {stop && <Button size="sm" className="capture-button" data-active="true" aria-label="停止录音" title="停止录音" disabled={!canStop} icon={<IconStopFillRegular/>} onClick={stop}>停止</Button>}
         <Button size="sm" autoFocus icon={<IconChevronLeftOutlineMedium/>} onClick={onReturn}>返回演讲</Button>
       </div>
     </header>

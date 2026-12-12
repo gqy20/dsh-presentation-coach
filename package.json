@@ -1,6 +1,6 @@
 {
   "name": "@gqy20/dsh-presentation-coach",
-  "version": "0.1.6",
+  "version": "0.2.0",
   "type": "module",
   "description": "DeepSeek Harness 桌面端的 PPTX 演讲助手，支持讲者备注、实时字幕、现场追问、引用研读与录音回听。",
   "exports": {
@@ -40,7 +40,7 @@
     "build:client": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
     "clean": "node scripts/clean.mjs",
-    "test": "node --test tests/package.test.mjs"
+    "test": "node --test tests/package.test.mjs tests/governance.test.mjs tests/host.test.mjs"
   },
   "dependencies": {
     "ws": "^8.18.0"

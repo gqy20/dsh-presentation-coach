@@ -1,4 +1,4 @@
-import type { Evidence } from './evidence'
+import type { Check, Evidence } from './evidence'
 import type { DefinitionId } from './definitions'
 
 export type TraceEvent = {
@@ -8,10 +8,20 @@ export type TraceEvent = {
   detail: string
   definition?: DefinitionId
   ruleSnapshot?: string
+  snapshot?: string
 }
-export type Line = { id: string; text: string; page: number; begin: number; end: number; question?: string; result?: string; evidence?: Evidence[]; sourceName?: string; error?: string; trace?: TraceEvent[] }
+export type Line = {
+  checks?: Check[]
+  model?: string
+  research?: {session?:string; selection:{provider:string;model:string};reviewer:string;activity:import('./agent').Activity[]}
+  snapshot?: string
+  rules?: string
+  seen?: number[]
+  replies?: {lineId:string; page:number; begin:number; quote:string; status:'partial'|'answered'}[]
+  resolved?: boolean
+  id: string; text: string; page: number; begin: number; end: number; question?: string; result?: string; evidence?: Evidence[]; sourceName?: string; error?: string; trace?: TraceEvent[] }
 type Visit = { page: number; at: number }
-export type Report = { id: string; title: string; lines: Line[]; visits: Visit[] }
+export type Report = { id: string; title: string; lines: Line[]; visits: Visit[]; snapshot?: string }
 export function stamp(ms: number) {
   const seconds = Math.floor(ms / 1000)
   return [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, '0')).join(':')

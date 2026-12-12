@@ -14,7 +14,10 @@ function PdfPage({ pdf, page }: { pdf: PDFDocumentProxy; page: number }) {
     let task: ReturnType<Awaited<ReturnType<typeof pdf.getPage>>['render']> | undefined
     void pdf.getPage(page).then(p => {
       if (disposed || !canvas.current) return
-      const viewport = p.getViewport({ scale: Math.min(2, 1400 / p.getViewport({scale: 1}).width) })
+      const size = p.getViewport({scale: 1})
+      // Preserve detail on HiDPI displays while bounding the canvas for tall pages.
+      const target = Math.min(2560, Math.max(1400, canvas.current.clientWidth * window.devicePixelRatio))
+      const viewport = p.getViewport({ scale: Math.min(target / size.width, 3200 / size.height) })
       canvas.current.width = viewport.width; canvas.current.height = viewport.height
       task = p.render({ canvas: canvas.current, viewport })
       return task.promise
@@ -41,14 +44,16 @@ function OfficePage({model, page}: {model: DeckModel; page: number}) {
   const [width, setWidth] = useState(0)
   useEffect(() => {
     const node = container.current!
-    const resize = () => setWidth(Math.min(node.clientWidth, window.innerHeight * 0.63 * model.slideWidthEmu / model.slideHeightEmu))
+    const resize = () => setWidth(node.clientWidth)
     const observer = new ResizeObserver(resize)
     observer.observe(node)
-    window.addEventListener('resize', resize)
     resize()
-    return () => { observer.disconnect(); window.removeEventListener('resize', resize) }
+    return () => observer.disconnect()
   }, [model])
-  return <div className="coach-office-page" ref={container}>{width > 0 && <SlideCanvas deck={model} slide={model.slides[page-1]} width={width}/>}</div>
+  const maxWidth = 'calc(var(--coach-slide-limit, 63vh) * ' + model.slideWidthEmu / model.slideHeightEmu + ')'
+  return <div className="coach-office-page" ref={container} style={{maxWidth}}>
+    {width > 0 && <SlideCanvas deck={model} slide={model.slides[page-1]} width={width}/>}
+  </div>
 }
 
 export function Slide({pdf, page}: {pdf: SlideDocument; page: number}) {
