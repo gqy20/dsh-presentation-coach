@@ -62,7 +62,7 @@ jobs:
         run: |
           sha256sum -c SHA256SUMS
           archive=( *.tgz )
-          name=$(node -p "require('../package.json').name")
+          name=$(node -p "encodeURIComponent(require('../package.json').name)")
           version=${GITHUB_REF_NAME#v}
           metadata="https://registry.npmjs.org/$name/$version"
           expected="sha512-$(openssl dgst -sha512 -binary "${archive[0]}" | openssl base64 -A)"

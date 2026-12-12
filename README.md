@@ -4,7 +4,7 @@ DeepSeek Harness 桌面端插件：翻页看课件与讲稿，现场把说的话
 
 ## 安装
 
-在 DeepSeek Harness 桌面端打开「插件 → 添加插件」，选择 npm 官方源，输入 `dsh-presentation-coach` 并启用。
+在 DeepSeek Harness 桌面端打开「插件 → 添加插件」，选择 npm 官方源，输入 `@gqy20/dsh-presentation-coach` 并启用。
 
 从 [GitHub Releases](https://github.com/gqy20/dsh-presentation-coach/releases/latest) 下载附件中的 `.tgz`。打开 DeepSeek Harness 桌面端的「插件 → 添加插件」，填入安装包的本地绝对路径并启用。加载后从侧栏打开「演讲搭子」。
 
