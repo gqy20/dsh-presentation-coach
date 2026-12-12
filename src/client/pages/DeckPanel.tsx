@@ -98,6 +98,7 @@ export function DeckPanel({ t }: DeckPanelProps): React.ReactElement {
   React.useEffect(() => {
     if (deck === null) return undefined;
     const onKeyDown = (event: KeyboardEvent): void => {
+      if (document.querySelector('dialog[open]') || event.defaultPrevented) return;
       const target = event.target;
       if (target instanceof HTMLElement) {
         const tag = target.tagName;
@@ -292,7 +293,7 @@ export function DeckPanel({ t }: DeckPanelProps): React.ReactElement {
       {state.error !== null && deck !== null && (
         <div className="dshtl-toast" role="alert">
           <span>{state.error}</span>
-          <button type="button" className="dshtl-toast-dismiss" aria-label={t('action.open')} onClick={() => dismissError()}>
+          <button type="button" className="dshtl-toast-dismiss" aria-label={t('settings.close')} onClick={() => dismissError()}>
             ×
           </button>
         </div>
@@ -306,7 +307,7 @@ export function DeckPanel({ t }: DeckPanelProps): React.ReactElement {
           setSettingsFocus(null);
         }}
       />
-      <SessionsDialog t={t} open={recordsOpen} onClose={() => setRecordsOpen(false)} />
+      {recordsOpen && <SessionsDialog t={t} onClose={() => setRecordsOpen(false)} />}
     </div>
   );
 }

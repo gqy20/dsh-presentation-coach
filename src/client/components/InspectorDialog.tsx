@@ -4,13 +4,14 @@ import { IconAction } from './Controls';
 interface Props {
   title: string;
   heading: string;
+  contentKey?: string;
   closeLabel: string;
   onClose: () => void;
   navigation: React.ReactNode;
   children: React.ReactNode;
 }
 
-export function InspectorDialog({ title, heading, closeLabel, onClose, navigation, children }: Props) {
+export function InspectorDialog({ title, heading, contentKey, closeLabel, onClose, navigation, children }: Props) {
   const ref = React.useRef<HTMLDialogElement>(null);
   React.useLayoutEffect(() => {
     const dialog = ref.current!;
@@ -26,7 +27,7 @@ export function InspectorDialog({ title, heading, closeLabel, onClose, navigatio
     }}>
     <h2 className="dshtl-dialog-title">{title}</h2>
     <nav className="dshtl-modal-side" aria-label={title}>{navigation}</nav>
-    <header className="dshtl-dialog-head"><h3>{heading}</h3><IconAction icon="close" label={closeLabel} onClick={onClose}/></header>
-    <section className="dshtl-modal-scroll" key={heading}>{children}</section>
+    <header className="dshtl-dialog-head"><h3 title={heading}>{heading}</h3><IconAction icon="close" label={closeLabel} onClick={onClose}/></header>
+    <section className="dshtl-modal-scroll" key={contentKey ?? heading}>{children}</section>
   </dialog>;
 }

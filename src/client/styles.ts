@@ -197,4 +197,16 @@ export const STYLES = `
   .dshtl-dialog-head { grid-area:3/1; padding:8px 16px; }
   .dshtl-modal-scroll { grid-area:4/1; padding:0 16px 16px; }
 }
+.dshtl-dialog:has(.dshtl-session-link) { --side:clamp(180px,25%,230px); }
+.dshtl-root .dshtl-modal-tab.dshtl-session-link { display:grid; align-content:start; gap:3px; padding:8px 10px; }
+.dshtl-session-link span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.dshtl-session-link small,.dshtl-record-origin { font-variant-numeric:tabular-nums; }
+.dshtl-record-line { display:grid; grid-template-columns:6.8em minmax(0,1fr); gap:10px; padding:5px 0; line-height:1.6; overflow-wrap:anywhere; }
+.dshtl-record-line strong { font-weight:600; }
+.dshtl-record-origin { display:flex; gap:6px; align-items:baseline; font-size:12px; color:var(--muted); }
+.dshtl-record-question { margin:0 0 15px; }
+.dshtl-record-evidence { background:var(--wash); padding:7px 12px; border-radius:8px; margin:4px 0; }
+.dshtl-record-evidence .dshtl-study-point { margin:4px 0 8px; }
+.dshtl-session-link:focus-visible,.dshtl-record-origin button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+
 `;

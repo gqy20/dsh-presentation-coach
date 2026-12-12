@@ -151,12 +151,6 @@ export function LiveRail({ t, page, onJumpPage, onLocateHook = () => undefined }
     return { before: view.text.slice(start, at), match: needle, after: view.text.slice(at + needle.length, end) };
   };
 
-  // A finished question must appear without clicking a tab.
-  const lastQuestionId = live.questions.at(-1)?.id ?? null;
-  React.useEffect(() => {
-    if (lastQuestionId !== null) setTab('transcript');
-  }, [lastQuestionId]);
-
   const pinned = live.pinnedPage;
   const scopedPage = live.follow ? page : pinned;
   const lines = scopedPage === null ? live.utterances : live.utterances.filter((line) => line.page === scopedPage);
@@ -181,7 +175,7 @@ export function LiveRail({ t, page, onJumpPage, onLocateHook = () => undefined }
         <IconAction icon={pinned === null ? 'pin' : 'pinned'} aria-pressed={pinned !== null}
           label={pinned === null ? t('rail.pinCurrent') : t('rail.follow')} onClick={() => pinPage(pinned === null ? page : null)}/>
       </div>
-      {question && <p className="dshtl-question-strip-text">{question.text}</p>}
+      {question && <p className="dshtl-question-strip-text" aria-live="polite">{question.text}</p>}
       <div className="dshtl-tabs" role="tablist">
         {(['transcript', 'study', 'process'] as const).map((key) => (
           <button
@@ -214,9 +208,7 @@ export function LiveRail({ t, page, onJumpPage, onLocateHook = () => undefined }
                 >
                   {clock(line.startMs)}
                 </button>
-                <button type="button" className="dshtl-pagechip" onClick={() => onJumpPage(line.page)}>
-                  {line.page}
-                </button>
+                {scopedPage === null && <button type="button" className="dshtl-pagechip" onClick={() => onJumpPage(line.page)}>{t('rail.page', { page: line.page })}</button>}
                 <span className="dshtl-line-text">{line.text}</span>
               </div>
             ))
