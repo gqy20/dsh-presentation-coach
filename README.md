@@ -8,7 +8,7 @@ DeepSeek Harness 桌面端插件：翻页看课件与讲稿，现场把说的话
 
 从 [GitHub Releases](https://github.com/gqy20/dsh-presentation-coach/releases/latest) 下载附件中的 `.tgz`。打开 DeepSeek Harness 桌面端的「插件 → 添加插件」，填入安装包的本地绝对路径并启用。加载后从侧栏打开「演讲搭子」。
 
-自备一份 PPTX。Windows 安装 PowerPoint 时可显示原稿渲染；缺少 PowerPoint 时使用内置预览。实时转写、追问和研读需要为桌面宿主配置有对应模型权限的 `QIANWEN_API_KEY` 或 `DASHSCOPE_API_KEY`。使用这些功能时，音频和用于分析的文本会发送至千问服务。
+自备一份 PPTX。Windows 安装 PowerPoint 时可显示原稿渲染；缺少 PowerPoint 时使用内置预览。在「设置 → 语音识别」粘贴千问或百炼 API Key，点「验证并保存」。连接实时转写模型后由 DSH 保存，下次直接录音。本机已有 `QIANWEN_API_KEY` 或 `DASHSCOPE_API_KEY` 可直接使用。追问与研读共用该密钥，另需文字模型权限。使用这些功能时，音频和用于分析的文本会发送至千问服务。
 
 ## 桌面使用步骤
 

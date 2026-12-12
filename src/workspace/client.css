@@ -26,7 +26,8 @@
   .title h1 { font-size: 18px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .toolbar .actions { flex-shrink: 0; }
   .actions button[aria-expanded=true], .actions button[aria-pressed=true] { background: var(--coach-wash); }
-  .empty { min-height: 56vh; display: grid; place-items: center; }
+  .empty { min-height: 56vh; display: grid; place-content: center; justify-items: center; gap: 12px; }
+  .empty small { color: #59635e; font-size: 13px; }
 
   audio { max-width: 100%; }
 
@@ -225,3 +226,8 @@
   -webkit-user-drag: none;
 }
 }
+
+.coach-settings-modal .coach-speech label { font-weight: 600; }
+.coach-settings-modal .coach-speech p { font-size: 13px; }
+.coach-settings-modal .coach-speech input { box-sizing: border-box; width: 100%; max-width: 30rem; padding: 8px 10px; border: 1px solid #c8cecb; border-radius: 6px; background: white; color: #24312c; }
+.coach-speech-actions { display: flex; gap: 8px; margin: 14px 0; }

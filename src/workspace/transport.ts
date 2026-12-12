@@ -33,7 +33,7 @@ function wave(chunks: Blob[], bytes: number, sampleRate: number) {
 type Callbacks = {
   caption: (event: { text: string; final: boolean; begin: number; end: number }) => void
   liveRecording: (snapshot: () => Blob) => void
-  ready: () => void; recording: (audio: Blob) => void; stopped: () => void; error: (err: Error) => void
+  ready: () => void | Promise<void>; recording: (audio: Blob) => void; stopped: () => void; error: (err: Error) => void
 }
 /** Both files and microphones use the same audio clock, PCM encoder and upstream ASR. */
 export async function listen(sample: File | undefined, cb: Callbacks) {
@@ -85,7 +85,7 @@ export async function listen(sample: File | undefined, cb: Callbacks) {
       await uploaded
       try { await api(route('finish')) } catch (err) { failure = err as Error }
     }
-    cb.ready()
+    await cb.ready()
     source.connect(tap)
     if (source instanceof AudioBufferSourceNode) {
       source.connect(context.destination)

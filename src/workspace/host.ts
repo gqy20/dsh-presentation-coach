@@ -8,7 +8,7 @@ import WebSocket from 'ws'
 import { matchEvidence, type Source } from './evidence'
 
 export const name = 'dsh-presentation-coach'
-export const inject = ['webServer']
+export const inject = ['webServer','credentials']
 const base = '/dsh-presentation-coach/workspace'
 const asrModel = 'qwen-audio-3.0-realtime-plus'
 const chatModel = 'qwen3.8-max'
@@ -29,6 +29,11 @@ class Recognition {
     const domain = key.startsWith('sk-sp-') ? 'token-plan.maas.qianwenaiapi.com' : 'maas.qianwenaiapi.com'
     this.socket = new WebSocket('wss://' + domain + '/api-ws/v1/realtime?model=' + asrModel, {
       headers: { Authorization: 'Bearer ' + key }, handshakeTimeout: 15000,
+    })
+    this.socket.on('unexpected-response', (_req, res) => {
+      res.resume()
+      this.fail(res.statusCode === 401 || res.statusCode === 403 ? '密钥无效或未开通此语音模型，请核对千问或百炼权限' :
+        '千问实时识别连接失败（HTTP ' + res.statusCode + '）')
     })
     this.socket.on('error', () => this.fail('千问实时识别连接失败'))
     this.socket.on('close', () => { if (this.stage !== 'finished') this.fail('千问实时识别连接已关闭') })
@@ -55,7 +60,7 @@ class Recognition {
           if (text) this.events.push({text,final,begin:timing?.begin ?? 0,end:timing?.end ?? 0})
           if (final) { this.utterances.delete(id); this.settle() }
         }
-        if (event === 'error' || event === 'conversation.item.input_audio_transcription.failed') this.fail('识别失败：' + (message.error?.message ?? event))
+        if (event === 'error' || event === 'conversation.item.input_audio_transcription.failed') this.fail('千问未完成转写，请核对语音模型权限和额度')
       } catch { this.fail('实时识别返回了无效事件') }
     })
   }
@@ -120,7 +125,33 @@ async function analyze(mode: keyof typeof instructions, input: { sources?: Sourc
   return { question: value.question.trim() }
 }
 
-type Host = { effect: (setup: () => () => void) => void; webServer: { register: (route: {
+type Credentials = {
+  resolve(ref: string): Promise<{ value: string } | undefined>
+  set(ref: string, value: string): Promise<void>
+  unset(ref: string): Promise<void>
+}
+const savedKey = 'PRESENTATION_COACH_QIANWEN_API_KEY'
+async function credential(service: Credentials) {
+  for (const ref of [savedKey, 'QIANWEN_API_KEY', 'DASHSCOPE_API_KEY']) {
+    const value = ((await service.resolve(ref))?.value || process.env[ref])?.trim()
+    if (value) return { value, source: ref === savedKey ? 'plugin' : 'system' }
+  }
+}
+
+async function verifySpeech(key: string) {
+  const session = new Recognition(key)
+  try {
+    const deadline = Date.now() + 17000
+    while (session.stage === 'connecting' && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+    if (session.stage !== 'ready') throw new Error(session.error || '连接超时，请检查网络后重试')
+  } finally {
+    session.fail('连接测试结束')
+  }
+}
+
+type Host = { credentials: Credentials; effect: (setup: () => () => void) => void; webServer: { register: (route: {
   kind: string; path: string; handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>
 }) => () => void } }
 export function apply(ctx: Host, config: { chatModel?: string } = {}) {
@@ -160,14 +191,34 @@ export function apply(ctx: Host, config: { chatModel?: string } = {}) {
         json(await importSlides(await body(req, 256 * 1024 * 1024), url.searchParams.get('format')))
         return
       }
-      const key = process.env.QIANWEN_API_KEY ?? process.env.DASHSCOPE_API_KEY
-      if (!key) throw new Error('请为桌面进程加载 QIANWEN_API_KEY')
+      if (op === 'speech-status') {
+        json({ source: (await credential(ctx.credentials))?.source ?? 'none' }); return
+      }
+      if (op === 'speech-forget') {
+        await ctx.credentials.unset(savedKey)
+        json({ source: (await credential(ctx.credentials))?.source ?? 'none' }); return
+      }
+      if (op === 'speech-verify') {
+        const { key } = JSON.parse((await body(req, 4096)).toString() || '{}')
+        if (key !== undefined && (typeof key !== 'string' || !/^[\x21-\x7e]{8,2048}$/.test(key))) {
+          throw new Error('请粘贴完整的千问 API Key')
+        }
+        const current = key ? { value: key, source: 'plugin' } : await credential(ctx.credentials)
+        if (!current) throw new Error('请先填写千问 API Key')
+        await verifySpeech(current.value)
+        if (key) await ctx.credentials.set(savedKey, key)
+        json({ source: current.source }); return
+      }
       if (op === 'start') {
         if ([...sessions.values()].filter(s => ['ready','connecting','finishing'].includes(s.stage)).length >= 4) throw new Error('实时录音会话已满')
-        const s = new Recognition(key); sessions.set(s.id, s); json({ id: s.id }); return
+        const key = await credential(ctx.credentials)
+        if (!key) throw new Error('请在「设置 → 语音识别」中填写千问 API Key')
+        const s = new Recognition(key.value); sessions.set(s.id, s); json({ id: s.id }); return
       }
       if (op === 'question' || op === 'research') {
-        json(await analyze(op, JSON.parse((await body(req, 512000)).toString()), key, config.chatModel ?? chatModel)); return
+        const current = await credential(ctx.credentials)
+        if (!current) throw new Error('请在「设置 → 语音识别」中填写千问 API Key')
+        json(await analyze(op, JSON.parse((await body(req, 512000)).toString()), current.value, config.chatModel ?? chatModel)); return
       }
       const s = sessions.get(url.searchParams.get('id') ?? '')
       if (!s) { json({ error: '会话已过期' }, 404); return }

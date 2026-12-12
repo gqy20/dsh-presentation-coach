@@ -1,0 +1,38 @@
+import { useEffect, useState } from 'react'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { api } from './transport'
+
+export function SpeechSettings({locked}: {locked: boolean}) {
+  const [source, setSource] = useState<'plugin' | 'system' | 'none'>()
+  const [key, setKey] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let active = true
+    api('speech-status').then(r => { if (active) setSource(r.source) })
+      .catch(() => { if (active) setError('读取配置失败，请重新打开设置') })
+    return () => { active = false }
+  }, [])
+  async function submit(remove = false) {
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const result = remove ? await api('speech-forget') : await api('speech-verify', key.trim() ? {key:key.trim()} : {})
+      setSource(result.source); setKey(''); setNotice(remove ? '已移除插件保存的 Key' : '实时转写已连接')
+    } catch (e) { setError(e instanceof Error ? e.message : '连接失败，请重试') }
+    finally { setBusy(false) }
+  }
+  return <form className="coach-def-body coach-speech" onSubmit={e => { e.preventDefault(); void submit() }}>
+    <label htmlFor="coach-speech-key">千问 API Key</label>
+    <p>{source === 'system' ? '已识别本机密钥，可直接开始录音。' : source === 'plugin' ? '已保存，下次录音自动使用。' : '使用已开通实时语音服务的千问或百炼密钥。'}</p>
+    <input id="coach-speech-key" type="password" autoComplete="off" spellCheck={false}
+      value={key} disabled={locked || busy} onChange={e => { setKey(e.currentTarget.value); setNotice(''); setError('') }}
+      placeholder={source && source !== 'none' ? '填入新 Key 可更换' : '粘贴 API Key'}/>
+    <div className="coach-speech-actions"><Button type="submit" variant="primary" disabled={locked || busy || (!key.trim() && (!source || source === 'none'))}>
+      {busy ? '处理中…' : key.trim() || source === 'none' ? '验证并保存' : '测试连接'}</Button>
+      {source === 'plugin' && <Button type="button" disabled={locked || busy} onClick={() => void submit(true)}>移除密钥</Button>}
+    </div>
+    {source === 'none' && <a href="https://help.aliyun.com/zh/model-studio/get-api-key/" target="_blank" rel="noreferrer">如何获取 API Key</a>}
+    <small role="status">{notice}</small>{error && <p role="alert">{error}</p>}
+  </form>
+}

@@ -1,10 +1,13 @@
 import { useRef, type ReactNode } from 'react'
 import { Button, Modal, IconCloseOutlineRegular, IconPlayOutlineRegular, IconFolderOpenOutlineRegular, IconEditOutlineRegular, IconNewChatOutlineRegular, IconSearchOutlineRegular, IconBranchOutlineRegular, IconChecklistOutlineRegular, IconCodeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { SpeechSettings } from './speech-settings'
+import { IconMicrophoneOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { DefinitionPanel } from './definition-panel'
 import type { DefinitionId } from './definitions'
 
 const pages = [
   {id:null, label:'材料', icon:IconFolderOpenOutlineRegular},
+  {id:'speech', label:'语音识别', icon:IconMicrophoneOutlineRegular},
   {id:'session', label:'本场规则', icon:IconEditOutlineRegular},
   {id:'question', label:'现场分析', icon:IconNewChatOutlineRegular},
   {id:'research', label:'深入研读', icon:IconSearchOutlineRegular},
@@ -45,8 +48,8 @@ function FileRow({label, name, hint, accept, disabled, onSelect, children}: File
 }
 
 type Props = {
-  definition: DefinitionId | null
-  onDefinition: (id: DefinitionId | null) => void
+  definition: DefinitionId | 'speech' | null
+  onDefinition: (id: DefinitionId | 'speech' | null) => void
   open: boolean
   onClose: () => void
   rules: string
@@ -82,7 +85,7 @@ export function CoachSettings(props: Props) {
     </nav>
     <div key={props.definition ?? 'materials'} className="coach-settings-scroll" tabIndex={0} role="region"
       aria-label={heading}>
-      {props.definition ? <DefinitionPanel id={props.definition} rules={props.rules} locked={props.locked} edit={props.onRules}/> :
+      {props.definition === 'speech' ? (props.open && <SpeechSettings locked={props.locked}/>) : props.definition ? <DefinitionPanel id={props.definition} rules={props.rules} locked={props.locked} edit={props.onRules}/> :
       <section className="coach-def-body">
         <FileRow label="参考文献" name={props.reading ? '读取中…' : props.materialName} hint="PDF、Markdown 或文本"
           accept=".pdf,.md,.txt" disabled={props.locked} onSelect={props.onMaterial}/>
