@@ -1,12 +1,14 @@
-import { createElement } from 'react'
+import { Hint, type Session } from '../studio/Conversation'
+import { createElement, useMemo } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { App } from './client'
+import { activityFeed, panelId, type PanelScope } from './session-activity'
 
 const panel = 'dsh-presentation-coach'
-export const inject = ['slots']
+export const inject = ['slots','sidebarRightTabs','sidebarRight','sessions','conversation']
 type Slots = {
   inject(name: string, activate: () => () => void): () => void
-  register(entry: { name: string; key?: string; id?: string; label?: string; order?: number }, view: () => React.ReactNode): () => void
+  register<P>(entry:Record<string,unknown>,view:React.ComponentType<P>):()=>void
 }
 
 function PanelIcon() {
@@ -16,20 +18,80 @@ function PanelIcon() {
 }
 
 /** DSH owns navigation and the main panel. Keep the running report across panel switches. */
-export function apply(ctx: { slots: Slots; effect(setup: () => () => void): void }) {
+type Runtime={
+  slots:Slots
+  inject?(names:string[], setup:(scope:PanelScope)=>void):unknown
+  effect(setup:()=>()=>void):void
+  sidebarRightTabs:{register(def:Record<string,unknown>):()=>void}
+  sidebarRight:{openTabIn(sessionId:string,kind:string):void}
+  sessions:{binding(sessionId:string):{session:{getSnapshot():{running:boolean};subscribe(fn:()=>void):()=>void}}|undefined}
+}
+const pluginId=panelId
+// Older shells don't consume the module's stylesheet metadata. Only attach a
+// legacy link when the active renderer has not applied the bundle stylesheet.
+function watchStyles(node:HTMLElement) {
+  let fallback:HTMLLinkElement|undefined
+  const frame=requestAnimationFrame(()=>{
+    if(node.isConnected && getComputedStyle(node).getPropertyValue('--coach-styles-loaded').trim()!=='1'){
+      fallback=node.ownerDocument.createElement('link')
+      fallback.rel='stylesheet'
+      fallback.href='/dsh-presentation-coach/workspace/client.css'
+      node.prepend(fallback)
+    }
+  })
+  return ()=>{cancelAnimationFrame(frame);fallback?.remove()}
+}
+function DraftPanel(props:Session){
+  const session=useMemo(()=>props,[props.sessionId])
+  const attach=useMemo(()=>((node:HTMLElement|null)=>node?watchStyles(node):undefined),[])
+  return createElement('section',{ref:attach,'data-presentation-coach':'','data-native-studio':'',
+    'aria-label':'PPT 制作',style:{display:'flex',flexDirection:'column',minWidth:0,minHeight:0,flex:1,
+      height:'100%',width:'100%',overflow:'auto',background:'white'}},
+
+    createElement(App,{session}))
+}
+export function apply(ctx:Runtime) {
+  const add=<P,>(name:string,options:Record<string,unknown>,view:React.ComponentType<P>)=>{
+    ctx.effect(()=>ctx.slots.inject(name,()=>ctx.slots.register({name,...options},view)))
+  }
+  const title=()=> 'PPT 制作'
+  const feed=activityFeed(id=>ctx.sidebarRight.openTabIn(id,panel))
+  // The session panel may be absent or arrive after the main client has mounted.
+  ctx.inject?.(['sessionPanelActivities'],scope=>{
+    scope.effect(()=>scope.sessionPanelActivities.register(feed.registration))
+  })
+  add('conversation.session.panel.activity.icon',{key:pluginId},PanelIcon)
+  ctx.effect(()=>ctx.sidebarRightTabs.register({id:pluginId,kind:panel,title,keepMounted:true,
+    guide:[{id:'open',order:31,title,description:()=> '在对话里改稿，右栏对比并试讲',icon:PanelIcon}]}))
+  add<Session>('sidebar.right.pane.tab',{key:pluginId,inject:(sessionId:string)=>({
+    sessionId,publish:(key:string,status:'running'|'attention',text:string)=>feed.publish(sessionId,key,status,text),
+    watch(listener:(running:boolean)=>void){
+      const s=ctx.sessions.binding(sessionId)?.session
+      if(!s)return
+      const update=()=>listener(s.getSnapshot().running)
+      update()
+      return s.subscribe(update)
+    }
+  })},props=>createElement(DraftPanel,{...props,key:props.sessionId}))
+  add('conversation.input.left',{id:pluginId,inject:(sessionId:string)=>({sessionId})},Hint)
+  add<{open:()=>void}>('conversation.session.header.actions',{id:pluginId,
+    inject:(sessionId:string)=>({open:()=>ctx.sidebarRight.openTabIn(sessionId,panel)})},
+    ({open})=>createElement('button',{type:'button',title:title(),'aria-label':title(),onClick:open,
+      style:{display:'grid',placeItems:'center',width:32,height:32,border:0,borderRadius:8,
+        background:'transparent',color:'inherit',cursor:'pointer'}},createElement(PanelIcon)))
   const root = document.createElement('section')
   root.dataset.presentationCoach = ''
   root.setAttribute('aria-label', 'PPT 演讲搭子')
   root.style.cssText = 'display:block;flex:1;min-width:0;min-height:0;height:100%;width:100%;overflow:auto;background:white'
-  const css = document.createElement('link')
-  css.rel = 'stylesheet'
-  css.href = '/dsh-presentation-coach/workspace/client.css'
+  let stopStyles:(()=>void)|undefined
   const body = document.createElement('div')
-  root.append(css, body)
+  root.append(body)
   let view: Root | undefined
   const attach = (node: HTMLElement | null) => {
     if (!node) return
     node.append(root)
+    stopStyles?.()
+    stopStyles=watchStyles(root)
     if (!view) {
       view = createRoot(body)
       view.render(createElement(App))
@@ -40,5 +102,5 @@ export function apply(ctx: { slots: Slots; effect(setup: () => () => void): void
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
     name:'sidebar.panellist',id:panel,label:'PPT 演讲搭子',order:20,
   }, PanelIcon))
-  ctx.effect(() => () => { view?.unmount(); root.remove() })
+  ctx.effect(() => () => { stopStyles?.();view?.unmount(); root.remove() })
 }

@@ -1,8 +1,8 @@
 {
   "name": "@gqy20/dsh-presentation-coach",
-  "version": "0.2.0",
+  "version": "0.3.0-preview.3",
   "type": "module",
-  "description": "DeepSeek Harness 桌面端的 PPTX 演讲助手，支持讲者备注、实时字幕、现场追问、引用研读与录音回听。",
+  "description": "DeepSeek Harness 桌面端的 PPT 制作与演讲助手，支持逐页改稿、PPTX 导出、实时字幕、追问和引文核查。",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -31,7 +31,11 @@
       "inject": [
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-layout",
-        "@deepseek-ai/dsh-client-ui-sidebar"
+        "@deepseek-ai/dsh-client-ui-primitives",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-api-session-controller"
       ]
     }
   },
@@ -40,7 +44,7 @@
     "build:client": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
     "clean": "node scripts/clean.mjs",
-    "test": "node --test tests/package.test.mjs tests/governance.test.mjs tests/host.test.mjs"
+    "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
     "ws": "^8.18.0"
@@ -53,6 +57,7 @@
     "esbuild": "0.25.12",
     "pdfjs-dist": "5.4.624",
     "playwright-core": "1.65.2",
+    "pptxgenjs": "4.0.1",
     "react": "^19.1.1",
     "typescript": "^5.9.2"
   },

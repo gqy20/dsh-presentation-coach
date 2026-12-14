@@ -1,4 +1,4 @@
-declare module '@deepseek-ai/dsh-client-ui-primitives' {
+declare module '@deepseek-ai/dsh-client-ui-primitives/client' {
   import type { ComponentType } from 'react';
   type IconProps = { size?: number };
   export const IconEditOutlineRegular: ComponentType<IconProps>;

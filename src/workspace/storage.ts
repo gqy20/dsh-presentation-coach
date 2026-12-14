@@ -21,7 +21,7 @@ export type Line = {
   resolved?: boolean
   id: string; text: string; page: number; begin: number; end: number; question?: string; result?: string; evidence?: Evidence[]; sourceName?: string; error?: string; trace?: TraceEvent[] }
 type Visit = { page: number; at: number }
-export type Report = { id: string; title: string; lines: Line[]; visits: Visit[]; snapshot?: string }
+export type Report = { studio?:import('../studio/model').Binding; id: string; title: string; lines: Line[]; visits: Visit[]; snapshot?: string }
 export function stamp(ms: number) {
   const seconds = Math.floor(ms / 1000)
   return [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, '0')).join(':')
@@ -39,6 +39,23 @@ export async function read<T>(key: string): Promise<T | undefined> {
     const r = db.transaction('local').objectStore('local').get(key)
     r.onsuccess = () => resolve(r.result)
     r.onerror = () => reject(r.error)
+  })
+}
+export async function update<T,U>(key:string,index:string,fn:(a:T|undefined,b?:U)=>[T,U]){
+  const db=await database
+  return new Promise<void>((resolve,reject)=>{
+    const tx=db.transaction('local','readwrite')
+    const store=tx.objectStore('local')
+    const record=store.get(key), list=store.get(index)
+    list.onsuccess=()=>{
+      try{
+        const [next,entries]=fn(record.result,list.result)
+        store.put(next,key)
+        store.put(entries,index)
+      }catch(error){reject(error);tx.abort()}
+    }
+    tx.oncomplete=()=>resolve()
+    tx.onabort=()=>reject(tx.error??Error('项目保存未完成'))
   })
 }
 export async function save(key: string, value: unknown) {

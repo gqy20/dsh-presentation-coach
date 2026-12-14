@@ -1,0 +1,123 @@
+import { useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore } from 'react'
+import { api } from '../workspace/transport'
+import type { Editable,Selection,Suggestion } from './agent'
+import type { Page } from './model'
+
+export type Session={sessionId:string;publish:(key:string,status:'running'|'attention',text:string)=>()=>void;watch:(listener:(running:boolean)=>void)=>(()=>void)|undefined}
+type Hint={text:string;unlink:()=>void}
+const hints=new Map<string,Hint>()
+const watchers=new Set<()=>void>()
+function subscribe(fn:()=>void){watchers.add(fn);return ()=>{watchers.delete(fn)}}
+function show(id:string,item?:Hint){
+  if(item)hints.set(id,item)
+  else hints.delete(id)
+  for(const fn of watchers)fn()
+}
+export function Hint({sessionId}:{sessionId:string}){
+  const hint=useSyncExternalStore(subscribe,()=>hints.get(sessionId))
+  if(!hint)return null
+  return <button type="button" aria-label={'解除关联 · '+hint.text} title="取消当前 PPT 关联，保留已输入的文字"
+    onClick={hint.unlink} style={{display:'inline-flex',background:'#e6f3ec',color:'#185840',fontSize:12,
+      border:0,borderRadius:6,padding:'4px 8px',whiteSpace:'nowrap',cursor:'pointer'}}>{hint.text}　×</button>
+}
+export function textOf({title,layout,body,notes,seconds}:Page):Editable{
+  return {title,layout,body,notes,seconds}
+}
+
+// Serialize both focus and clear, including across unmount/remount of a session tab.
+const pending=new Map<string,Promise<unknown>>()
+function send(id:string,payload:object){
+  const start=()=>api('studio-focus',payload)
+  const prior=pending.get(id)
+  const task=prior?prior.then(start,start):start()
+  pending.set(id,task)
+  const done=()=>{if(pending.get(id)===task)pending.delete(id)}
+  void task.then(done,done)
+  return task
+}
+export function useConversation(session:Session|undefined, target:Selection,disabled:boolean,
+  receive:(suggestion:Suggestion)=>void){
+  const [enabled,setEnabled]=useState(true)
+  const [visible,visibleNow]=useState(false)
+  const [state,status]=useState<'linking'|'active'|'failed'|'other'>('linking')
+  const anchor=useRef<HTMLDivElement>(null)
+  const id=session?.sessionId
+  const latest=useRef(receive)
+  latest.current=receive
+  const revision=target.revision
+  const identity=JSON.stringify(target)
+  const push=useRef<((s:string)=>void)|undefined>(undefined)
+  const running=useRef(false)
+  useEffect(()=>{
+    if(!id||!anchor.current)return
+    const observer=new IntersectionObserver(([entry])=>visibleNow(entry.isIntersecting))
+    observer.observe(anchor.current)
+    return ()=>observer.disconnect()
+  },[id])
+  useEffect(()=>{
+    if(!session)return
+    return session.watch(next=>{running.current=next})
+  },[session])
+  useLayoutEffect(()=>{
+    if(!id||!enabled||!visible||disabled)return
+    const token=crypto.randomUUID()
+    const base={sessionId:id,token}
+    let disposed=false,serial=0,cursor=0,polling=false,owned=true
+    let currentTarget=''
+    let label:Hint|undefined
+    const clear=()=>{if(hints.get(id)===label)show(id)}
+    const stop=()=>{
+      if(disposed)return
+      disposed=true;clear()
+      void send(id,{...base,clear:true}).catch(()=>{})
+    }
+    function handle(data:{answer?:Suggestion}){
+      if(data.answer && data.answer.cursor>cursor && data.answer.revision===revision){
+        cursor=data.answer.cursor
+        latest.current(data.answer)
+      }
+    }
+    const sync=(data:string,resume=false)=>{
+      if(disposed||!owned)return
+      currentTarget=data
+      const current=++serial,selection:Selection=JSON.parse(data)
+      clear();status('linking')
+      void send(id,{...base,target:selection,cursor,resume}).then(resp=>{
+        if(disposed||current!==serial)return
+        if(!resp.linked){owned=false;clear();status('other');return}
+        label={text:'PPT · '+selection.section+' · 第 '+(selection.index+1)+' 页',unlink:()=>setEnabled(false)}
+        show(id,label);status('active');handle(resp)
+      }).catch(()=>{if(!disposed && current===serial){clear();status('failed')}})
+    }
+    push.current=sync
+    let ticks=0
+    const timer=setInterval(()=>{
+      if(disposed||!owned||polling||(!running.current && ++ticks%5!==0))return
+      polling=true
+      const current=serial
+      void send(id,{...base,cursor}).then(resp=>{
+        if(disposed||serial!==current)return
+        if(!resp.linked){
+          clear()
+          if(resp.reason==='missing' && currentTarget){
+            // A restarted Host has a fresh result cursor. Never take over a different tab.
+            cursor=0
+            sync(currentTarget,true)
+          }else {owned=false;status('other')}
+          return
+        }
+        if(label&&hints.get(id)!==label){show(id,label);status('active')}
+        handle(resp)
+      }).catch(()=>{if(!disposed && serial===current){clear();status('failed')}}).finally(()=>{polling=false})
+    },450)
+    window.addEventListener('pagehide',stop)
+    return ()=>{stop();push.current=undefined;clearInterval(timer);window.removeEventListener('pagehide',stop)}
+  },[id,enabled,visible,disabled,revision])
+  useLayoutEffect(()=>push.current?.(identity),[id,enabled,visible,disabled,revision,identity])
+  const linked=enabled&&visible&&!disabled&&state==='active'
+  return {anchor,button:id?<button className="draft-binding" aria-pressed={linked}
+    title="仅关联当前页的文字、讲稿和来源。在试讲反馈页还会关联本页反馈。"
+    onClick={()=>setEnabled(!enabled)} disabled={disabled}>
+    {disabled?'等待保存':!enabled?'关联到对话':state==='other'?'已在其他窗口关联':state==='failed'?'关联失败，断开重试':linked?'已关联 · '+target.section:'关联中…'}
+  </button>:null}
+}

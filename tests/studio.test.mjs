@@ -1,0 +1,236 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {build} from 'esbuild'
+import {pathToFileURL} from 'node:url'
+import {resolve} from 'node:path'
+
+async function moduleOf(path) {
+  const {outputFiles}=await build({entryPoints:['src/'+path+'.ts'],bundle:true,platform:'node',format:'esm',write:false})
+  return import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
+}
+const model=await moduleOf('studio/model')
+const {problems,layout}=await moduleOf('studio/layout')
+const {ZipArchive}=await moduleOf('pptx/zip')
+const {SlideBridge}=await moduleOf('studio/agent')
+const {renderPptx}=await import(pathToFileURL(resolve('workspace-assets/studio.js')).href)
+function example(){
+  return {name:'观测手册',theme:'jade',pages:[
+    {...model.blank('光照记录','cover'),body:'实验记录',notes:'先说明观测时间。'},
+    {...model.blank('比较两个时段','compare'),body:'清晨：A & B\n午后：C < D',notes:'第一句\n第二句',source:'记录表 2'}]}
+}
+
+test('本地改稿只创建候选，保留原稿，其他指令不自动请求模型',()=>{
+  const page=example().pages[1]
+  const [edited]=model.localEdit(page,'把标题改成「测试修改」')
+  assert.equal(edited.title,'测试修改')
+  assert.equal(page.title,'比较两个时段')
+  assert.equal(model.localEdit(page,'时长设为 2 分钟')[0].seconds,120)
+  assert.equal(model.localEdit(page,'拆成两页').length,2)
+  assert.equal(model.localEdit(page,'帮我重写整个文档'),undefined)
+  assert.throws(()=>model.localEdit(page,'时长设为 0 秒'))
+})
+test('Markdown 和项目文件保留片号、文本、来源、讲稿与主题',()=>{
+  const d=example()
+  d.pages[1].notes+='。\n## 备注里的标题\n---'
+  assert.deepEqual(model.parseMarkdown(model.markdown(d)),d)
+  assert.deepEqual(model.parseBackup(JSON.stringify(d)),d)
+  d.pages[1].id=d.pages[0].id
+  assert.throws(()=>model.parseBackup(JSON.stringify(d)),/重复/)
+  assert.throws(()=>model.parseMarkdown('无标题'),/没有识别/)
+})
+test('按稳定片号配对课程源文件，不依赖当前放映页码',()=>{
+  const d=model.fromCourse('<!-- L10-P76 S1 spread | 1.25min | 来源: 表 1 -->\n## 结果\n实验<br>记录\n---\n<!-- L10-P02 S1 plate | 1min | 来源: 表 2 -->\n## 条件',
+    '### 片1｜条件 <!-- L10-P02 -->\n- 另一页\n### 片2｜结果 <!-- L10-P76 -->\n- **观察** 差异\n> 备查 私人备注')
+  assert.deepEqual(d.pages.map(o=>o.notes),['观察 差异','另一页'])
+  assert.equal(d.pages[0].seconds,75)
+  assert.equal(d.pages[0].body,'实验记录')
+})
+test('重排、拆分、旧版试讲和同名项目相互隔离',()=>{
+  const d=example(), p=model.checkpoint(model.project(d),'试讲'), r={studio:model.bind(p),lines:[{page:2,text:'原话'}]}
+  const changed=model.changePage(d,d.pages[1],model.splitPage(d.pages[1]))
+  const next=model.checkpoint({...p,draft:{...changed,pages:changed.pages.reverse()}},'拆页')
+  assert.equal(p.versions[0].deck.pages.length,2)
+  assert.equal(next.versions.length,2)
+  assert.equal(model.feedback(r,p.id,next.draft.pages[1].id)[0].text,'原话')
+  assert.deepEqual(model.feedback(r,p.id,next.draft.pages[0].id),[])
+  assert.deepEqual(model.feedback(r,model.project(d).id,d.pages[1].id),[])
+  assert.deepEqual(model.feedback({lines:r.lines},p.id,d.pages[1].id),[])
+})
+test('未核查、冲突和无引文的论断不会变成改稿依据',()=>{
+  const c={text:'A',evidence:[{id:'R1',quote:'原文'}]}
+  assert.deepEqual(model.suggestions([{checks:[{...c,status:'partial'},{...c,status:'contradicts'},{...c,status:'supports',evidence:[]}]}]),[])
+  assert.equal(model.suggestions([{checks:[{...c,status:'supports'}]}])[0].text,'A')
+})
+test('版面检查阻止空标题、过长正文、缺图或对照项不齐的导出',async()=>{
+  const d=example()
+  assert.deepEqual(problems(d),[])
+  for(const item of [{title:''},{layout:'figure'},{body:'单行'},{body:'测试'.repeat(600)+'\n对照'}]){
+    const bad={...d,pages:[{...d.pages[1],...item}]}
+    assert.ok(problems(bad).length)
+    await assert.rejects(renderPptx(bad),/第 1 页/)
+  }
+  assert.ok(layout(d,0).items.every(x=>x.x+x.w<=1280 && x.y+x.h<=720))
+})
+test('导出使用真实 PPTX 文本和备注，特殊字符转义，插图进入媒体包',async()=>{
+  const d=example()
+  d.pages.push({...model.blank('图片','figure'),picture:{ratio:1,data:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGBbnRc7QAAAABJRU5ErkJggg=='}})
+  const zip=ZipArchive.open(await renderPptx(d))
+  const xml=await zip.text('ppt/slides/slide2.xml')
+  assert.match(xml,/A &amp; B/)
+  assert.match(xml,/C &lt; D/)
+  const notes=await zip.text('ppt/notesSlides/notesSlide2.xml')
+  assert.match(notes,/第一句/)
+  assert.match(notes,/第二句/)
+  assert.match(await zip.text('ppt/slides/slide3.xml'),/<p:pic>/)
+})
+
+test('节号与片号分开，增删、拆分、重排、章节边界和手动覆盖',()=>{
+  const a=model.blank('问题'),b=model.blank('结论'),c={...model.blank('下一章'),chapter:true}
+  const d={name:'汇报',theme:'jade',pages:[a,b,c]}
+  assert.deepEqual(model.numbers(d),['1.1','1.2','2.1'])
+  const copy=model.continuation(b,true)
+  const more={...d,pages:[a,b,copy,c]}
+  assert.deepEqual(model.numbers(more),['1.1','1.2','1.2','2.1'])
+  assert.deepEqual(model.numbers({...d,pages:[copy,b,c,a]}),['1.1','1.1','2.1','2.2'])
+  assert.deepEqual(model.parseMarkdown(model.markdown(more)),more)
+  const custom=model.parseMarkdown('# 演示\n## 2.3 试讲\n- 一\n- 二\n## 2.3 核查')
+  assert.equal(custom.pages[0].title,'试讲')
+  assert.deepEqual(model.numbers(custom),['2.3','2.3'])
+  const split=model.splitPage(custom.pages[0])
+  assert.ok(split.every(p=>p.section==='2.3'))
+  assert.equal(layout(custom,0).items.filter(n=>n.value==='2.3').length,1)
+  assert.deepEqual(model.parseMarkdown(model.markdown(custom)),custom)
+  assert.deepEqual(model.numbers(model.parseBackup(JSON.stringify(custom))),['2.3','2.3'])
+  assert.ok(problems({...d,pages:[{...a,section:'3.'}]}).some(x=>x.includes('编号')))
+})
+test('预览与导出共用左上节号，不覆盖右下页码和讲稿',async()=>{
+  const d=example()
+  d.pages[1].section='2.3'
+  const xml=ZipArchive.open(await renderPptx(d))
+  for(const [i,section] of ['1.1','2.3'].entries()){
+    const lbl=layout(d,i).items.find(x=>x.value===section)
+    assert.ok(lbl.x<140 && lbl.y<100)
+    const content=await xml.text('ppt/slides/slide'+(i+1)+'.xml')
+    assert.equal(content.split('<a:t>'+section+'</a:t>').length,2)
+    assert.ok(content.includes('0'+(i+1)+' / 02'))
+  }
+})
+
+function bridgeFixture(){
+  const bridge=new SlideBridge(), hooks={},registered={}
+  bridge.install({on:(event,fn)=>{hooks[event]=fn},tools:{register:t=>registered.tool=t,guard:g=>registered.guard=g}})
+  const target={project:'project1',revision:'rev1',name:'测试汇报',pageId:'pg-a',index:0,total:2,section:'2.3',
+    page:example().pages[1],hasPicture:false,source:'表 2'}
+  const base={sessionId:'sessionA',token:crypto.randomUUID()}
+  const focus=(override={})=>bridge.focus({...base,target:{...target,...override}})
+  const agent=id=>({session:{header:{id}}})
+  const entry=(id='msg',session=base.sessionId)=>({agent:agent(session),message:{id,source:{kind:'user'}}})
+  const queue=(ev=entry())=>hooks['agent/inbox/inserted'](ev)
+  async function step(ev=entry()){
+    const {messages}=await hooks['agent/pre-step']({agent:ev.agent,messages:[ev.message]},async()=>({kind:'enter',messages:[ev.message]}))
+    return messages[1]?.content[0].text.match(/ref=([a-f0-9-]+)/)?.[1]
+  }
+  const run=(ref,action,payload='',id=base.sessionId)=>registered.tool.execute({ref,action,payload},{agent:agent(id),signal:new AbortController().signal})
+  return {bridge,registered,focus,base,entry,queue,step,run,hooks}
+}
+test('原生会话固定发送时的页面，翻页后结果仍返回原片号，跨会话及重复提交会被拒绝',async()=>{
+  const {bridge,focus,base,queue,step,run,registered}=bridgeFixture()
+  focus();queue();focus({pageId:'pg-b',index:1,section:'2.4'})
+  const ref=await step()
+  assert.ok(ref)
+  assert.equal(registered.guard({name:'other'}),undefined)
+  assert.ok(registered.guard({name:'ppt_studio',arguments:{ref:'wrong'}}))
+  await assert.rejects(run(ref,'edit','改成两栏对照'),/先读取/)
+  await assert.rejects(run(ref,'context','','sessionB'),/引用/)
+  const ctx=JSON.parse(await run(ref,'context'))
+  assert.equal(ctx.section,'2.3')
+  assert.equal(ctx.number,1)
+  await assert.rejects(run(ref,'propose','[]'))
+  await assert.rejects(run(ref,'propose',JSON.stringify([{...ctx.page,layout:'unknown'}])))
+  await run(ref,'edit','标题改成 7.8 新标题')
+  const proposal=bridge.focus(base).answer
+  assert.equal(proposal.pageId,'pg-a')
+  assert.equal(proposal.pages[0].title,'新标题')
+  assert.equal(proposal.pages[0].id,undefined)
+  assert.equal(bridge.focus({...base,cursor:proposal.cursor}).answer,undefined)
+  await assert.rejects(run(ref,'edit','标题改为 其他'))
+  queue();await step()
+  await assert.rejects(run(ref,'context'))
+})
+test('取消关联、换项目、换版本、撤回和非用户消息不能复用旧选择',async()=>{
+  const {bridge,focus,base,queue,step,entry,run,hooks}=bridgeFixture()
+  focus();queue();hooks['agent/inbox/discarded'](entry())
+  assert.equal(await step(),undefined)
+  queue();focus({revision:'rev2'});assert.equal(await step(),undefined)
+  queue();focus({project:'other'});assert.equal(await step(),undefined)
+  const system=entry();system.message.source.kind='tool'
+  queue(system);assert.equal(await step(system),undefined)
+  queue();const ref=await step()
+  bridge.focus({...base,clear:true})
+  await assert.rejects(run(ref,'context'))
+  queue();assert.equal(await step(),undefined)
+})
+test('后续消息基于未接受的候选稿继续修改，不能改来源和节号',async()=>{
+  const {bridge,focus,base,queue,step,run}=bridgeFixture()
+  focus();queue()
+  const ref=await step()
+  const {page}=JSON.parse(await run(ref,'context'))
+  await run(ref,'propose',JSON.stringify([{...page,title:'第二稿',section:'4.9',source:'伪造'}]))
+  const candidate=bridge.focus(base).answer.pages
+  assert.equal(candidate[0].section,undefined)
+  assert.equal(candidate[0].source,undefined)
+  focus({candidate});queue()
+  const second=await step()
+  await run(second,'context')
+  await run(second,'edit','时长设为 45 秒')
+  assert.equal(bridge.focus(base).answer.pages[0].title,'第二稿')
+  assert.equal(bridge.focus(base).answer.pages[0].seconds,45)
+})
+
+const {sessionOf}=await moduleOf('workspace/session-id')
+const {activityFeed}=await moduleOf('workspace/session-activity')
+
+test('0.3 的 Agent 与 Session ID 和旧版 header 取值一致，冲突时拒绝',()=>{
+  assert.equal(sessionOf({id:'a'}),'a')
+  assert.equal(sessionOf({session:{id:'a'}}),'a')
+  assert.equal(sessionOf({session:{header:{id:'a'}}}),'a')
+  assert.equal(sessionOf({id:'new',session:{header:{id:'old'}}}),undefined)
+  assert.equal(sessionOf({id:'',session:{id:'old'}}),undefined)
+  assert.equal(sessionOf(undefined),undefined)
+})
+
+test('0.3 会话面板只列出本会话的任务，跳回右栏，旧清理回调不清除新活动',()=>{
+  const opened=[]
+  const feed=activityFeed(s=>opened.push(s))
+  const a=feed.registration.observe('a'),b=feed.registration.observe('b')
+  let n=0
+  const stop=a.subscribe(()=>{n++})
+  const endOld=feed.publish('a','draft','attention','第 3 页 · 改稿待确认')
+  const snap=a.getSnapshot()
+  assert.equal(snap[0].status,'attention')
+  assert.equal(a.getSnapshot(),snap)
+  assert.equal(b.getSnapshot().length,0)
+  const endNew=feed.publish('a','draft','attention','第 6 页 · 改稿待确认')
+  endOld()
+  assert.equal(a.getSnapshot()[0].text,'第 6 页 · 改稿待确认')
+  a.getSnapshot()[0].action.onClick()
+  assert.deepEqual(opened,['a'])
+  const finish=feed.publish('a','render','running','生成 PPTX')
+  assert.equal(a.getSnapshot().length,2)
+  stop();finish();endNew()
+  assert.equal(n,3)
+  assert.equal(a.getSnapshot().length,0)
+})
+
+test('断线后可补登记，其他窗口已接管时不抢回引用',()=>{
+  const {bridge,base}=bridgeFixture()
+  const target={project:'test',revision:'r1',pageId:'p1',page:example().pages[0],hasPicture:false,
+    name:'演示',section:'1.1',index:0,total:2,source:''}
+  assert.equal(bridge.focus(base).reason,'missing')
+  assert.equal(bridge.focus({...base,target,resume:true}).linked,true)
+  const other={...base,token:crypto.randomUUID()}
+  assert.equal(bridge.focus({...other,target}).linked,true)
+  assert.equal(bridge.focus(base).reason,'other')
+  assert.equal(bridge.focus({...base,target,resume:true}).linked,false)
+  assert.equal(bridge.focus(other).linked,true)
+})

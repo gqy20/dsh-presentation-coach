@@ -3,11 +3,15 @@ import {
   Button, IconChevronLeftOutlineMedium, IconChevronRightOutlineMedium, IconClockOutlineRegular,
   IconFolderOpenOutlineRegular, IconMicrophoneOutlineRegular, IconSettingsOutlineRegular,
   IconPlayOutlineRegular, IconStopFillRegular, IconCheckOutlineRegular, IconPinOutlineRegular, IconPinFillRegular, SegmentedTabs,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { api, listen } from './transport'
 import { read, save, stamp, type Line, type Report } from './storage'
 import { Slide, openPdf, openSavedDeck, type SlideDocument } from './slides'
+import { Progress, useSessionWork } from './progress'
+import { Studio } from '../studio/Studio'
+import { fromText } from '../studio/actions'
+import type { Binding } from '../studio/model'
 import { Review } from './review'
 import { CoachSettings } from './settings'
 import { defaultRule, type DefinitionId } from './definitions'
@@ -140,8 +144,9 @@ function QuestionPanel(props: PageNotesProps) {
     fixed={fixedPage !== undefined} togglePin={() => {setTarget(undefined);setFixedPage(fixedPage === undefined ? page : undefined)}}/>
 }
 
-export function App() {
-  const [pane, setPane] = useState<'settings' | 'history' | null>(null)
+export function App({session}:{session?:import('../studio/Conversation').Session}) {
+  const [pane, setPane] = useState<'settings' | 'history' | 'studio' | null>(session?'studio':null)
+  const [studio,setStudio]=useState<Binding>()
   const [traceOpen,setTraceOpen] = useState(false)
   const [pdf,setPdf] = useState<SlideDocument>(), [page,setPage] = useState(1)
   const [texts,setTexts] = useState<string[]>([]), [title,setTitle] = useState('')
@@ -201,6 +206,8 @@ export function App() {
   const opening = useRef(false)
   const [notes,setNotes] = useState<string[]>()
   const locked = busy || jobs > 0 || loading
+  const operation=loading?'正在准备课件':readingMaterial?'正在读取文献':jobs?'正在分析发言与核查引文':''
+  useSessionWork(session,'talk',operation||(busy?'试讲录音中':''))
   const warn = (e: unknown) => setError(e instanceof Error ? e.message : String(e))
   useEffect(() => { void read<typeof history>('reports').then(h => setHistory(h ?? [])).catch(warn) }, [])
   useEffect(() => () => { if (audioUrl) URL.revokeObjectURL(audioUrl) }, [audioUrl])
@@ -231,6 +238,7 @@ export function App() {
       deckFile.current = slides
       ++materialRequest.current
       setMaterialError(''); setReadingMaterial(false); setMaterial([]); materialFile.current=undefined; original.current=file; setMaterialName(''); setSample(undefined)
+      setStudio(undefined)
       setTexts(pages); setNotes(speakerNotes); setPdf(doc); setTitle(displayTitle)
       currentPage.current = 1; setPage(1); setStatus('课件就绪')
     } catch (err) { await doc.destroy(); throw err }
@@ -298,6 +306,7 @@ export function App() {
     const page = visits.at(-1)?.page ?? r.visits[0].page
     const line: Line = { ...ev, id: crypto.randomUUID(), page, rules, snapshot:r.snapshot }
     recordEvent(line, 'hook', '字幕定稿', '原话：' + ev.text, 'hooks')
+    if(r.studio)recordEvent(line,'hook','关联制作版本','第 '+page+' 页 · 片号 '+r.studio.pages[page-1]+' · 版本 '+r.studio.version,'hooks')
     r.lines.push(line); refresh(r)
     setJobs(n=>n+1)
     pending.current = pending.current.then(async () => {
@@ -329,11 +338,11 @@ export function App() {
       if ((await api('speech-status')).source === 'none') {
         setBusy(false); setStatus(''); setDefinition('speech'); setPane('settings'); return
       }
-      const r: Report = { id:crypto.randomUUID(), title, lines:[], visits:[{page:currentPage.current,at:0}] }
+      const r: Report = { id:crypto.randomUUID(), title, studio, lines:[], visits:[{page:currentPage.current,at:0}] }
       const deck = deckFile.current
       const ref=materialFile.current, raw=original.current??deck
       const files=[{kind:'deck',file:deck},...(raw!==deck?[{kind:'original',file:raw}]:[]),...(ref?[{kind:'reference',file:ref}]:[])]
-      const frozen=await snapshot(sourceList(texts,material,/\.pdf$/i.test(materialName)),files,rules,engine)
+      const frozen=await snapshot(sourceList(texts,material,/\.pdf$/i.test(materialName)),files,rules,engine,studio)
       r.snapshot=frozen.sha256
       const keep = (audio: Blob) => { void save(r.id+':audio',audio).catch(warn); setAudioUrl(URL.createObjectURL(audio)) }
       stop.current = await listen(file,{
@@ -366,12 +375,13 @@ export function App() {
     const [r,f,a,savedNotes] = await Promise.all([read<Report>(id),read<File>(id+':deck'),read<Blob>(id+':audio'),read<string[]>(id+':notes')])
     if (!r || !f) throw new Error('本地记录不完整')
     const [frozen,raw,ref]=await Promise.all([read<Snapshot>(id+':snapshot'),read<File>(id+':original'),read<File>(id+':reference')])
-    if(r.snapshot && (!frozen || frozen.sha256!==r.snapshot ||
+    if(r.snapshot && (!frozen || frozen.sha256!==r.snapshot || JSON.stringify(r.studio)!==JSON.stringify(frozen.studio) ||
       r.lines.some(l=>l.snapshot!==r.snapshot || l.rules!==frozen.rules) ||
       !(await verifySnapshot(frozen,[
       {kind:'deck',file:f},{kind:'original',file:raw},{kind:'reference',file:ref}
     ])))) throw Error('课件或文献快照不完整，无法按已核验报告打开。可在记录中回听。')
     await loadDeck(f,r.title,savedNotes)
+    setStudio(r.studio)
     if(raw) original.current=raw
     if(ref) await loadMaterial(ref)
     setPlaying(false); report.current=r; setLines(r.lines); setAudioUrl(a?URL.createObjectURL(a):'')
@@ -424,6 +434,16 @@ export function App() {
     setPane(null)
     requestAnimationFrame(() => historyButton.current?.focus())
   }
+  function makeSlides(){
+    player.current?.pause(); setPlaying(false);setError('');setPane('studio')
+  }
+  if(pane==='studio')return <Studio session={session} onClose={()=>setPane(null)} initial={page} link={studio}
+    report={report.current} current={pdf&&!studio&&texts.length<=100?fromText(deckName,texts,notes):undefined}
+    onRehearse={async(file,link)=>{
+      await loadDeck(file)
+      setStudio(link);setPlaying(false);report.current=undefined;setLines([]);setAudioUrl('');setPartial('')
+      setPane(null)
+    }}/>
   return <main className={pane === 'history' ? undefined : 'presenting'}
     onDragOver={event => {
       event.preventDefault()
@@ -437,6 +457,7 @@ export function App() {
       event.preventDefault()
       if (!locked && !pane) selectDeck(event.dataTransfer.files[0])
     }}>
+    <Progress text={operation}/>
     {error && <p role="alert">{error}</p>}
     {pane === 'history' && <Review entries={history} currentId={report.current?.id}
       current={pdf ? {pdf, lines, audio:audioUrl, snapshot:liveRecording.current} : undefined} locked={locked}
@@ -461,6 +482,7 @@ export function App() {
         <audio key={report.current?.id ?? 'idle'} ref={player} controls aria-label="原音回听" preload="auto" src={audioUrl || undefined}
           hidden={!playing} onPlay={() => setPlaying(true)} onEnded={() => setPlaying(false)}/>
         <div className="actions">
+          {pdf&&<Button size="sm" className="studio-switch" disabled={locked||readingMaterial} onClick={makeSlides}>{studio?'返回制作':'制作 PPT'}</Button>}
           <Button size="sm" ref={historyButton} icon={<IconClockOutlineRegular/>} aria-label="记录" title="演讲记录"
             onClick={() => { player.current?.pause(); setPlaying(false); setPane('history') }}/>
           <Button size="sm" icon={<IconSettingsOutlineRegular/>} aria-label="设置" title="演讲设置" aria-haspopup="dialog" aria-expanded={pane === 'settings'}
@@ -476,10 +498,11 @@ export function App() {
         disabled={locked} onChange={e => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ''; selectDeck(file) }}/>
       {!pdf ? <section className="empty">
         <h2>{loading ? '正在准备放映' : dragging ? '松开以打开课件' : '拖入课件开始演讲'}</h2>
-        <small>{loading ? '正在读取页面和讲者备注…' : '支持 PPT、PPTX 和 PDF'}</small>
+        <small>{loading ? '正在读取页面和讲者备注…' : '支持 PPT、PPTX 和 PDF，也可以从大纲开始制作'}</small>
         <Button variant="primary" disabled={loading} title="选择 PPTX、PPT 或 PDF" icon={<IconFolderOpenOutlineRegular/>} onClick={() => pdfInput.current?.click()}>
           {loading ? '打开中…' : '打开课件'}
         </Button>
+        <Button disabled={loading} onClick={makeSlides}>制作 PPT</Button>
       </section> : <div className="workspace">
         <section className="stage" aria-label="课件与字幕">
           <div className="slide"><Slide pdf={pdf} page={page}/></div>

@@ -15,14 +15,19 @@ const outfile = resolve(root, 'client.js');
 const assets = resolve(root, 'workspace-assets');
 await mkdir(assets, { recursive: true });
 await Promise.all([
+  build({entryPoints:['src/studio/export.ts'],bundle:true,platform:'browser',format:'esm',
+    target:'chrome120',outfile:resolve(assets,'studio.js')}),
   build({ entryPoints: ['src/workspace/host.ts'], bundle: true, platform: 'node', format: 'cjs',
     target: 'node22', outfile: resolve(assets, 'host.cjs'), external: ['ws'] }),
   build({ entryPoints: ['src/workspace/pdf-engine.ts'], bundle: true, format: 'esm',
     target: 'chrome130', outfile: resolve(assets, 'pdf.js') }),
   copyFile(fileURLToPath(import.meta.resolve('pdfjs-dist/build/pdf.worker.min.mjs')), resolve(assets, 'worker.mjs')),
-  ...['capture.js', 'client.css'].map(name => copyFile(resolve(root, 'src/workspace', name), resolve(assets, name))),
+  copyFile(resolve(root, 'src/workspace/capture.js'), resolve(assets, 'capture.js')),
   copyFile(resolve(root, 'scripts/import-powerpoint.ps1'), resolve(assets, 'import-powerpoint.ps1')),
 ]);
+const styles = (await Promise.all(['src/workspace/client.css','src/studio/studio.css']
+  .map(file=>readFile(resolve(root,file),'utf8')))).join('\n')
+await writeFile(resolve(assets,'client.css'), styles)
 const result = await build({
   absWorkingDir: root,
   entryPoints: [resolve(root, 'src/workspace/launcher.ts')],
@@ -31,7 +36,7 @@ const result = await build({
   format: 'cjs',
   platform: 'browser',
   target: ['chrome120'],
-  external: ['react', 'react/jsx-runtime', 'react-dom/client', '@deepseek-ai/dsh-client-ui-primitives'],
+  external: ['react', 'react/jsx-runtime', 'react-dom/client', '@deepseek-ai/dsh-client-ui-primitives/client'],
   jsx: 'automatic',
   define: {
     coachHookSource: JSON.stringify(await readFile(resolve(root,'src/workspace/hooks.ts'),'utf8')),
@@ -46,7 +51,7 @@ const result = await build({
 });
 
 const bundle = result.outputFiles[0].text;
-const output = wrapBundle(bundle, pkg);
+const output = wrapBundle(bundle, pkg, styles);
 await writeFile(outfile, output, 'utf8');
 
 console.log(`built ${pkg.name}@${pkg.version} -> client.js (${(Buffer.byteLength(output, 'utf8') / 1024).toFixed(1)} KiB)`);

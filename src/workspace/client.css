@@ -1,4 +1,5 @@
 [data-presentation-coach] {
+  --coach-styles-loaded: 1;
   color-scheme: light;
   container-type: size;
   font: 14px/1.6 "Segoe UI", "Microsoft YaHei UI", sans-serif;
@@ -18,6 +19,8 @@
 
 @scope ([data-presentation-coach]) {
   * { box-sizing: border-box; }
+  .coach-progress { display:flex; align-items:center; gap:12px; flex:none; padding:6px 14px; color:#295746; font-size:13px; background:#eff7f3; }
+  .coach-progress progress { flex:1; min-width:30px; height:6px; accent-color:#28614e; }
   main { max-width: 1440px; margin: auto; padding: 0 clamp(16px, 3cqw, 42px) 32px; }
   .presenting {
     --coach-footer: clamp(144px, 25cqh, 236px);
@@ -115,7 +118,8 @@
   .speaker-notes { color:#35414b; }
   .speaker-notes h2 { color:var(--dsw-alias-label-primary); }
 
-  .toolbar .actions button:not(.capture-button), .question-head .pin, .pagebar button, .question-nav button {
+  .toolbar .actions button.studio-switch {width:auto;white-space:nowrap;padding-inline:10px;flex:none}
+  .toolbar .actions button:not(.capture-button):not(.studio-switch), .question-head .pin, .pagebar button, .question-nav button {
     width:32px; height:32px; padding:0; display:inline-grid; place-items:center; flex:none;
   }
   .actions .capture-button { height:32px; min-width:74px; padding-inline:12px; gap:6px; border-radius:8px; }

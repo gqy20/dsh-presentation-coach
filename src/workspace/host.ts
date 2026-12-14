@@ -1,3 +1,4 @@
+import { SlideBridge, type ConversationHost } from '../studio/agent'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -164,12 +165,15 @@ async function verifySpeech(key: string) {
   }
 }
 
-type Host = Native & { credentials: Credentials; effect: (setup: () => () => void) => void; webServer: { register: (route: {
+type Host = Native & Partial<ConversationHost> & { credentials: Credentials; effect: (setup: () => () => void) => void; webServer: { register: (route: {
   kind: string; path: string; auth:'required'; handler: (req: IncomingMessage, res: ServerResponse, peer?:{principal:{kind:string}}) => Promise<void>
 }) => () => void } }
 export function apply(ctx: Host, config: { chatModel?: string } = {}) {
+  const bridge=new SlideBridge()
+  if(ctx.on && ctx.tools)bridge.install(ctx as Host & ConversationHost)
   const sessions = new Map<string, Recognition>()
   const assets: Record<string, [string, string]> = {
+    'studio.js':['studio.js','text/javascript'],
     'pdf.js': ['pdf.js', 'text/javascript'], 'client.css': ['client.css', 'text/css'],
     'worker.mjs': ['worker.mjs', 'text/javascript'], 'capture.js': ['capture.js', 'text/javascript'],
   }
@@ -204,6 +208,11 @@ export function apply(ctx: Host, config: { chatModel?: string } = {}) {
       if (req.method !== 'POST' || req.headers['x-presentation-coach'] !== '1' ||
           (origin && origin !== 'dsh-app://app' && origin !== 'http://' + req.headers.host && origin !== 'https://' + req.headers.host)) {
         json({ error: '需要从插件工作区操作' }, 403); return
+      }
+      if(op==='studio-focus'){
+        if(!ctx.on||!ctx.tools?.guard)throw Error('当前宿主不支持原生改稿')
+        json(bridge.focus(JSON.parse((await body(req,384*1024)).toString())))
+        return
       }
       if (op === 'import') {
         json(await importSlides(await body(req, 256 * 1024 * 1024), url.searchParams.get('format')))

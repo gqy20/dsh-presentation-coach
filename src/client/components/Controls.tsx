@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { IconFolderOpenOutlineRegular, IconMicrophoneOutlineRegular, IconPlayOutlineRegular, IconStopFillRegular, IconCheckOutlineRegular, IconChecklistOutlineRegular, IconSettingsOutlineRegular, IconClockOutlineRegular, IconChevronLeftOutlineMedium, IconChevronRightOutlineMedium, IconPinOutlineRegular, IconPinFillRegular, IconCloseOutlineRegular, IconBranchOutlineRegular, IconSearchOutlineRegular, IconCodeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
+import { IconFolderOpenOutlineRegular, IconMicrophoneOutlineRegular, IconPlayOutlineRegular, IconStopFillRegular, IconCheckOutlineRegular, IconChecklistOutlineRegular, IconSettingsOutlineRegular, IconClockOutlineRegular, IconChevronLeftOutlineMedium, IconChevronRightOutlineMedium, IconPinOutlineRegular, IconPinFillRegular, IconCloseOutlineRegular, IconBranchOutlineRegular, IconSearchOutlineRegular, IconCodeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client';
 
 const icons = {
   folder: IconFolderOpenOutlineRegular,

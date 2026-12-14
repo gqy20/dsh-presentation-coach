@@ -15,6 +15,8 @@ export function DefinitionPanel({id, rules, edit, locked}: {
     {clauses && <ul className="coach-rule-list">{clauses.map(clause => <li key={clause}>{clause}</li>)}</ul>}
     {id === 'hooks' && <>
       <dl><dt>字幕定稿</dt><dd>加入现场分析队列</dd>
+        <dt>项目试讲</dt><dd>按试讲版本和片号保存发言，页面重排后仍能定位</dd>
+        <dt>会话改稿</dt><dd>发送时固定片号，按本轮引用生成预览，讲者确认后才保存</dd>
         <dt>产生追问</dt><dd>启动后台研读</dd><dt>引文命中</dt><dd>逐条独立核查论断</dd><dt>补答定位</dt><dd>挂回原问题，等待讲者确认</dd></dl>
       <small>src/workspace/hooks.ts</small><pre>{coachHookSource.trim()}</pre>
     </>}
