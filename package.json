@@ -5,20 +5,19 @@
   "description": "DeepSeek Harness 桌面端的 PPT 制作与演讲助手，支持逐页改稿、PPTX 导出、实时字幕、追问和引文核查。",
   "exports": {
     ".": "./index.js",
-    "./client": "./client.js",
+    "./client": "./workspace-assets/client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
   "files": [
     "index.js",
-    "client.js",
     "cordis.patch.yml",
     "AGENTS.md",
     "CHANGELOG.md",
     "definitions.json",
     "host",
     "locale/*.json",
-    "docs",
+    "docs/DETAIL.md",
     "icon.svg",
     "workspace-assets"
   ],

@@ -1,0 +1,52 @@
+# 兼容矩阵
+
+记录当前验证过的运行环境与降级路径。升级宿主或依赖后请在此更新，并在发布演练中记录实际宿主版本（ROADMAP P0）。验证状态以真实桌面运行为准，构建通过不代表桌面验收。
+
+## 宿主
+
+| 环境 | 状态 | 说明 |
+|---|---|---|
+| DSH 桌面 0.3.0-rc.1（Windows） | 已验证（0.3.0 发布时） | 会话面板活动、右栏改稿、原生研读、凭据服务均在此版本验收 |
+| DSH Web（本机 Chrome / Edge） | 已验证基础流程 | 文件选择依赖宿主支持；测量脚本用 1440 × 900 窗口 |
+| 0.3 之前的旧宿主 | 兼容降级 | 无会话面板时右栏仍可确认改稿；不消费样式 meta 的渲染器由 launcher 回退注入 link（`--coach-styles-loaded` 探测）；旧版报告仅存课件名与页数，单独标明未经逐条核查 |
+| 更早 DSH 版本 | 未验证 | `host/*.mjs` 旧路由保留回环校验以兼容旧报告回听，未做回归 |
+
+浏览器 bundle 目标 chrome120（宿主 Node 侧 node22），使用 `@scope`、容器查询与 `:has`；AudioWorklet、IndexedDB、`crypto.subtle` 为必需能力。
+
+## 开发与 CI
+
+| 项 | 要求 |
+|---|---|
+| Node.js | 24（CONTRIBUTING 与 Actions 一致） |
+| pnpm | 10.13.1（`packageManager` 固定） |
+| TypeScript | 5.9，仅 `--noEmit` 检查，产物由 esbuild 0.25 生成 |
+| CI | ubuntu-latest；Windows 专属路径（PowerShell、PowerPoint）不在 CI 覆盖，需本地桌面验证 |
+
+## 外部依赖与降级
+
+| 依赖 | 用途 | 缺失时 |
+|---|---|---|
+| 本机 PowerPoint（Windows） | 原稿逐页 PNG 渲染、PPT/PPTX 文本导入 | 内置预览与文本提取；复杂旋转、渐变、图表、SmartArt 可能有差异 |
+| 千问 realtime（`qwen-audio-3.0-realtime-plus` + `gummy-realtime-v1`） | 实时转写 | 无法录音转写；制作与导出不受影响 |
+| 千问文字模型（`qwen3.8-max`） | 追问、直接研读、独立核查 | 该条产出失败并如实标注，不影响音轨与字幕 |
+| DSH 默认模型（需工具调用） | 原生研读 | 提示改选模型或切换千问直接研读，不自动换服务商 |
+| `QIANWEN_API_KEY` / `DASHSCOPE_API_KEY` 或 DSH 凭据服务 | 语音与文字模型凭据 | 设置页可粘贴验证；密钥只在宿主，不回传 |
+
+域名限制：语音与文字请求只发往千问/百炼域名（`maas.qianwenaiapi.com`、`token-plan.maas.qianwenaiapi.com`、`token-plan.cn-beijing.maas.aliyuncs.com`）。`sk-sp-` 前缀密钥走 token-plan 域名。
+
+## 数据格式版本
+
+| 存储 | 版本标识 | 兼容策略 |
+|---|---|---|
+| IndexedDB | 库名 `presentation-coach-v1`，库版本 1 | 项目读取时经 `normalizePage` 升级旧页结构 |
+| 试讲快照 | `Snapshot.version: 2` | 重开时复验材料与规则 SHA-256，失败仍可回听 |
+| 规则覆盖 | `rules.json` `version: 1` | 只影响之后的发生，历史事件关联当时快照 |
+| 旧版磁盘报告 | `<DSH_HOME>/talk-lab/` | 保留可读，从「记录」打开；不迁移不重写 |
+
+项目、快照与录音的独立格式版本和升级路径尚未建立，属 ROADMAP P0「异常退出恢复」。
+
+## 材料边界
+
+- 课件每页提取前 5000 字符，最多 100 页；单次研读请求 ≤16 MiB；上传渲染 ≤160 MiB。
+- 文献每场一份，PDF / Markdown / 文本；扫描件无文字层时需提供文本。
+- Markdown 关联每份 ≤2 MiB，只读文字；课程目录图片仅读取本目录 assets / practice 下引用的首张 PNG 或 JPEG。

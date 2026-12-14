@@ -1,7 +1,7 @@
 /**
  * Wraps a CommonJS bundle in the Client loader factory.
  *
- * The browser module table loads `client.js` through
+ * The browser module table loads `workspace-assets/client.js` through
  * `window.__ModuleLoader__.load({ id, meta, factory })`; the factory receives the
  * shared `require`, so `react` stays external and no duplicate React ships in
  * the bundle.

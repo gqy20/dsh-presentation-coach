@@ -1,4 +1,4 @@
-// Builds the browser artifact `client.js` from the TypeScript sources.
+// Builds the browser artifact `workspace-assets/client.js` from the TypeScript sources.
 //
 // esbuild emits a CommonJS bundle with `react` left external; `wrap.mjs` gives
 // it the loader factory shape the Client module table expects.
@@ -10,9 +10,9 @@ import { wrapBundle } from './wrap.mjs';
 
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
 const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'));
-const outfile = resolve(root, 'client.js');
 
 const assets = resolve(root, 'workspace-assets');
+const outfile = resolve(assets, 'client.js');
 await mkdir(assets, { recursive: true });
 await Promise.all([
   build({entryPoints:['src/studio/export.ts'],bundle:true,platform:'browser',format:'esm',
@@ -54,4 +54,4 @@ const bundle = result.outputFiles[0].text;
 const output = wrapBundle(bundle, pkg, styles);
 await writeFile(outfile, output, 'utf8');
 
-console.log(`built ${pkg.name}@${pkg.version} -> client.js (${(Buffer.byteLength(output, 'utf8') / 1024).toFixed(1)} KiB)`);
+console.log(`built ${pkg.name}@${pkg.version} -> workspace-assets/client.js (${(Buffer.byteLength(output, 'utf8') / 1024).toFixed(1)} KiB)`);

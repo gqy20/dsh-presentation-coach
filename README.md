@@ -2,7 +2,7 @@
 
 DeepSeek Harness 桌面端插件：从大纲制作演示文稿，在同一项目中试讲、回听、核查引文并逐页改稿。
 
-[更新日志](CHANGELOG.md) · [开发与发布](https://github.com/gqy20/dsh-presentation-coach/blob/main/CONTRIBUTING.md) · [改进计划](https://github.com/gqy20/dsh-presentation-coach/blob/main/ROADMAP.md)
+[更新日志](CHANGELOG.md) · [开发与发布](https://github.com/gqy20/dsh-presentation-coach/blob/main/CONTRIBUTING.md) · [改进计划](https://github.com/gqy20/dsh-presentation-coach/blob/main/docs/ROADMAP.md)
 
 ## 安装
 

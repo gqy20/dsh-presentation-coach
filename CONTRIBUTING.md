@@ -8,7 +8,7 @@ pnpm run check
 # 如需同时检查并生成本地安装包，可改用 pnpm run pack:check
 ```
 
-`pnpm run check` 串联类型检查、构建和测试，`pnpm test` 也会在运行测试前重新构建。工作区入口为 `../check.ps1 -Plugin coach`。界面变更遵循 [DESIGN.md](DESIGN.md)，后续工作见 [ROADMAP.md](ROADMAP.md)。
+`pnpm run check` 串联类型检查、构建和测试，`pnpm test` 也会在运行测试前重新构建。工作区入口为 `../check.ps1 -Plugin coach`。界面变更遵循 [DESIGN.md](docs/DESIGN.md)，后续工作见 [ROADMAP.md](docs/ROADMAP.md)。接手开发先读 [架构与数据流](docs/ARCHITECTURE.md) 和 [兼容矩阵](docs/COMPATIBILITY.md)。
 
 ## 测量预览与导出
 
@@ -20,7 +20,7 @@ node scripts/bench-studio.mjs <启动日志> <报告.json> <示例项目.json> <
 
 脚本打开 1440 × 900 窗口，逐帧修改中间页标题。预热三次后采样 30 次。DOM 耗时从派发输入事件到主预览文字匹配，帧耗时到后续动画帧回调，不含真实显示器延迟。保存耗时从末次输入到已保存。导出分别记录首次、改稿后和未改重复点击到浏览器触发下载，试讲记录点击到放映页出现并经过两帧。两者不含键入后的自动保存等待。脚本在报告旁按页数写入 PPTX，建议同时回读检查对应页内容。
 
-提交说明采用 `类型(范围): 说明`。变更包入口或运行资源时，同步核对 package.json 的 exports、files 和 DSH bundle 声明，并用生成的 tgz 在独立的桌面配置中试装。
+提交说明采用 `类型(范围): 说明`。变更包入口或运行资源时，同步核对 package.json 的 exports、files、DSH bundle 声明和 `scripts/package-files.mjs` 的发布白名单，并用生成的 tgz 在独立的桌面配置中试装。
 
 ## 发布
 
