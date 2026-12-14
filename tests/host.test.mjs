@@ -7,23 +7,15 @@ const valid={text:'现场观察到混合信号',evidence:[{id:'P1',quote:'观察
 const invalid={text:'其他解释已被排除',evidence:[{id:'R50',quote:'其他解释已被排除'}]}
 const study={page:1,question:'如何排除其他解释？',sources:[{id:'P1',text:'观察到混合信号'},{id:'R50',text:'其他解释已被排除'}]}
 function harness(t,drive){
-  let route, disposed=false, calls=[], ids=new Set()
+  let route, disposed=false, ids=new Set()
   const cleanup=[]
-  const original=global.fetch
-  global.fetch=async(_,options)=>{
-    const messages=JSON.parse(options.body).messages
-    calls.push(messages)
-    return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(messages[0].content.includes('独立核查员')
-      ? {decisions:[{index:0,relation:'supports',reason:'有明确观察记录'}]}
-      : {claims:[valid],question:'问'.repeat(61)})}}]})}
-  }
-  t.after(()=>{global.fetch=original;cleanup.reverse().forEach(fn=>fn())})
+  t.after(()=>{cleanup.reverse().forEach(fn=>fn())})
   workspace.apply({
     credentials:{resolve:async()=>({value:'offline'})},effect:fn=>cleanup.push(fn()),
     webServer:{register:r=>{route=r;return ()=>{}}},
     agentDefaultModel:{currentSelection:()=>({provider:'fake',model:'offline'})},
     agents:{create:async({setup,sessionId,signal})=>{
-      let tool
+      let tool, prompt=''
       setup({tools:{restrict:filter=>assert.deepEqual(filter,{allow:[]}), register:value=>{tool=value}}})
       return {agent:{
         followup:({id,role,source,content})=>{
@@ -32,13 +24,14 @@ function harness(t,drive){
           assert.ok(!ids.has(id))
           ids.add(id)
           assert.equal(source.kind,'user')
-          assert.ok(!content[0].text.includes(study.sources[1].text))
+          prompt=content[0].text
+          if(tool.name==='coach_sources')assert.ok(!prompt.includes(study.sources[1].text))
         },
-        whenIdle:()=>drive((action,value,id=sessionId)=>tool.execute({action,value},{agent:{id},signal})),
+        whenIdle:()=>drive?drive(tool,sessionId,signal,prompt):Promise.resolve(),
       },dispose:async()=>{disposed=true}}
     }}
   })
-  return {calls,ids,disposed:()=>disposed,route:()=>route,request:async (input,path='research',peer)=>{
+  return {ids,disposed:()=>disposed,route:()=>route,request:async (input,path='research',peer)=>{
     const req=Object.assign(Readable.from([Buffer.from(JSON.stringify(input))]),{
       method:'POST',url:route.path+'/'+path,headers:{'x-presentation-coach':'1'}})
     let status,body
@@ -47,21 +40,28 @@ function harness(t,drive){
   }}
 }
 test('原生研读限定会话、只接收已读原文、独立复核并释放会话',async t=>{
-  const host=harness(t,async run=>{
-    await assert.rejects(run('read','R50','other'))
-    await run('search','混合')
-    await run('read','P1')
-    const payload=JSON.stringify({claims:[valid,invalid],answer:'自由正文'})
-    assert.match(await run('submit',payload),/R50/)
-    await run('submit',payload)
+  const seen=[]
+  const host=harness(t,async(tool,sessionId,signal,prompt)=>{
+    seen.push(tool.name)
+    if(tool.name==='coach_sources'){
+      const run=(action,value,id=sessionId)=>tool.execute({action,value},{agent:{id},signal})
+      await assert.rejects(run('read','R50','other'))
+      await run('search','混合')
+      await run('read','P1')
+      const payload=JSON.stringify({claims:[valid,invalid],answer:'自由正文'})
+      assert.match(await run('submit',payload),/R50/)
+      await run('submit',payload)
+    } else if(tool.name==='coach_review'){
+      const claim=JSON.parse(prompt.slice(prompt.lastIndexOf('\n')+1))
+      await tool.execute({decisions:[{index:claim.index,relation:claim.index===0?'supports':'unrelated',reason:'核查'}]},{agent:{id:sessionId},signal})
+    }
   })
   const {status,body}=await host.request(study)
   assert.equal(status,200)
   assert.equal(body.checks[1].status,'unmatched')
   assert.equal(body.answer,valid.text+'【P1】')
   assert.deepEqual(body.activity.map(a=>a.action),['search','read','submit','submit'])
-  assert.equal(host.calls.length,1)
-  assert.ok(!host.calls[0][1].content.includes('R50'))
+  assert.deepEqual(seen,['coach_sources','coach_review'])
   assert.ok(host.disposed())
 })
 test('0.3 原生研读每轮发送有身份的用户消息，未提交时不误报权限原因',async t=>{
@@ -78,15 +78,28 @@ test('原生会话失败时释放句柄，不擅自切换服务商',async t=>{
   const host=harness(t,async()=>{throw Error('offline')})
   const {status}=await host.request(study)
   assert.equal(status,400)
-  assert.equal(host.calls.length,0)
   assert.ok(host.disposed())
 })
-test('直接研读亦需第二次独立核查，现场问题长度有硬上限',async t=>{
-  const host=harness(t)
-  const {body}=await host.request({...study,engine:'qwen'})
+test('追问与独立核查都走原生 Agent，追问长度有硬上限',async t=>{
+  const seen=[]
+  const host=harness(t,async(tool,sessionId,signal,prompt)=>{
+    seen.push(tool.name)
+    if(tool.name==='coach_sources'){
+      const run=(action,value,id=sessionId)=>tool.execute({action,value},{agent:{id},signal})
+      await run('read','P1')
+      await run('submit',JSON.stringify({claims:[valid]}))
+    } else if(tool.name==='coach_review'){
+      const claim=JSON.parse(prompt.slice(prompt.lastIndexOf('\n')+1))
+      await tool.execute({decisions:[{index:claim.index,relation:'supports',reason:'有明确观察记录'}]},{agent:{id:sessionId},signal})
+    } else if(tool.name==='coach_question'){
+      await tool.execute({question:'问'.repeat(61),updates:[]},{agent:{id:sessionId},signal})
+    }
+  })
+  const {body}=await host.request(study)
   assert.equal(body.accepted.length,1)
-  assert.equal(host.calls.length,2)
+  assert.deepEqual(seen,['coach_sources','coach_review'])
   assert.equal((await host.request({latest:'原话'},'question')).body.question,'')
+  assert.equal(seen.at(-1),'coach_question')
 })
 
 test('0.3 连接身份来自宿主，非所有者不能管理凭据或更换页面关联',async t=>{
@@ -96,7 +109,6 @@ test('0.3 连接身份来自宿主，非所有者不能管理凭据或更换页�
     assert.equal((await host.request({owner:true},op,peer)).status,403)
   }
   assert.equal((await host.request({},'speech-status',{principal:{kind:'owner'}})).status,200)
-  assert.equal(host.calls.length,0)
 })
 
 test('新宿主使用 DSH 鉴权，访问者只能读取公共界面资源',async t=>{

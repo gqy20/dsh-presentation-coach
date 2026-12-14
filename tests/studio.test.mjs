@@ -263,8 +263,8 @@ test('预览与导出共用左上节号，不覆盖右下页码和讲稿',async(
   }
 })
 
-function bridgeFixture(){
-  const bridge=new SlideBridge(), hooks={},registered={}
+function bridgeFixture(logger){
+  const bridge=new SlideBridge(logger), hooks={},registered={}
   bridge.install({on:(event,fn)=>{hooks[event]=fn},tools:{register:t=>registered.tool=t,guard:g=>registered.guard=g}})
   const target={project:'project1',revision:'rev1',name:'测试汇报',pageId:'pg-a',index:0,total:2,section:'2.3',
     page:example().pages[1],hasPicture:false,source:'表 2'}
@@ -304,6 +304,31 @@ test('原生会话固定发送时的页面，翻页后结果仍返回原片号�
   queue();await step()
   await assert.rejects(run(ref,'context'))
 })
+test('ppt_studio 记录读取、提交与拒绝，日志不包含页面正文',async()=>{
+  const events=[]
+  const logger={
+    debug:(...args)=>events.push(['debug',...args]),
+    info:(...args)=>events.push(['info',...args]),
+    warn:(...args)=>events.push(['warn',...args]),
+    error:(...args)=>events.push(['error',...args]),
+    child(){return logger},
+  }
+  const {focus,queue,step,run}=bridgeFixture(logger)
+  focus();queue()
+  const ref=await step()
+  await run(ref,'context')
+  await run(ref,'edit','标题改成 7.8 新标题')
+  await assert.rejects(run(ref,'edit','标题改成 8.8'))
+  const context=events.find(([level,category,message])=>level==='debug'&&category==='studio'&&message==='context read')
+  const submitted=events.find(([level,category,message])=>level==='info'&&category==='studio'&&message==='candidate submitted')
+  const failed=events.find(([level,category,message])=>level==='error'&&category==='studio'&&message==='tool failed')
+  assert.equal(context[3].page,1)
+  assert.equal(context[3].autoApply,false)
+  assert.equal(submitted[3].page,1)
+  assert.equal(submitted[3].pages,1)
+  assert.ok(failed)
+  assert.doesNotMatch(JSON.stringify(events),/清晨|实验记录|新标题/)
+})
 test('取消关联、换项目、换版本、撤回和非用户消息不能复用旧选择',async()=>{
   const {bridge,focus,base,queue,step,entry,run,hooks}=bridgeFixture()
   focus();queue();hooks['agent/inbox/discarded'](entry())
@@ -334,7 +359,7 @@ test('后续消息基于未接受的候选稿继续修改，不能改来源和�
   assert.equal(bridge.focus(base).answer.pages[0].seconds,45)
 })
 
-test('自动应用要求发送时授权持续有效，且改稿只含绑定的一页',async()=>{
+test('自动应用要求发送时授权持续有效，拆页也可应用',async()=>{
   const grant=crypto.randomUUID()
   const renewed=crypto.randomUUID()
   const cases=[
@@ -343,7 +368,7 @@ test('自动应用要求发送时授权持续有效，且改稿只含绑定的�
     {sent:grant,current:undefined,want:undefined},
     {sent:grant,current:renewed,want:undefined},
     {sent:grant,current:grant,want:grant},
-    {sent:grant,current:grant,want:undefined,split:true},
+    {sent:grant,current:grant,want:grant,split:true},
   ]
   for(const {sent,current,want,split} of cases){
     const {bridge,focus,base,queue,step,run}=bridgeFixture()
@@ -352,7 +377,7 @@ test('自动应用要求发送时授权持续有效，且改稿只含绑定的�
     focus({pageId:'pg-b',index:1,section:'2.4',autoApply:current})
     const ref=await step()
     const context=JSON.parse(await run(ref,'context'))
-    assert.equal(context.autoApply,undefined)
+    assert.equal(context.autoApply,Boolean(sent))
     const updates=[{...context.page,title:'仅修改原页'}]
     if(split)updates.push({...context.page,title:'拆出的第二页'})
     await run(ref,'propose',JSON.stringify(updates))
@@ -361,6 +386,29 @@ test('自动应用要求发送时授权持续有效，且改稿只含绑定的�
     assert.equal(answer.index,0)
     assert.equal(answer.autoApply,want,JSON.stringify({sent,current,split}))
   }
+})
+
+test('会话改稿提示会告知自动应用状态和单页范围',async()=>{
+  const grant=crypto.randomUUID()
+  for(const authorization of [undefined,grant]){
+    const {hooks,focus,queue,entry}=bridgeFixture()
+    focus({autoApply:authorization})
+    queue()
+    const {messages}=await hooks['agent/pre-step']({agent:entry().agent,messages:[entry().message]},
+      async()=>({kind:'enter',messages:[entry().message]}))
+    const text=messages[1].content[0].text
+    assert.match(text,authorization?/已开启自动应用/:/未开启自动应用/)
+    assert.match(text,/只能修改本轮绑定的这一页/)
+  }
+})
+
+test('会话反馈授权只对当前关联会话有效',()=>{
+  const {bridge,focus,base}=bridgeFixture()
+  focus({feedback:true})
+  assert.equal(bridge.allowsFeedback(base.sessionId),true)
+  assert.equal(bridge.allowsFeedback('other'),false)
+  focus({clear:true})
+  assert.equal(bridge.allowsFeedback(base.sessionId),false)
 })
 
 const {sessionOf}=await moduleOf('workspace/session-id')

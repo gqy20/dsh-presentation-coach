@@ -1,8 +1,8 @@
 import type { Source } from './evidence'
-import { instructions } from './definitions'
+import { instructions, promptMeta } from './definitions'
 
 import type { Binding } from '../studio/model'
-export type Snapshot = { studio?:Binding; sources:Source[]; files:{name:string;kind:string;sha256:string}[]; rules:string; prompts:typeof instructions; engine:string; sha256:string; version:2 }
+export type Snapshot = { studio?:Binding; sources:Source[]; files:{name:string;kind:string;sha256:string}[]; rules:string; prompts:typeof instructions; promptVersion?:number; promptHash?:string; sha256:string; version:2 }
 export async function digest(bytes:ArrayBuffer) {
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('')
 }
@@ -19,9 +19,10 @@ export function sourceList(pages:string[],material:string[],pdf:boolean):Source[
   }
   return list
 }
-export async function snapshot(sources:Source[],files:{kind:string;file:File}[],rules:string,engine:string,studio?:Binding):Promise<Snapshot> {
+export async function snapshot(sources:Source[],files:{kind:string;file:File}[],rules:string,studio?:Binding):Promise<Snapshot> {
   const meta=await Promise.all(files.map(async ({kind,file})=>({name:file.name,kind,sha256:await digest(await file.arrayBuffer())})))
-  const data={...(studio?{studio}:{}),sources,files:meta,rules,prompts:instructions,engine,version:2 as const}
+  const data={...(studio?{studio}:{}),sources,files:meta,rules,prompts:instructions,
+    promptVersion:promptMeta.version,promptHash:promptMeta.hash,version:2 as const}
   return {...data,sha256:await digest(new TextEncoder().encode(JSON.stringify(data)).buffer)}
 }
 export async function verifySnapshot(s:Snapshot, files:{kind:string;file?:File}[]) {

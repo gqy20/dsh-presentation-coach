@@ -19,6 +19,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
+import { traced } from './request.mjs'
 
 const PREFIX = '/dsh-presentation-coach'
 const MAX_UPLOAD_BYTES = 160 * 1024 * 1024
@@ -51,7 +52,11 @@ function isLoopback(address) {
 }
 
 function reply(res, status, body) {
-  const text = JSON.stringify(body)
+  const requestId = res.getHeader?.('x-coach-request-id')
+  const payload = status >= 400 && body && typeof body === 'object' && requestId && !('requestId' in body)
+    ? { ...body, requestId }
+    : body
+  const text = JSON.stringify(payload)
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
@@ -82,7 +87,7 @@ function parseJsonText(text) {
   return JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)
 }
 
-async function refreshRender(render) {
+async function refreshRender(render, log) {
   if (render.state !== 'rendering') return
   let resultText
   try {
@@ -100,10 +105,20 @@ async function refreshRender(render) {
         render.width = Number(result.width) || render.width
         render.height = Number(result.height) || render.height
         render.rendered = render.slideCount
+        log?.info('render', 'export ready', {
+          deckId: render.id,
+          slideCount: render.slideCount,
+          durationMs: Date.now() - render.createdAt,
+        })
         return
       }
       render.state = 'failed'
       render.error = typeof result.error === 'string' ? result.error : 'PowerPoint 渲染失败'
+      log?.error('render', 'export failed', {
+        deckId: render.id,
+        durationMs: Date.now() - render.createdAt,
+        error: render.error,
+      })
       return
     } catch {
       // A partially written result file: keep polling.
@@ -118,16 +133,19 @@ async function refreshRender(render) {
   }
 }
 
-async function sweepExpired() {
+async function sweepExpired(log) {
   const now = Date.now()
+  let removed = 0
   for (const [id, render] of renders) {
     if (now - render.createdAt < RENDER_RETENTION_MS) continue
     renders.delete(id)
+    removed++
     await rm(render.directory, { recursive: true, force: true }).catch(() => undefined)
   }
+  if (removed) log?.debug('render', 'expired renders removed', { count: removed })
 }
 
-function startExport(render) {
+function startExport(render, log) {
   const child = spawn(
     powershellPath(),
     [
@@ -149,11 +167,13 @@ function startExport(render) {
   child.on('error', (error) => {
     render.state = 'failed'
     render.error = `无法启动 PowerPoint 导出：${error.message}`
+    log?.error('render', 'export process error', { deckId: render.id, error })
   })
   child.on('exit', (code) => {
     if (render.state === 'rendering' && code !== 0) {
       render.state = 'failed'
       render.error = `PowerPoint 导出进程退出（${String(code)}）`
+      log?.error('render', 'export process exited', { deckId: render.id, code })
     }
   })
 }
@@ -163,18 +183,18 @@ function startExport(render) {
  * @param {import('@deepseek-ai/cordis').Context} ctx
  * @returns {() => void} disposer removing every route and temporary directory
  */
-export function applyHost(ctx) {
+export function applyHost(ctx, log) {
   const disposers = []
 
   disposers.push(
     ctx.webServer.register({
       kind: 'exact',
       path: `${PREFIX}/deck`,
-      handler: async (req, res) => {
+      handler: traced(async (req, res, requestId) => {
         if (!isLoopback(req.socket?.remoteAddress)) return reply(res, 403, { error: 'loopback only' })
         if (req.method !== 'POST') return reply(res, 405, { error: 'POST only' })
 
-        await sweepExpired()
+        await sweepExpired(log)
         let bytes
         try {
           bytes = await readBody(req, MAX_UPLOAD_BYTES)
@@ -190,9 +210,10 @@ export function applyHost(ctx) {
 
         const render = createRender(id, directory)
         renders.set(id, render)
-        startExport(render)
+        startExport(render, log)
+        log?.info('render', 'export started', { requestId, deckId: id, bytes: bytes.byteLength })
         return reply(res, 202, { deckId: id, state: render.state })
-      },
+      }, { log, category: 'render' }),
     }),
   )
 
@@ -200,12 +221,12 @@ export function applyHost(ctx) {
     ctx.webServer.register({
       kind: 'exact',
       path: `${PREFIX}/render`,
-      handler: async (req, res) => {
+      handler: traced(async (req, res) => {
         if (!isLoopback(req.socket?.remoteAddress)) return reply(res, 403, { error: 'loopback only' })
         const url = new URL(req.url ?? '/', 'http://x')
         const render = renders.get(url.searchParams.get('deckId') ?? '')
         if (render === undefined) return reply(res, 404, { error: 'unknown deck' })
-        await refreshRender(render)
+        await refreshRender(render, log)
         return reply(res, 200, {
           state: render.state,
           slideCount: render.slideCount,
@@ -214,7 +235,7 @@ export function applyHost(ctx) {
           height: render.height,
           error: render.error,
         })
-      },
+      }, { log, category: 'render' }),
     }),
   )
 
@@ -222,7 +243,7 @@ export function applyHost(ctx) {
     ctx.webServer.register({
       kind: 'prefix',
       path: `${PREFIX}/slide`,
-      handler: async (req, res) => {
+      handler: traced(async (req, res, requestId) => {
         if (!isLoopback(req.socket?.remoteAddress)) {
           res.writeHead(403)
           res.end()
@@ -246,11 +267,12 @@ export function applyHost(ctx) {
             'content-length': info.size,
           })
           res.end(bytes)
-        } catch {
+        } catch (error) {
+          log?.debug('render', 'slide missing', { requestId, deckId: render.id, index, error })
           res.writeHead(404)
           res.end()
         }
-      },
+      }, { log, category: 'render' }),
     }),
   )
 

@@ -1,18 +1,31 @@
 /// Registers the Host half of dsh-presentation-coach.
 ///
 /// The panel is rendered in the browser; the Host owns the definitions, the
-/// PowerPoint rendering routes, and the credentialed speech bridge. Plain ESM so
-/// the Loader can import it without a build step.
+/// PowerPoint rendering routes, saved-report routes, and the feedback inbox.
+/// Plain ESM so the Loader can import it without a build step.
+import { createRequire } from 'node:module'
 import workspace from './workspace-assets/host.cjs'
 import { applyDefinitions } from './host/definitions.mjs'
 import { applyHost } from './host/render.mjs'
-import { applyLive } from './host/live.mjs'
+import { applyReports } from './host/reports.mjs'
+import { applyFeedback } from './host/feedback.mjs'
+import { log } from './host/log.mjs'
 
+const { version } = createRequire(import.meta.url)('./package.json')
 export const inject = ['webServer', 'credentials', 'agents', 'tools', 'agentDefaultModel']
 
 export function apply(ctx) {
-  workspace.apply(ctx)
-  ctx.effect(() => applyDefinitions(ctx), 'dsh-presentation-coach: definitions')
-  ctx.effect(() => applyHost(ctx), 'dsh-presentation-coach: powerpoint routes')
-  ctx.effect(() => applyLive(ctx), 'dsh-presentation-coach: live speech routes')
+  log.info('plugin', 'started', { version, pid: process.pid })
+  const { bridge } = workspace.apply(ctx, log)
+  ctx.effect(() => applyDefinitions(ctx, log), 'dsh-presentation-coach: definitions')
+  ctx.effect(() => applyHost(ctx, log), 'dsh-presentation-coach: powerpoint routes')
+  ctx.effect(() => applyReports(ctx, log), 'dsh-presentation-coach: saved report routes')
+  ctx.effect(() => applyFeedback(ctx, agent => {
+    const sessionId = workspace.sessionOf(agent)
+    return sessionId && bridge.allowsFeedback(sessionId) ? sessionId : undefined
+  }, log), 'dsh-presentation-coach: feedback')
+  ctx.effect(() => () => {
+    log.info('plugin', 'stopped', { pid: process.pid })
+    void log.flush()
+  }, 'dsh-presentation-coach: log flush')
 }

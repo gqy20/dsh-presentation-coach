@@ -298,15 +298,13 @@
 .coach-def-body { min-width:0; color:#252b28; font-size:14px; line-height:1.7; }
 .coach-def-body > :first-child { margin-top:0; }
 .coach-def-body p { margin:10px 0 14px; }
-.coach-settings-modal .coach-reading-mode {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;font-weight:500}
-.coach-reading-mode select {font:inherit;font-weight:400;min-width:158px;padding:6px 10px;border:1px solid #d3dcd7;border-radius:7px;color:inherit;background:white}
-.coach-settings-modal .coach-reading-mode + p {text-wrap:pretty;font-size:13px;line-height:1.7;color:#59645f;padding-bottom:16px;margin:10px 0 0;border-bottom:1px solid #e6ebe8}
-.coach-settings-modal .coach-file-info > span {font-weight:500}
+.coach-settings-modal .coach-def-body > .muted {text-wrap:pretty;font-size:13px;line-height:1.7;color:#59645f;padding-bottom:16px;margin:10px 0 0;border-bottom:1px solid #e6ebe8}
+.coach-settings-modal .coach-file-info > span {font-weight:500;font-size:15px}
 .coach-settings-modal .coach-file-actions button,.coach-speech-actions button {height:34px;min-width:64px;border-radius:var(--coach-control)}
-.coach-settings-modal :is(.coach-reading-mode select,.coach-def-select,.coach-settings-nav button,.coach-speech input,.coach-settings-close) {border-radius:var(--coach-control)}
+.coach-settings-modal :is(.coach-def-select,.coach-settings-nav button,.coach-speech input,.coach-settings-close) {border-radius:var(--coach-control)}
 .coach-settings-modal .coach-def-body :is(textarea,pre) {border-radius:var(--coach-group)}
 .coach-settings-modal .coach-def-body dl {grid-template-columns:5em minmax(0,1fr);gap:0 12px}
-.coach-def-body dl :is(dt,dd) {padding:8px 0;border-bottom:1px solid #edf1ef}
+.coach-def-body dl :is(dt,dd) {padding:6px 0;border-bottom:1px solid #edf1ef}
 .coach-settings-modal .coach-def-body pre {margin:8px 0 0;font-size:12px;line-height:1.7}
 .coach-def-body dl { display:grid; grid-template-columns:auto 1fr; gap:8px 16px; margin:0 0 16px; }
 .coach-def-body dt { font-weight:500; }
@@ -314,6 +312,9 @@
 .coach-def-body > small, .coach-session-rule { display:block; color:#5c655f; font-size:13px; }
 .coach-session-rule textarea { display:block; margin-top:8px; }
 .coach-def-body pre {  white-space:pre-wrap; overflow-wrap:anywhere; padding:10px; border-radius:8px; background:#f5f6f5; font-size:12px; }
+.coach-impl { margin-top:10px; }
+.coach-def-body .coach-impl-path { display:block; margin-bottom:6px; color:#5c655f; font-size:12px; }
+.coach-settings-modal .coach-def-body .coach-impl pre { max-height:190px; overflow:auto; }
 .coach-rule-list { padding-left:1.2em; margin:0; line-height:1.75; }
 .coach-rule-list li + li { margin-top:8px; }
 .coach-rule-list li::marker { color:#74857a; }
@@ -334,8 +335,8 @@
 .coach-settings-modal .coach-file-row:first-child { padding-top:0; }
 .coach-settings-modal .coach-file-row + .coach-file-row { border-top: 1px solid #eceef0; }
 .coach-settings-modal .coach-file-row:last-child { padding-bottom: 0; }
-.coach-settings-modal .coach-file-info { min-width: 0; }
-.coach-settings-modal .coach-file-info small { display: block; margin-top: 2px; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.coach-settings-modal .coach-file-info { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.coach-settings-modal .coach-file-info small { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
 .coach-settings-modal .coach-file-actions { display: flex; flex: none; gap: 6px; }
 .coach-settings-modal .coach-file-actions button { background: #f4f5f6; }
 .coach-settings-modal .coach-file-actions button:hover:enabled { background: var(--dsw-alias-interactive-bg-hover); }
@@ -368,11 +369,12 @@
 }
 }
 
-.coach-settings-modal .coach-speech label { font-weight: 600; }
 .coach-settings-modal .coach-speech p { font-size: 13px; }
 .coach-settings-modal .coach-speech input { box-sizing: border-box; width: 100%; font:inherit; padding: 9px 12px; border: 1px solid #c8cecb; border-radius: 8px; background: white; color: #24312c; }
 .coach-speech .speech-notice { color:#28614e; }
-.coach-speech #coach-key-hint { color:#555e58; margin:4px 0 14px; }
+.coach-key-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.coach-settings-modal .coach-key-line label { font-size: 15px; font-weight: 600; }
+.coach-settings-modal .coach-key-line p { margin: 0; font-size: 12px; color: #555e58; }
 .coach-speech-actions { display: flex; flex-wrap:wrap; gap: 8px; margin: 14px 0; }
 
 /* Shared icon-only actions and document surfaces. */
@@ -453,12 +455,11 @@
   @container(max-width:480px){.home-projects{grid-template-columns:1fr}.home-reports small{display:none}}
 }
 .coach-settings-modal .coach-file-actions button {min-width:34px;width:34px;padding:0}
-.coach-settings-modal .coach-flow {list-style:none;margin:0 0 14px;padding:0;counter-reset:hook;display:grid;gap:8px}
-.coach-flow li {position:relative;display:grid;align-items:center;grid-template-columns:5em 2em 1fr;gap:6px;min-height:42px;
+.coach-settings-modal .coach-flow {list-style:none;margin:0 0 12px;padding:0;counter-reset:hook;display:grid;gap:6px}
+.coach-flow li {position:relative;display:grid;align-items:center;grid-template-columns:5em 2em 1fr;gap:6px;min-height:38px;
   margin-left:40px;padding:6px 12px;border:1px solid #e2e9e6;border-radius:10px;counter-increment:hook}
 .coach-flow li::before {content:counter(hook);position:absolute;left:-38px;width:24px;height:24px;border-radius:50%;
   background:#15594c;color:white;font-size:12px;display:grid;place-items:center}
 .coach-flow li:not(:last-child)::after {content:'';position:absolute;left:-27px;top:calc(50% + 12px);height:calc(100% - 14px);width:1px;background:#97b9ae}
-.coach-flow li span,.coach-def-body details summary {color:#236550}
-.coach-def-body details summary {cursor:pointer;font-weight:500}
+.coach-flow li span {color:#236550}
 @media(max-width:540px){.coach-flow li{grid-template-columns:4.3em 1em 1fr;font-size:13px;margin-left:32px;padding:6px}}

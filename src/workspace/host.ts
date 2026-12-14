@@ -1,19 +1,36 @@
 import { SlideBridge, type ConversationHost } from '../studio/agent'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { importSlides } from './powerpoint'
-import { instructions, questionLimit } from './definitions'
+import { questionLimit } from './definitions'
 import WebSocket from 'ws'
 import { evaluate, validateSources } from './evidence'
-import { investigate, type Native, type Study } from './agent'
+import { askWithAgent, investigate, reviewWithAgent, type Native, type Study } from './agent'
 
 export const name = 'dsh-presentation-coach'
 export const inject = ['webServer','credentials','agents','tools','agentDefaultModel']
+export { sessionOf } from './session-id'
 const base = '/dsh-presentation-coach/workspace'
 const asrModel = 'qwen-audio-3.0-realtime-plus'
-const chatModel = 'qwen3.8-max'
+
+export type HostLogger = {
+  debug(category: string, message: string, fields?: Record<string, unknown>): void
+  info(category: string, message: string, fields?: Record<string, unknown>): void
+  warn(category: string, message: string, fields?: Record<string, unknown>): void
+  error(category: string, message: string, fields?: Record<string, unknown>): void
+  child(fields: Record<string, unknown>): HostLogger
+}
+const silentLogger: HostLogger = {
+  debug() {}, info() {}, warn() {}, error() {},
+  child() { return silentLogger },
+}
+
+function sessionTag(value: unknown) {
+  return typeof value === 'string' && value ? createHash('sha256').update(value).digest('hex').slice(0, 12) : undefined
+}
+
 type Caption = { text: string; final: boolean; begin: number; end: number }
 type Stage = 'connecting' | 'ready' | 'finishing' | 'finished' | 'failed'
 
@@ -23,11 +40,14 @@ class Recognition {
   stage: Stage = 'connecting'
   error = ''
   lastUse = Date.now()
+  private readonly started = Date.now()
+  private readonly log?: HostLogger
   private socket: WebSocket
   private utterances = new Map<string, { begin: number; end: number }>()
   private finishTimer?: ReturnType<typeof setTimeout>
   private timeout?: ReturnType<typeof setTimeout>
-  constructor(key: string) {
+  constructor(key: string, logger?: HostLogger) {
+    this.log = logger?.child({ session: sessionTag(this.id) })
     const domain = key.startsWith('sk-sp-') ? 'token-plan.maas.qianwenaiapi.com' : 'maas.qianwenaiapi.com'
     this.socket = new WebSocket('wss://' + domain + '/api-ws/v1/realtime?model=' + asrModel, {
       headers: { Authorization: 'Bearer ' + key }, handshakeTimeout: 15000,
@@ -47,7 +67,10 @@ class Recognition {
       try {
         const message = JSON.parse(data.toString())
         const event = message.type
-        if (event === 'session.updated') this.stage = 'ready'
+        if (event === 'session.updated' && this.stage === 'connecting') {
+          this.stage = 'ready'
+          this.log?.info('speech', 'ready', { model: asrModel, durationMs: Date.now() - this.started })
+        }
         const id = message.item_id
         if (event === 'input_audio_buffer.speech_started') {
           clearTimeout(this.finishTimer)
@@ -72,12 +95,24 @@ class Recognition {
     clearTimeout(this.finishTimer)
     this.finishTimer = setTimeout(() => {
       clearTimeout(this.timeout); this.stage = 'finished'; this.socket.close()
+      this.log?.info('speech', 'finished', {
+        durationMs: Date.now() - this.started,
+        captions: this.events.length,
+      })
     }, 1800)
   }
   fail(message: string) {
+    if (this.stage === 'failed') return
+    const previous = this.stage
     if (!this.error) this.error = message
     clearTimeout(this.timeout); clearTimeout(this.finishTimer)
     this.stage = 'failed'
+    if (previous !== 'finished') {
+      this.log?.warn('speech', 'failed', {
+        error: message,
+        durationMs: Date.now() - this.started,
+      })
+    }
     if (this.socket.readyState !== WebSocket.CLOSED) this.socket.terminate()
   }
   audio(data: Buffer) {
@@ -104,39 +139,38 @@ async function body(req: IncomingMessage, limit: number) {
   return Buffer.concat(chunks)
 }
 
-async function complete(mode: keyof typeof instructions, input: unknown, key: string, model: string) {
-  const domain = key.startsWith('sk-sp-') ? 'token-plan.cn-beijing.maas.aliyuncs.com' : 'maas.qianwenaiapi.com'
-  const result = await fetch('https://' + domain + '/compatible-mode/v1/chat/completions', {
-    method: 'POST', signal: AbortSignal.timeout(mode === 'question' ? 15000 : 40000),
-    headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model, enable_thinking: false, max_tokens: mode === 'question' ? 180 : 700,
-      messages: [{ role: 'system', content: instructions[mode] },
-        { role: 'user', content: JSON.stringify(input) }] }),
-  })
-  if (!result.ok) throw new Error('千问分析服务 HTTP ' + result.status)
-  const answer = (await result.json()).choices?.[0]?.message?.content?.trim()
-  if (typeof answer !== 'string') throw new Error('模型未返回正文')
-  const value = JSON.parse(answer.replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/g, ''))
-  return value
-}
-
-async function analyze(ctx: Host, mode:'question'|'research', input: Study & {engine?:string}, key:string, model:string) {
+async function analyze(ctx: Host, mode:'question'|'research', input: Study, log?: HostLogger) {
+  const started = Date.now()
   if (mode === 'question') {
-    const value = await complete(mode,input,key,model)
+    const value = await askWithAgent(ctx,input,AbortSignal.timeout(15000))
     if (typeof value?.question !== 'string') throw Error('现场追问格式错误')
     const q = value.question.trim()
-    return {question:Array.from(q).length<=questionLimit ? q : '', updates:value.updates, model}
+    log?.info('question', 'completed', {
+      page: input.page,
+      durationMs: Date.now() - started,
+      model: value.selection.model,
+      hasQuestion: q.length > 0,
+      updates: Array.isArray(value.updates) ? value.updates.length : 0,
+    })
+    return {question:Array.from(q).length<=questionLimit ? q : '', updates:value.updates, model:value.selection.model}
   }
   const sources = validateSources(input.sources)
   const study = {...input,sources}
-  const result = input.engine==='qwen'
-    ? {proposal:await complete('research',study,key,model),sources,activity:[],selection:{provider:'千问',model},sessionId:undefined}
-    : await investigate(ctx,study,AbortSignal.timeout(90000))
-  const checked=await evaluate(result.sources,result.proposal,async claims=>{
-    const review=await complete('review',{claims},key,model)
-    return review?.decisions
+  const result = await investigate(ctx,study,AbortSignal.timeout(90000))
+  const checked=await evaluate(result.sources,result.proposal,claims=>
+    reviewWithAgent(ctx,claims[0],AbortSignal.timeout(40000)))
+  log?.info('research', 'completed', {
+    page: input.page,
+    durationMs: Date.now() - started,
+    model: result.selection.model,
+    reviewer: result.selection.model,
+    session: sessionTag(result.sessionId),
+    sources: sources.length,
+    activity: result.activity.length,
+    checks: checked.checks.length,
+    accepted: checked.accepted.length,
   })
-  return {...checked,activity:result.activity,sessionId:result.sessionId,selection:result.selection,reviewer:model}
+  return {...checked,activity:result.activity,sessionId:result.sessionId,selection:result.selection,reviewer:result.selection.model}
 }
 
 type Credentials = {
@@ -168,8 +202,9 @@ async function verifySpeech(key: string) {
 type Host = Native & Partial<ConversationHost> & { credentials: Credentials; effect: (setup: () => () => void) => void; webServer: { register: (route: {
   kind: string; path: string; auth:'required'; handler: (req: IncomingMessage, res: ServerResponse, peer?:{principal:{kind:string}}) => Promise<void>
 }) => () => void } }
-export function apply(ctx: Host, config: { chatModel?: string } = {}) {
-  const bridge=new SlideBridge()
+export function apply(ctx: Host, logger: HostLogger = silentLogger) {
+  const log = logger
+  const bridge=new SlideBridge(logger)
   if(ctx.on && ctx.tools)bridge.install(ctx as Host & ConversationHost)
   const sessions = new Map<string, Recognition>()
   const assets: Record<string, [string, string]> = {
@@ -180,42 +215,80 @@ export function apply(ctx: Host, config: { chatModel?: string } = {}) {
   ctx.effect(() => {
     const timer = setInterval(() => {
       for (const [id, session] of sessions) if (Date.now() - session.lastUse > 120000) {
+        log.warn('speech', 'session expired', { session: sessionTag(id) })
         session.fail('会话已过期'); sessions.delete(id)
       }
     }, 30000)
-    return () => { clearInterval(timer); for (const s of sessions.values()) s.fail('插件已卸载'); sessions.clear() }
+    return () => {
+      clearInterval(timer)
+      for (const s of sessions.values()) s.fail('插件已卸载')
+      log.debug('speech', 'sessions disposed', { count: sessions.size })
+      sessions.clear()
+    }
   })
   ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: base, auth:'required', async handler(req, res, peer) {
+    const requestId = randomUUID()
+    const started = Date.now()
     const url = new URL(req.url ?? '/', 'http://localhost')
     const op = url.pathname.slice(base.length + 1)
+    const reqLog = log.child({ requestId, op })
     const json = (data: unknown, status = 200) => {
-      res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
-      res.end(JSON.stringify(data))
+      const payload = status >= 400 && data && typeof data === 'object' && !('requestId' in data)
+        ? { ...(data as Record<string, unknown>), requestId }
+        : data
+      res.writeHead(status, {
+        'content-type': 'application/json',
+        'cache-control': 'no-store',
+        'x-coach-request-id': requestId,
+      })
+      res.end(JSON.stringify(payload))
     }
+    res.on?.('finish', () => reqLog.debug('route', 'finished', {
+      status: res.statusCode,
+      durationMs: Date.now() - started,
+    }))
     try {
       if (req.method === 'GET' && Object.hasOwn(assets, op)) {
           const [file, mime] = assets[op]
           const bytes = await readFile(join(__dirname, file))
-          res.writeHead(200, { 'content-type': mime }); res.end(bytes)
+          res.writeHead(200, { 'content-type': mime, 'x-coach-request-id': requestId }); res.end(bytes)
         return
       }
       // A DSH remote connection may also arrive via the loopback bridge.
       // The caller identity belongs to DSH, never to a request-supplied header.
       if(peer && peer.principal?.kind!=='owner'){
+        reqLog.warn('route', 'forbidden', { principal: peer.principal.kind })
         json({error:'请在工作区所有者的连接中操作演讲项目。'},403);return
       }
       const origin = req.headers.origin
       if (req.method !== 'POST' || req.headers['x-presentation-coach'] !== '1' ||
           (origin && origin !== 'dsh-app://app' && origin !== 'http://' + req.headers.host && origin !== 'https://' + req.headers.host)) {
+        reqLog.warn('route', 'rejected', { reason: 'origin or method' })
         json({ error: '需要从插件工作区操作' }, 403); return
       }
       if(op==='studio-focus'){
         if(!ctx.on||!ctx.tools?.guard)throw Error('当前宿主不支持原生改稿')
-        json(bridge.focus(JSON.parse((await body(req,384*1024)).toString())))
+        const input = JSON.parse((await body(req,384*1024)).toString())
+        const result = bridge.focus(input)
+        reqLog.info('studio', 'focus', {
+          linked: result.linked,
+          clear: !!input.clear,
+          reason: 'reason' in result ? result.reason : undefined,
+          page: Number.isInteger(input.target?.index) ? input.target.index + 1 : undefined,
+          session: sessionTag(input.sessionId),
+        })
+        json(result)
         return
       }
       if (op === 'import') {
-        json(await importSlides(await body(req, 256 * 1024 * 1024), url.searchParams.get('format')))
+        const bytes = await body(req, 256 * 1024 * 1024)
+        const result = await importSlides(bytes, url.searchParams.get('format'))
+        reqLog.info('import', 'completed', {
+          format: url.searchParams.get('format'),
+          bytes: bytes.byteLength,
+          notes: result.notes.length,
+        })
+        json(result)
         return
       }
       if (op === 'speech-status') {
@@ -223,6 +296,7 @@ export function apply(ctx: Host, config: { chatModel?: string } = {}) {
       }
       if (op === 'speech-forget') {
         await ctx.credentials.unset(savedKey)
+        reqLog.info('speech', 'credential forgotten')
         json({ source: (await credential(ctx.credentials))?.source ?? 'none' }); return
       }
       if (op === 'speech-verify') {
@@ -234,27 +308,39 @@ export function apply(ctx: Host, config: { chatModel?: string } = {}) {
         if (!current) throw new Error('请先填写千问 API Key')
         await verifySpeech(current.value)
         if (key) await ctx.credentials.set(savedKey, key)
+        reqLog.info('speech', 'verified', { source: current.source, saved: !!key })
         json({ source: current.source }); return
       }
       if (op === 'start') {
         if ([...sessions.values()].filter(s => ['ready','connecting','finishing'].includes(s.stage)).length >= 4) throw new Error('实时录音会话已满')
         const key = await credential(ctx.credentials)
         if (!key) throw new Error('请在「设置 → 语音识别」中填写千问 API Key')
-        const s = new Recognition(key.value); sessions.set(s.id, s); json({ id: s.id }); return
+        const s = new Recognition(key.value, reqLog)
+        sessions.set(s.id, s)
+        reqLog.info('speech', 'started', { session: sessionTag(s.id), model: asrModel, credentialSource: key.source })
+        json({ id: s.id }); return
       }
       if (op === 'question' || op === 'research') {
-        const current = await credential(ctx.credentials)
-        if (!current) throw new Error('请在「设置 → 语音识别」中填写千问 API Key')
-        json(await analyze(ctx, op, JSON.parse((await body(req, 16 * 1024 * 1024)).toString()), current.value, config.chatModel ?? chatModel)); return
+        json(await analyze(ctx, op, JSON.parse((await body(req, 16 * 1024 * 1024)).toString()), reqLog)); return
       }
       const s = sessions.get(url.searchParams.get('id') ?? '')
-      if (!s) { json({ error: '会话已过期' }, 404); return }
+      if (!s) {
+        reqLog.warn('speech', 'unknown session', { session: sessionTag(url.searchParams.get('id') ?? '') })
+        json({ error: '会话已过期' }, 404); return
+      }
       s.lastUse = Date.now()
       if (op === 'audio') s.audio(await body(req, 128000))
       else if (op === 'finish') s.finish()
-      else if (op !== 'events') { json({ error: '未知操作' }, 404); return }
+      else if (op !== 'events') {
+        reqLog.warn('route', 'unknown operation', { op })
+        json({ error: '未知操作' }, 404); return
+      }
       const cursor = Number(url.searchParams.get('after') ?? 0)
       json({ stage: s.stage, error: s.error, ...(op === 'events' && { events: s.events.slice(cursor), cursor: s.events.length }) })
-    } catch (error) { json({ error: error instanceof Error ? error.message : '插件请求失败' }, 400) }
+    } catch (error) {
+      reqLog.error('route', 'request failed', { durationMs: Date.now() - started, error })
+      json({ error: error instanceof Error ? error.message : '插件请求失败' }, 400)
+    }
   } }))
+  return { bridge }
 }

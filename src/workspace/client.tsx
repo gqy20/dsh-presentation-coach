@@ -15,7 +15,7 @@ import { Home, Timer, Hints } from './Home'
 import { Studio } from '../studio/Studio'
 import { fromText } from '../studio/actions'
 import type { Binding, Deck } from '../studio/model'
-import { numbers } from '../studio/model'
+import { numbers, uid } from '../studio/model'
 import { Review } from './review'
 import { CoachSettings } from './settings'
 import { defaultRule, type DefinitionId } from './definitions'
@@ -149,7 +149,8 @@ function QuestionPanel(props: PageNotesProps) {
 }
 
 export function App({session}:{session?:import('../studio/Conversation').Session}) {
-  const [autoApply,setAutoApply]=useState<string>()
+  const [autoApply,setAutoApply]=useState<string|undefined>(()=>uid())
+  const [feedbackEnabled,setFeedbackEnabled]=useState(true)
   const [projectId,chooseProject]=useState<string>()
   const [reviewId,chooseReview]=useState<string>()
   const [pane, setPane] = useState<'settings' | 'history' | 'studio' | null>(session?'studio':null)
@@ -160,7 +161,6 @@ export function App({session}:{session?:import('../studio/Conversation').Session
   const [sample,setSample] = useState<File>(), [material,setMaterial] = useState<string[]>([]), [materialName,setMaterialName] = useState('')
   const materialRequest = useRef(0)
   const materialFile=useRef<File|undefined>(undefined), original=useRef<File|undefined>(undefined)
-  const [engine,setEngine]=useState<'dsh'|'qwen'>(()=>localStorage.getItem('presentation-coach.engine')==='qwen'?'qwen':'dsh')
   const [materialError,setMaterialError] = useState('')
   const [readingMaterial,setReadingMaterial] = useState(false)
   const [rules,setRules] = useState(defaultRule)
@@ -288,7 +288,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
       const sources=sourceList(texts,material,/\.pdf$/i.test(materialName))
       recordEvent(line, 'hook', '追问触发研读', `本次研读输入了 ${texts.length} 页课件和 ${sources.length-texts.length} 段补充材料。`, 'hooks')
       refresh(r)
-      const data = await api('research', { engine, question: line.question, quote: line.text, page: line.page, rules,
+      const data = await api('research', { question: line.question, quote: line.text, page: line.page, rules,
         discussion: r.lines.slice(0,r.lines.indexOf(line)+1).map(l => ({page:l.page, speech:l.text, question:l.question})).slice(-50),
         sources, reference:materialName })
       if(!Array.isArray(data.checks)) throw Error('宿主未返回逐条核查记录，请重新加载插件。')
@@ -353,7 +353,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
       const deck = deckFile.current
       const ref=materialFile.current, raw=original.current??deck
       const files=[{kind:'deck',file:deck},...(raw!==deck?[{kind:'original',file:raw}]:[]),...(ref?[{kind:'reference',file:ref}]:[])]
-      const frozen=await snapshot(sourceList(texts,material,/\.pdf$/i.test(materialName)),files,rules,engine,studio)
+      const frozen=await snapshot(sourceList(texts,material,/\.pdf$/i.test(materialName)),files,rules,studio)
       r.snapshot=frozen.sha256
       const keep = (audio: Blob) => { void save(r.id+':audio',audio).catch(warn); setAudioUrl(URL.createObjectURL(audio)) }
       // Periodically persist the in-flight recording: a crash loses at most one interval.
@@ -463,6 +463,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
   }
   if(pane==='studio')return <Studio projectId={projectId} session={session} onClose={()=>setPane(null)} initial={page} link={studio}
     autoApply={autoApply} onAutoApplyChange={session?setAutoApply:undefined}
+    feedbackEnabled={feedbackEnabled} onFeedbackChange={session?setFeedbackEnabled:undefined}
     report={report.current} current={pdf&&!studio&&texts.length<=100?fromText(deckName,texts,notes):undefined}
     onRehearse={async(draft,link)=>{
       // Preserve the exact native draft for record/reopen, without an Office round trip.
@@ -500,7 +501,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
         setRules(value)
         void save('followup-rule', value).catch(warn)
       }}
-      engine={engine} onEngine={next=>{setEngine(next); localStorage.setItem('presentation-coach.engine',next)}} materialName={materialName} materialError={materialError} reading={readingMaterial} onMaterial={loadMaterial}
+      materialName={materialName} materialError={materialError} reading={readingMaterial} onMaterial={loadMaterial}
       sample={sample} onSample={setSample} locked={locked} canPlay={!!pdf && !locked && !readingMaterial}
       onPlay={() => { setPane(null); void begin(sample) }}/>
     <div className="presenter" data-dragging={dragging} hidden={pane === 'history'}>

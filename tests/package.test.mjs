@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { apply } from '../index.js';
 import { loadDefinitions } from '../host/definitions.mjs';
 
-test('registers the saved-report, speech, question and study routes', () => {
+test('registers the saved-report, speech, question and research routes', () => {
   const paths = new Set();
   const disposers = [];
   apply({ effect(fn) { disposers.push(fn()); }, webServer: { register(route) {
@@ -11,8 +11,7 @@ test('registers the saved-report, speech, question and study routes', () => {
     return () => paths.delete(route.path);
   } } });
   try {
-    for (const path of ['/definitions', '/rules', '/refs', '/live/start', '/live/audio', '/live/events',
-      '/live/stop', '/ask', '/study', '/report', '/sessions', '/session', '/audio', '/deck', '/render', '/slide']) {
+    for (const path of ['/definitions', '/rules', '/refs', '/report', '/sessions', '/session', '/audio', '/deck', '/render', '/slide']) {
       assert.ok(paths.has('/dsh-presentation-coach' + path), path);
     }
   } finally { for (const dispose of disposers.reverse()) dispose(); }

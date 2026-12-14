@@ -49,9 +49,7 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
   if(!sectionPattern.test(section))errors.push('请填写有效的章.节编号，如 2.3')
   if(!p.title.trim())errors.push('请填写标题')
   if(!Number.isInteger(p.seconds)||p.seconds<1||p.seconds>3600)errors.push('预计时长应在 1 至 3600 秒之间')
-  if(!p.notes.trim())warnings.push('尚未填写讲稿')
-  else if(noteSeconds(p)>p.seconds)warnings.push('讲稿预计超时 '+(noteSeconds(p)-p.seconds)+' 秒')
-  if(!p.source.trim() && p.layout!=='cover')warnings.push('未填写来源')
+  if(p.notes.trim() && noteSeconds(p)>p.seconds)warnings.push('讲稿预计超时 '+(noteSeconds(p)-p.seconds)+' 秒')
   if(p.picture && p.layout!=='figure')warnings.push('此版式不会导出配图')
   rect(0,0,1280,720,'FFFFFF')
   if(p.layout==='cover'){

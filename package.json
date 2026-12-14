@@ -41,12 +41,18 @@
   },
   "scripts": {
     "release:notes": "node scripts/release-notes.mjs",
-    "build": "tsc --noEmit && node scripts/build.mjs",
+    "build:prompts": "node scripts/build-prompts.mjs",
+    "prompts:check": "node scripts/build-prompts.mjs --check",
+    "build": "pnpm run build:prompts && tsc --noEmit && node scripts/build.mjs",
     "build:client": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
     "clean": "node scripts/clean.mjs",
-    "test": "pnpm run build:client && node --test tests/*.test.mjs",
-    "check": "pnpm run typecheck && pnpm test",
+    "test": "pnpm run build:prompts && pnpm run build:client && node --test tests/*.test.mjs",
+    "check": "pnpm run prompts:check && pnpm run typecheck && pnpm test",
+    "feedback:triage": "node scripts/feedback-triage.mjs",
+    "feedback:check": "node scripts/feedback-triage.mjs --strict",
+    "logs:show": "node scripts/logs.mjs",
+    "logs:tail": "node scripts/logs.mjs --follow",
     "pack:check": "pnpm run check && pnpm pack --pack-destination .pack"
   },
   "dependencies": {
@@ -62,7 +68,8 @@
     "playwright-core": "1.65.2",
     "pptxgenjs": "4.0.1",
     "react": "^19.1.1",
-    "typescript": "^5.9.2"
+    "typescript": "^5.9.2",
+    "yaml": "^2.9.1"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

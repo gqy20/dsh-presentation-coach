@@ -9,7 +9,7 @@
 | DSH 桌面 0.3.0-rc.1（Windows） | 已验证（0.3.0 发布时） | 会话面板活动、右栏改稿、原生研读、凭据服务均在此版本验收 |
 | DSH Web（本机 Chrome / Edge） | 已验证基础流程 | 文件选择依赖宿主支持；测量脚本用 1440 × 900 窗口 |
 | 0.3 之前的旧宿主 | 兼容降级 | 无会话面板时右栏仍可确认改稿；不消费样式 meta 的渲染器由 launcher 回退注入 link（`--coach-styles-loaded` 探测）；旧版报告仅存课件名与页数，单独标明未经逐条核查 |
-| 更早 DSH 版本 | 未验证 | `host/*.mjs` 旧路由保留回环校验以兼容旧报告回听，未做回归 |
+| 更早 DSH 版本 | 部分兼容 | `host/*.mjs` 仅保留旧报告回听；旧 ASR、文字追问/研读路由已移除，未做回归 |
 
 浏览器 bundle 目标 chrome120（宿主 Node 侧 node22），使用 `@scope`、容器查询与 `:has`；AudioWorklet、IndexedDB、`crypto.subtle` 为必需能力。
 
@@ -28,11 +28,10 @@
 |---|---|---|
 | 本机 PowerPoint（Windows） | 原稿逐页 PNG 渲染、PPT/PPTX 文本导入 | 内置预览与文本提取；复杂旋转、渐变、图表、SmartArt 可能有差异 |
 | 千问 realtime（`qwen-audio-3.0-realtime-plus` + `gummy-realtime-v1`） | 实时转写 | 无法录音转写；制作与导出不受影响 |
-| 千问文字模型（`qwen3.8-max`） | 追问、直接研读、独立核查 | 该条产出失败并如实标注，不影响音轨与字幕 |
-| DSH 默认模型（需工具调用） | 原生研读 | 提示改选模型或切换千问直接研读，不自动换服务商 |
-| `QIANWEN_API_KEY` / `DASHSCOPE_API_KEY` 或 DSH 凭据服务 | 语音与文字模型凭据 | 设置页可粘贴验证；密钥只在宿主，不回传 |
+| DSH 默认模型（需工具调用） | 追问、研读、独立核查 | 提示改选模型，不自动换服务商 |
+| `QIANWEN_API_KEY` / `DASHSCOPE_API_KEY` 或 DSH 凭据服务 | 语音凭据；文字模型使用 DSH 默认渠道 | 设置页可粘贴验证；密钥只在宿主，不回传 |
 
-域名限制：语音与文字请求只发往千问/百炼域名（`maas.qianwenaiapi.com`、`token-plan.maas.qianwenaiapi.com`、`token-plan.cn-beijing.maas.aliyuncs.com`）。`sk-sp-` 前缀密钥走 token-plan 域名。
+域名限制：语音请求只发往千问/百炼域名（`maas.qianwenaiapi.com`、`token-plan.maas.qianwenaiapi.com`、`token-plan.cn-beijing.maas.aliyuncs.com`）。文字模型经 DSH 默认渠道，不直连千问。`sk-sp-` 前缀密钥走 token-plan 域名。
 
 ## 数据格式版本
 

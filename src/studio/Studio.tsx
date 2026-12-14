@@ -24,6 +24,8 @@ type Props={
   session?:Session
   autoApply?:string
   onAutoApplyChange?:(grant:string|undefined)=>void
+  feedbackEnabled?:boolean
+  onFeedbackChange?:(value:boolean)=>void
   onClose:()=>void
   onRehearse:(draft:Deck,link:Binding)=>Promise<void>
   report?:Report
@@ -33,6 +35,9 @@ type Props={
 }
 type Proposal={deck:Deck;index:number;count:number;reason:string;detail?:string;native?:boolean}
 function message(err:unknown){return err instanceof Error ? err.message : String(err)}
+// These are already visible as field placeholders; keep them for export blocking,
+// but do not repeat them under the preview.
+function redundantNotice(text:string){return /(^| · )(请填写标题|请填写正文|请填写项目名)$/.test(text)}
 function InputFile({label,accept,multiple,directory,onPick}:{label:string;accept:string;multiple?:boolean;directory?:boolean;onPick:(files:File[])=>void}){
   const input=useRef<HTMLInputElement>(null)
   return <>
@@ -142,7 +147,7 @@ type EditorProps=Props & {
   p:Project; busy:boolean; picker:React.ReactNode; source?:Source;detach:()=>void
   onSaved:(p:Project)=>void; run:(fn:()=>Promise<void>,name?:string)=>Promise<void>
 }
-function Editor({source,detach,session,autoApply,onAutoApplyChange,p:initial,initial:position,report,link,onClose,onRehearse,busy,picker,onSaved,run}:EditorProps){
+function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabled,onFeedbackChange,p:initial,initial:position,report,link,onClose,onRehearse,busy,picker,onSaved,run}:EditorProps){
   const [p,set]=useState(initial)
   const [queue]=useState(()=>new DraftQueue(initial))
   const [id,select]=useState(()=>link?.project===p.id && p.draft.pages.some(s=>s.id===link.pages[position-1])?
@@ -192,8 +197,10 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,p:initial,ini
   const [planner]=useState(()=>draftPlanner())
   const [epoch,refresh]=useState(0)
   const [reflow,setReflow]=useState('')
-  const {sections,results,errors:invalid}=useMemo(()=>planner(draft,idx),[planner,draft,idx,epoch])
+  const {sections,results,errors:allInvalid}=useMemo(()=>planner(draft,idx),[planner,draft,idx,epoch])
   const audit=results[idx].sheet!
+  const invalid=allInvalid.filter(error=>!redundantNotice(error))
+  const shownErrors=audit.errors.filter(error=>!redundantNotice(error))
   const outline=useRef<HTMLDivElement>(null)
   useEffect(()=>{
     if(session || proposal || !outline.current)return
@@ -234,7 +241,7 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,p:initial,ini
   const active=draft.pages[selectedIndex]
   const binding=useConversation(session,{
     project:p.id,revision,pageId:active.id,index:selectedIndex,total:draft.pages.length,section:sections[selectedIndex],
-    name:draft.name,page:textOf(active),hasPicture:!!active.picture,source:active.source,autoApply,
+    name:draft.name,page:textOf(active),hasPicture:!!active.picture,source:active.source,autoApply,feedback:feedbackEnabled,
     candidate:proposal?.native?proposal.deck.pages.slice(proposal.index,proposal.index+proposal.count).map(textOf):undefined,
     remarks:tab==='review'?feedback(report,p.id,active.id).slice(-6).map(l=>[l.text,l.question,...suggestions([l]).map(c=>c.text)].filter(Boolean).join(' · ')).join('\n'):undefined
   },busy||pendingSave||!!(proposal&&!proposal.native)||!sectionPattern.test(sections[selectedIndex]),answer=>{
@@ -248,7 +255,7 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,p:initial,ini
       })
       const result={deck:changePage(draft,original,pages),index:answer.index,count:pages.length,
         reason:answer.reason,native:true}
-      if(autoApply&&answer.autoApply===autoApply&&pages.length===1){
+      if(autoApply&&answer.autoApply===autoApply){
         accept(result,true)
         setNotice('第 '+(answer.index+1)+' 页已自动应用，可撤销。')
       }else{
@@ -429,12 +436,20 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,p:initial,ini
   const before=draft.pages[beforeIndex]
   const after=proposal?.deck.pages[proposal.index]
   const autoApplySwitch=onAutoApplyChange&&<label className="draft-auto-apply"
-    title="自动应用 · 仅限本会话发送时绑定的单页改稿">
+    title="自动应用 · 仅限本会话发送时绑定的页面改稿">
     <input type="checkbox" role="switch" checked={!!autoApply} aria-label="自动应用"
-      aria-description="仅本会话发送时绑定的单页改稿可自动应用，拆页仍需确认"
+      aria-description="默认开启。仅本会话发送时绑定的页面改稿可自动应用，保留改前版本并可撤销"
       onChange={event=>onAutoApplyChange(event.currentTarget.checked?uid():undefined)}/>
     <span className="draft-auto-label" aria-hidden="true">自动应用</span>
     <span className="draft-auto-short" aria-hidden="true">自动</span>
+  </label>
+  const feedbackSwitch=onFeedbackChange&&<label className="draft-auto-apply"
+    title="允许反馈 · 仅本会话">
+    <input type="checkbox" role="switch" checked={!!feedbackEnabled} aria-label="允许反馈"
+      aria-description="默认开启。允许会话智能体把发现的问题提交到本机反馈收件箱"
+      onChange={event=>onFeedbackChange(event.currentTarget.checked)}/>
+    <span className="draft-auto-label" aria-hidden="true">允许反馈</span>
+    <span className="draft-auto-short" aria-hidden="true">反馈</span>
   </label>
   return <div ref={binding.anchor} onKeyDown={navigatePages} className={'draft-editor'+(session?' draft-native':'')+(expanded?' expanded':'')}>
     {!proposal&&<header className="draft-toolbar">
@@ -458,6 +473,7 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,p:initial,ini
       </span>
       <div className="draft-actions">
         {autoApplySwitch}
+        {feedbackSwitch}
         <Button size="sm" className="draft-export" aria-label="导出 PPTX" data-tip="导出 PPTX" icon={<Icon name="export"/>}
           disabled={busy} onClick={()=>void run(()=>output(false),'生成 PPTX')}/>
         <Button size="sm" className="draft-primary" aria-label="进入试讲" variant="primary" disabled={busy}
@@ -521,7 +537,7 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,p:initial,ini
             {(i?d.pages.slice(proposal.index,proposal.index+proposal.count):[draft.pages[beforeIndex]]).map((s,k)=>{
               const n=i?proposal.index+k:beforeIndex
               return <div key={s.id}><Preview deck={d} index={n}/>
-                {layout(d,n).errors.map(e=><p key={e} role="alert">{e}</p>)}
+                {layout(d,n).errors.filter(e=>!redundantNotice(e)).map(e=><p key={e} role="alert">{e}</p>)}
                 {s.notes&&<><h4>讲稿{(!proposal.native||compare==='both')&&<small><Icon name="clock" size={13}/>{stamp(s.seconds*1000)}</small>}</h4><p>{s.notes}</p></>}
               </div>
             })}
@@ -588,9 +604,9 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,p:initial,ini
           </div>
         </div>
         {(!session||!expanded)&&notesField}
-        {audit.errors.length>0&&<p role="alert">{audit.errors.join(' · ')}</p>}
+        {shownErrors.length>0&&<p role="alert">{shownErrors.join(' · ')}</p>}
         {audit.warnings.length>0&&<small className="draft-warning">{audit.warnings.join(' · ')}</small>}
-        {invalid.length>audit.errors.length&&<details><summary>其他页面 · {invalid.length-audit.errors.length} 处待调整</summary>
+        {invalid.length>shownErrors.length&&<details><summary>其他页面 · {invalid.length-shownErrors.length} 处待调整</summary>
           {invalid.filter(s=>!s.startsWith('第 '+(idx+1)+' 页 · ')).map(s=><p key={s}>{s}</p>)}</details>}
       </div>
       <div ref={fields} className="draft-side">

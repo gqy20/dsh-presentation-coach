@@ -42,6 +42,9 @@ importers:
       typescript:
         specifier: ^5.9.2
         version: 5.9.3
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
 
 packages:
 
@@ -382,6 +385,11 @@ packages:
       utf-8-validate:
         optional: true
 
+  yaml@2.9.1:
+    resolution: {integrity: sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw==}
+    engines: {node: '>= 14.6'}
+    hasBin: true
+
 snapshots:
 
   '@esbuild/aix-ppc64@0.25.12':
@@ -634,3 +642,5 @@ snapshots:
   util-deprecate@1.0.2: {}
 
   ws@8.23.2: {}
+
+  yaml@2.9.1: {}

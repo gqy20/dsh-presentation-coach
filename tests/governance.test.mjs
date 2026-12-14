@@ -89,7 +89,7 @@ test('长文献后段可定位，材料、规则或原件遭改动时复验失�
   assert.equal(list.at(-1).page,2)
   assert.equal(list.at(-1).text,'最后一页')
   const files=[{kind:'deck',file:new File(['deck'],'test.pdf')}]
-  const saved=await snapshot(list,files,'规则','dsh')
+  const saved=await snapshot(list,files,'规则')
   assert.ok(await verifySnapshot(saved,files))
   assert.ok(!await verifySnapshot({...saved,rules:'新规则'},files))
   assert.ok(!await verifySnapshot(saved,[{kind:'deck',file:new File(['changed'],'test.pdf')}]))

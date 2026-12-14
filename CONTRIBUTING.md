@@ -6,6 +6,8 @@
 pnpm install --frozen-lockfile
 pnpm run check
 # 如需同时检查并生成本地安装包，可改用 pnpm run pack:check
+# 排查运行时问题时查看宿主日志
+pnpm run logs:show -- --home <DSH_HOME> --level debug --last 200
 ```
 
 `pnpm run check` 串联类型检查、构建和测试，`pnpm test` 也会在运行测试前重新构建。工作区入口为 `../check.ps1 -Plugin coach`。界面变更遵循 [DESIGN.md](docs/DESIGN.md)，后续工作见 [ROADMAP.md](docs/ROADMAP.md)。接手开发先读 [架构与数据流](docs/ARCHITECTURE.md) 和 [兼容矩阵](docs/COMPATIBILITY.md)。

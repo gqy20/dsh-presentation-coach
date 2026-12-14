@@ -2,13 +2,15 @@
  * One definition set for both the settings page and the runtime.
  *
  * `AGENTS.md` is the project convention, `definitions.json` is the shipped
- * default (rules, hooks, citation checks), and `<DSH_HOME>/talk-lab/rules.json`
- * holds the speaker's edits. The settings dialog renders exactly what the
- * runtime reads; nothing is duplicated in code.
+ * default (rules, hooks, citation checks, prompts), and `<DSH_HOME>/talk-lab/rules.json`
+ * holds the speaker's edits. `definitions.json` is generated from `prompts/*.yaml`
+ * by `scripts/build-prompts.mjs`; the settings dialog renders exactly what the
+ * runtime reads, nothing is duplicated in code.
  */
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { traced } from './request.mjs'
 
 const PREFIX = '/dsh-presentation-coach'
 const here = dirname(fileURLToPath(import.meta.url))
@@ -24,7 +26,11 @@ function isLoopback(address) {
 }
 
 function reply(res, status, body) {
-  const text = JSON.stringify(body)
+  const requestId = res.getHeader?.('x-coach-request-id')
+  const payload = status >= 400 && body && typeof body === 'object' && requestId && !('requestId' in body)
+    ? { ...body, requestId }
+    : body
+  const text = JSON.stringify(payload)
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
@@ -92,12 +98,6 @@ export async function loadDefinitions() {
   return cached
 }
 
-/** Rules formatted for a model prompt; the same text the settings page shows. */
-export async function rulesForPrompt() {
-  const definitions = await loadDefinitions()
-  return definitions.rules.map((rule) => `- ${rule.label}：${rule.value}`).join('\n')
-}
-
 /** Immutable per-event snapshot, written into every run-log entry. */
 export async function ruleSnapshot() {
   const definitions = await loadDefinitions()
@@ -106,18 +106,19 @@ export async function ruleSnapshot() {
   return snapshot
 }
 
-export function applyDefinitions(ctx) {
+export function applyDefinitions(ctx, log) {
   const disposers = []
 
   disposers.push(
     ctx.webServer.register({
       kind: 'exact',
       path: `${PREFIX}/definitions`,
-      handler: async (req, res) => {
+      handler: traced(async (req, res, requestId) => {
         if (!isLoopback(req.socket?.remoteAddress)) return reply(res, 403, { error: 'loopback only' })
         const definitions = await loadDefinitions()
+        log?.debug('rules', 'definitions read', { requestId, rules: definitions.rules.length })
         return reply(res, 200, { ...definitions, ruleSnapshot: await ruleSnapshot() })
-      },
+      }, { log, category: 'rules' }),
     }),
   )
 
@@ -125,7 +126,7 @@ export function applyDefinitions(ctx) {
     ctx.webServer.register({
       kind: 'exact',
       path: `${PREFIX}/rules`,
-      handler: async (req, res) => {
+      handler: traced(async (req, res, requestId) => {
         if (!isLoopback(req.socket?.remoteAddress)) return reply(res, 403, { error: 'loopback only' })
         if (req.method === 'GET') {
           return reply(res, 200, { rules: (await loadDefinitions()).rules })
@@ -147,8 +148,9 @@ export function applyDefinitions(ctx) {
         await writeFile(target, JSON.stringify({ version: 1, values }, null, 2), 'utf8')
         cached = undefined
         cachedAt = 0
+        log?.info('rules', 'saved', { requestId, count: Object.keys(values).length })
         return reply(res, 200, { rules: (await loadDefinitions()).rules })
-      },
+      }, { log, category: 'rules' }),
     }),
   )
 
@@ -156,7 +158,7 @@ export function applyDefinitions(ctx) {
     ctx.webServer.register({
       kind: 'exact',
       path: `${PREFIX}/refs`,
-      handler: async (req, res) => {
+      handler: traced(async (req, res, requestId) => {
         if (!isLoopback(req.socket?.remoteAddress)) return reply(res, 403, { error: 'loopback only' })
         const directory = join(dirname(overridePath()), 'refs')
         if (req.method === 'GET') {
@@ -170,7 +172,8 @@ export function applyDefinitions(ctx) {
                 name: base,
                 text: text.charCodeAt(0) === 0xfeff ? text.slice(1) : text,
               })
-            } catch {
+            } catch (error) {
+              log?.warn('rules', 'reference read failed', { requestId, file: base, error })
               return reply(res, 404, { error: 'unknown reference' })
             }
           }
@@ -199,6 +202,7 @@ export function applyDefinitions(ctx) {
         const name = safe.endsWith('.md') ? safe : `${safe}.md`
         await mkdir(directory, { recursive: true })
         await writeFile(join(directory, name), String(body?.text ?? ''), 'utf8')
+        log?.info('rules', 'reference saved', { requestId, file: name, bytes: Buffer.byteLength(String(body?.text ?? '')) })
         let names = []
         try {
           names = await readdir(directory)
@@ -210,7 +214,7 @@ export function applyDefinitions(ctx) {
             .filter((entry) => entry.endsWith('.md'))
             .map((entry) => ({ name: entry, title: entry.replace(/\.md$/, '') })),
         })
-      },
+      }, { log, category: 'rules' }),
     }),
   )
 
