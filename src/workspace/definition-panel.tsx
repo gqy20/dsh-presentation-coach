@@ -19,7 +19,7 @@ export function DefinitionPanel({id, rules, edit, locked}: {
           <li key={event}><strong>{event}</strong><span aria-hidden="true">→</span>{result}</li>)}
       </ol>
       <dl><dt>项目试讲</dt><dd>按版本和片号关联发言</dd>
-        <dt>会话改稿</dt><dd>锁定发送时的页面，确认后保存</dd></dl>
+        <dt>会话改稿</dt><dd>锁定发送时的页面，默认确认后保存。可为本会话授权自动应用单页修改。</dd></dl>
       <details><summary>查看实现</summary><small>src/workspace/hooks.ts</small><pre>{coachHookSource.trim()}</pre></details>
     </>}
     {id === 'evidence' && <>

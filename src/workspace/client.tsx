@@ -149,6 +149,7 @@ function QuestionPanel(props: PageNotesProps) {
 }
 
 export function App({session}:{session?:import('../studio/Conversation').Session}) {
+  const [autoApply,setAutoApply]=useState<string>()
   const [projectId,chooseProject]=useState<string>()
   const [reviewId,chooseReview]=useState<string>()
   const [pane, setPane] = useState<'settings' | 'history' | 'studio' | null>(session?'studio':null)
@@ -461,6 +462,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
     player.current?.pause(); setPlaying(false);setError('');setPane('studio')
   }
   if(pane==='studio')return <Studio projectId={projectId} session={session} onClose={()=>setPane(null)} initial={page} link={studio}
+    autoApply={autoApply} onAutoApplyChange={session?setAutoApply:undefined}
     report={report.current} current={pdf&&!studio&&texts.length<=100?fromText(deckName,texts,notes):undefined}
     onRehearse={async(draft,link)=>{
       // Preserve the exact native draft for record/reopen, without an Office round trip.

@@ -31,6 +31,11 @@
   .draft-toolbar,.draft-actions,.draft-row,.draft-pagebar,.draft-turn,.draft-change {display:flex;align-items:center;gap:6px}
   .draft-row {justify-content:space-between;flex-wrap:wrap}
   .draft-toolbar {padding:10px var(--gutter);border-bottom:1px solid var(--stroke);gap:8px;position:relative;z-index:3}
+  .draft-auto-apply {display:inline-flex;align-items:center;gap:5px;flex:none;min-height:var(--control);
+    padding:0 6px;border-radius:var(--coach-control);font-weight:500;white-space:nowrap;cursor:pointer}
+  .draft-auto-apply:hover {background:var(--wash)}
+  .draft-auto-apply input {width:14px;height:14px;margin:0;accent-color:var(--focus);cursor:pointer}
+  .draft-auto-short {display:none}
   .draft-toolbar .draft-name {flex:1 1 0;width:0;font-size:15px;font-weight:600;text-overflow:ellipsis;padding-inline:5px;border-color:transparent;background:transparent}
   .draft-name:hover, .draft-name:focus {background:var(--wash)}
   .draft-state {font-size:12px;gap:3px;color:var(--subtle);font-variant-numeric:tabular-nums}
@@ -240,6 +245,9 @@
     .draft-tools .draft-add,.draft-tools .draft-binding {padding:0 4px}
     .draft-toolbar .draft-primary {padding-inline:8px}
     .draft-decision button {padding-inline:8px}
+    .draft-auto-apply {padding-inline:4px}
+    .draft-auto-label {display:none}
+    .draft-auto-short {display:inline}
     .draft-pair[data-compare=both] {grid-template-columns:minmax(0,1fr)}
   }
 }

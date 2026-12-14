@@ -127,6 +127,45 @@ test('无片号源稿同时改名重排时按内容匹配，冲突时不迁移�
   raw='## 观察\n- A'
   assert.ok((await readSource(files,initial)).needsReview)
 })
+test('课程正文和讲稿要连续两次一致，临时空文件与交错写入不会被采用',async()=>{
+  const {readSource,readStableSource}=await moduleOf('studio/source')
+  const original='<!-- L1-P01 S1 points | 1min | 来源: 示例 -->\n# 原标题\n正文'
+  let slides=original, notes='### 片1 <!-- L1-P01 -->\n原讲稿'
+  const files=[
+    {name:'slides.md',getFile:async()=>new File([slides],'slides.md')},
+    {name:'script.md',getFile:async()=>new File([notes],'script.md')},
+  ]
+  const base=await readSource(files)
+  slides=''
+  assert.equal(await readStableSource(files,base,async()=>{slides=original.replace('原标题','新标题')}),undefined)
+  assert.equal(await readStableSource(files,base,async()=>{notes=notes.replace('原讲稿','新讲稿')}),undefined)
+  const stable=await readStableSource(files,base,async()=>{})
+  assert.equal(stable.deck.pages[0].title,'新标题')
+  assert.equal(stable.deck.pages[0].notes,'新讲稿')
+  assert.equal(stable.deck.pages[0].id,base.deck.pages[0].id)
+  notes=''
+  assert.equal((await readStableSource(files,stable,async()=>{})).deck.pages[0].notes,'')
+})
+
+test('源文件改名或恢复授权后可沿用片号，人工映射不能重复使用旧片号',async()=>{
+  const {readSource,readStableSource,mapSourcePages}=await moduleOf('studio/source')
+  const initial='## 首页\n- 原文\n## 结论\n- 稳定内容'
+  const unavailable=[{name:'原稿.md',getFile:async()=>{throw new DOMException('权限丢失','NotAllowedError')}}]
+  const base=await readSource([{name:'原稿.md',getFile:async()=>new File([initial],'原稿.md')}])
+  await assert.rejects(readStableSource(unavailable,base),{name:'NotAllowedError'})
+  let raw=initial
+  const reselected=[{name:'改名.md',getFile:async()=>new File([raw],'改名.md')}]
+  const restored=await readStableSource(reselected,base)
+  assert.equal(restored.files,reselected)
+  assert.equal(restored.deck,base.deck)
+  raw='## 新页甲\n- 新内容甲\n## 新页乙\n- 新内容乙'
+  const changed=await readStableSource(reselected,restored,async()=>{})
+  const [first,second]=changed.unmatched.incoming
+  const [prior]=changed.unmatched.prior
+  assert.throws(()=>mapSourcePages(changed,new Map([[first,prior],[second,prior]])),/只能关联/)
+  assert.deepEqual(mapSourcePages(changed,new Map([[second,prior]])).deck.pages.map(page=>page.id),[first,prior])
+  assert.equal(changed.deck.pages[1].id,second)
+})
 test('本地改稿只创建候选，保留原稿，其他指令不自动请求模型',()=>{
   const page=example().pages[1]
   const [edited]=model.localEdit(page,'把标题改成「测试修改」')
@@ -293,6 +332,35 @@ test('后续消息基于未接受的候选稿继续修改，不能改来源和�
   await run(second,'edit','时长设为 45 秒')
   assert.equal(bridge.focus(base).answer.pages[0].title,'第二稿')
   assert.equal(bridge.focus(base).answer.pages[0].seconds,45)
+})
+
+test('自动应用要求发送时授权持续有效，且改稿只含绑定的一页',async()=>{
+  const grant=crypto.randomUUID()
+  const renewed=crypto.randomUUID()
+  const cases=[
+    {sent:undefined,current:undefined,want:undefined},
+    {sent:undefined,current:grant,want:undefined},
+    {sent:grant,current:undefined,want:undefined},
+    {sent:grant,current:renewed,want:undefined},
+    {sent:grant,current:grant,want:grant},
+    {sent:grant,current:grant,want:undefined,split:true},
+  ]
+  for(const {sent,current,want,split} of cases){
+    const {bridge,focus,base,queue,step,run}=bridgeFixture()
+    focus({autoApply:sent})
+    queue()
+    focus({pageId:'pg-b',index:1,section:'2.4',autoApply:current})
+    const ref=await step()
+    const context=JSON.parse(await run(ref,'context'))
+    assert.equal(context.autoApply,undefined)
+    const updates=[{...context.page,title:'仅修改原页'}]
+    if(split)updates.push({...context.page,title:'拆出的第二页'})
+    await run(ref,'propose',JSON.stringify(updates))
+    const answer=bridge.focus(base).answer
+    assert.equal(answer.pageId,'pg-a')
+    assert.equal(answer.index,0)
+    assert.equal(answer.autoApply,want,JSON.stringify({sent,current,split}))
+  }
 })
 
 const {sessionOf}=await moduleOf('workspace/session-id')

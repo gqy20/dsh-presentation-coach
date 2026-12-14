@@ -87,7 +87,7 @@ flowchart LR
 
 ### 试讲录音 → 字幕 → 追问
 
-录音期间每 15 秒把 WAV 与报告落盘一次，`interrupted` 标记在正常结束时清除；崩溃后至多丢失一个间隔，首页提示回听。
+录音期间约每 15 秒尝试保存 WAV 与报告，`interrupted` 标记在正常结束时清除。异常中断后可回听最后一次成功保存的录音。
 
 1. 浏览器 `capture.js`（AudioWorklet）采集 16 kHz 单声道 PCM，`transport.ts` 按真实速率 POST 到宿主；同一份 PCM 在浏览器拼 WAV 留档。
 2. 宿主打开千问 realtime WebSocket（`qwen-audio-3.0-realtime-plus`，转写 `gummy-realtime-v1`），凭据取自 DSH 凭据服务或 `QIANWEN_API_KEY`/`DASHSCOPE_API_KEY`，只发千问域名，不回传、不落日志。
@@ -98,7 +98,7 @@ flowchart LR
 
 1. 右栏选中项目与页后，`studio-focus` 固定「项目 + 草稿 revision + 片号」；输入框旁 Hint 显示关联，可解绑。
 2. 用户经 DSH 原输入框发消息，`src/studio/agent.ts` 在 `agent/pre-step` 校验引用有效性，模型经 `ppt_studio` 工具读取该页文字/讲稿/来源/候选，只能提交候选稿，不能改来源、节号与片号。
-3. 右栏对比原稿/候选，接受才写入并生成版本；翻页、改稿、换项目或宿主重连均按发送时快照判定，跨会话与重复提交被拒绝。
+3. 右栏默认由讲者确认后写入。开启自动应用后，宿主记录发送时的会话授权，右栏在保存前复查授权、草稿版本和片号，只自动应用一页。两种方式共用修改前版本和撤销流程。换项目或修改原稿会使旧引用失效，跨会话与重复提交被拒绝。
 
 ### 存储
 

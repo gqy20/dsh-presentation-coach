@@ -11,7 +11,8 @@ test('registers the saved-report, speech, question and study routes', () => {
     return () => paths.delete(route.path);
   } } });
   try {
-    for (const path of ['/live/start', '/live/audio', '/ask', '/study', '/report', '/sessions']) {
+    for (const path of ['/definitions', '/rules', '/refs', '/live/start', '/live/audio', '/live/events',
+      '/live/stop', '/ask', '/study', '/report', '/sessions', '/session', '/audio', '/deck', '/render', '/slide']) {
       assert.ok(paths.has('/dsh-presentation-coach' + path), path);
     }
   } finally { for (const dispose of disposers.reverse()) dispose(); }

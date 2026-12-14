@@ -1,54 +1,96 @@
 import {useEffect,useRef,useState} from 'react'
-import {readSource,type Source} from './source'
+import {chooseSourceFiles,mapSourcePages,readStableSource,type Source,type SourceFile} from './source'
 import type {Deck} from './model'
 
 type Props={source:Source;draft:Deck;blocked:boolean;apply:(deck:Deck,replace:boolean)=>void;detach:()=>void}
 export function LinkedSource({source,draft,blocked,apply,detach}:Props){
   const synced=useRef(source)
   const [pending,setPending]=useState<Source>()
+  const [choices,setChoices]=useState<ReadonlyMap<string,string>>(new Map())
   const [error,setError]=useState('')
   const [time,setTime]=useState('')
   const [checking,check]=useState(false)
   const latest=useRef({draft,blocked,apply})
   latest.current={draft,blocked,apply}
-  const retry=useRef<()=>void>(()=>{})
+  const retry=useRef<(files?:SourceFile[])=>Promise<void>>(async()=>{})
   function accept(next:Source,manual:boolean){
     latest.current.apply(next.deck,manual)
     synced.current=next
     setPending(undefined)
+    setChoices(new Map())
     setTime(new Date().toLocaleTimeString())
   }
   useEffect(()=>{
-    let closed=false,reading=false
+    let closed=false
+    let reading:Promise<void>|undefined
     let seen=source
-    async function poll(){
-      if(closed||reading||latest.current.blocked)return
-      reading=true
+    async function readUpdate(files:SourceFile[]){
+      if(closed||latest.current.blocked)return
       try{
         const base=synced.current
-        const next=await readSource(source.files,base)
+        const next=await readStableSource(files,base)
         if(base!==synced.current)return
         if(closed || latest.current.blocked)return
+        if(!next){setPending(undefined);seen=base;return}
         setError('')
+        if(next.raw===base.raw){
+          synced.current=next
+          if(seen.raw!==base.raw){setPending(undefined);setChoices(new Map())}
+          seen=next
+          return
+        }
         if(seen.raw===next.raw)return
         seen=next
-        if(next.raw===synced.current.raw){setPending(undefined);return}
+        setChoices(new Map())
+        if(next.files!==base.files)synced.current={...base,files:next.files}
         if(!next.needsReview&&latest.current.draft===synced.current.deck)accept(next,false)
         else setPending(next)
       }catch(e){
-        if(!closed){setPending(undefined);seen=synced.current;setError(e instanceof Error?e.message:'读取失败')}
-      }finally{reading=false}
+        if(!closed){setPending(undefined);setChoices(new Map());seen=synced.current;setError(e instanceof Error?e.message:'读取失败')}
+      }
+    }
+    function poll(files=synced.current.files){
+      return reading??=readUpdate(files).finally(()=>{reading=undefined})
     }
     const interval=source.raw.length>256*1024?1200:350
     const timer=setInterval(()=>{if(!document.hidden)void poll()},interval)
-    retry.current=()=>{check(true);void poll().finally(()=>{if(!closed)check(false)})}
-    window.addEventListener('focus',poll)
-    return ()=>{closed=true;clearInterval(timer);window.removeEventListener('focus',poll)}
+    retry.current=async files=>{
+      check(true)
+      try{
+        if(files)await reading
+        await poll(files)
+      }finally{if(!closed)check(false)}
+    }
+    const onFocus=()=>void poll()
+    window.addEventListener('focus',onFocus)
+    return ()=>{closed=true;clearInterval(timer);window.removeEventListener('focus',onFocus)}
   },[source])
-  return <div className="draft-source" role="status">
-    <span>{error?'同步暂停 · '+error:pending?.needsReview?'有页面被删除或无法匹配，未匹配页不继承试讲记录':pending?'本地和文件均有更改':source.files.map(f=>f.name).join(' + ')+(time?' · '+time:' · 只读关联')}</span>
-    {pending?<button disabled={blocked} onClick={()=>accept(pending,true)} title="本地稿会存为版本">采用文件并保留旧稿</button>:
-      <button disabled={blocked||checking} onClick={()=>retry.current()}>检查更新</button>}
+  async function reselect(){
+    try{await retry.current(await chooseSourceFiles())}
+    catch(err){if(!(err instanceof DOMException&&err.name==='AbortError'))setError(err instanceof Error?err.message:'读取失败')}
+  }
+  return <div className="draft-source" aria-label="Markdown 来源">
+    <span role="status">{error?'同步暂停 · '+error:pending?.unmatched?'有页面无法匹配，请核对片号。':pending?.needsReview?'有旧页未匹配，请确认文件中的删页。':pending?'本地和文件均有更改':synced.current.files.map(f=>f.name).join(' + ')+(time?' · '+time:' · 只读关联')}</span>
+    {pending?<button disabled={blocked} onClick={()=>accept(mapSourcePages(pending,choices),true)} title="本地稿会存为版本">采用文件并保留旧稿</button>:
+      <button disabled={blocked||checking} onClick={()=>void retry.current()}>检查更新</button>}
+    {error&&<button disabled={blocked||checking} onClick={()=>void reselect()}>重新选择源文件</button>}
     <button onClick={detach}>{pending?'保留本地并断开':'断开'}</button>
+    {pending?.unmatched&&<fieldset disabled={blocked}>
+      <legend>匹配试讲片号</legend>
+      {pending.deck.pages.filter(page=>pending.unmatched!.incoming.includes(page.id)).map(page=><label key={page.id}>
+        {page.title||'（无标题）'} <select value={choices.get(page.id)??''} onChange={event=>{
+          const next=new Map(choices)
+          if(event.target.value)next.set(page.id,event.target.value)
+          else next.delete(page.id)
+          setChoices(next)
+        }}>
+          <option value="">作为新页</option>
+          {synced.current.deck.pages.filter(prior=>pending.unmatched!.prior.includes(prior.id)).map(prior=><option
+            key={prior.id} value={prior.id} disabled={choices.get(page.id)!==prior.id&&[...choices.values()].includes(prior.id)}>
+            {prior.title||'（无标题）'}
+          </option>)}
+        </select>
+      </label>)}
+    </fieldset>}
   </div>
 }

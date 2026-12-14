@@ -38,7 +38,7 @@ function harness(t,drive){
       },dispose:async()=>{disposed=true}}
     }}
   })
-  return {calls,ids,disposed:()=>disposed,request:async (input,path='research',peer)=>{
+  return {calls,ids,disposed:()=>disposed,route:()=>route,request:async (input,path='research',peer)=>{
     const req=Object.assign(Readable.from([Buffer.from(JSON.stringify(input))]),{
       method:'POST',url:route.path+'/'+path,headers:{'x-presentation-coach':'1'}})
     let status,body
@@ -97,4 +97,24 @@ test('0.3 连接身份来自宿主，非所有者不能管理凭据或更换页�
   }
   assert.equal((await host.request({},'speech-status',{principal:{kind:'owner'}})).status,200)
   assert.equal(host.calls.length,0)
+})
+
+test('新宿主使用 DSH 鉴权，访问者只能读取公共界面资源',async t=>{
+  const {route}=harness(t)
+  assert.equal(route().auth,'required')
+  async function asset(name){
+    const request=Object.assign(Readable.from([]),{method:'GET',url:route().path+'/'+name,headers:{}})
+    let response
+    await route().handler(request,{
+      writeHead:(status,headers)=>{response={status,headers}},
+      end:body=>{response.body=body},
+    },{principal:{kind:'guest'}})
+    return response
+  }
+  const css=await asset('client.css')
+  assert.equal(css.status,200)
+  assert.equal(css.headers['content-type'],'text/css')
+  assert.match(css.body.toString(),/coach-styles-loaded/)
+  assert.equal((await asset('import-powerpoint.ps1')).status,403)
+  assert.equal((await asset('host.cjs')).status,403)
 })

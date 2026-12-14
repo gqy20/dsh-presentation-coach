@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { LinkedSource } from './LinkedSource'
 import { chooseSource,readSource,type Source } from './source'
 import { Hints } from '../workspace/Home'
@@ -22,6 +22,8 @@ import { newDraft, readProject, download, makeDeck, picture, DraftQueue } from '
 type Props={
   projectId?:string
   session?:Session
+  autoApply?:string
+  onAutoApplyChange?:(grant:string|undefined)=>void
   onClose:()=>void
   onRehearse:(draft:Deck,link:Binding)=>Promise<void>
   report?:Report
@@ -140,7 +142,7 @@ type EditorProps=Props & {
   p:Project; busy:boolean; picker:React.ReactNode; source?:Source;detach:()=>void
   onSaved:(p:Project)=>void; run:(fn:()=>Promise<void>,name?:string)=>Promise<void>
 }
-function Editor({source,detach,session,p:initial,initial:position,report,link,onClose,onRehearse,busy,picker,onSaved,run}:EditorProps){
+function Editor({source,detach,session,autoApply,onAutoApplyChange,p:initial,initial:position,report,link,onClose,onRehearse,busy,picker,onSaved,run}:EditorProps){
   const [p,set]=useState(initial)
   const [queue]=useState(()=>new DraftQueue(initial))
   const [id,select]=useState(()=>link?.project===p.id && p.draft.pages.some(s=>s.id===link.pages[position-1])?
@@ -232,7 +234,7 @@ function Editor({source,detach,session,p:initial,initial:position,report,link,on
   const active=draft.pages[selectedIndex]
   const binding=useConversation(session,{
     project:p.id,revision,pageId:active.id,index:selectedIndex,total:draft.pages.length,section:sections[selectedIndex],
-    name:draft.name,page:textOf(active),hasPicture:!!active.picture,source:active.source,
+    name:draft.name,page:textOf(active),hasPicture:!!active.picture,source:active.source,autoApply,
     candidate:proposal?.native?proposal.deck.pages.slice(proposal.index,proposal.index+proposal.count).map(textOf):undefined,
     remarks:tab==='review'?feedback(report,p.id,active.id).slice(-6).map(l=>[l.text,l.question,...suggestions([l]).map(c=>c.text)].filter(Boolean).join(' · ')).join('\n'):undefined
   },busy||pendingSave||!!(proposal&&!proposal.native)||!sectionPattern.test(sections[selectedIndex]),answer=>{
@@ -244,9 +246,15 @@ function Editor({source,detach,session,p:initial,initial:position,report,link,on
         const base=i?{...continuation(original),source:original.source}:original
         return {...checkedPage(next,base),seconds:next.seconds}
       })
-      setCompare('next')
-      preview({deck:changePage(draft,original,pages),index:answer.index,count:pages.length,
-        reason:answer.reason,native:true})
+      const result={deck:changePage(draft,original,pages),index:answer.index,count:pages.length,
+        reason:answer.reason,native:true}
+      if(autoApply&&answer.autoApply===autoApply&&pages.length===1){
+        accept(result,true)
+        setNotice('第 '+(answer.index+1)+' 页已自动应用，可撤销。')
+      }else{
+        setCompare('next')
+        preview(result)
+      }
     }catch(e){fail(message(e))}
   })
   async function flush(value:Project){
@@ -344,6 +352,20 @@ function Editor({source,detach,session,p:initial,initial:position,report,link,on
     edit(changePage(draft,page,[newDraft(page,diff)]))
   }
   function go(target:string){select(target)}
+  function navigatePages(event:KeyboardEvent<HTMLDivElement>){
+    if(!session||proposal||busy||event.defaultPrevented||event.nativeEvent.isComposing||
+      event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return
+    const target=event.target
+    if(!(target instanceof Element)||!event.currentTarget.contains(target)||
+      target.closest('input, textarea, select, [contenteditable], [role="combobox"], [role="tablist"], [role="menu"]'))return
+    const previous=event.key==='ArrowLeft'||event.key==='ArrowUp'
+    const next=event.key==='ArrowRight'||event.key==='ArrowDown'
+    if(!previous&&!next)return
+    event.preventDefault()
+    event.stopPropagation()
+    const destination=draft.pages[idx+(previous?-1:1)]
+    if(destination)go(destination.id)
+  }
   function move(delta:number){
     const pages=[...draft.pages]
     pages.splice(idx,1);pages.splice(idx+delta,0,page)
@@ -357,11 +379,15 @@ function Editor({source,detach,session,p:initial,initial:position,report,link,on
     if(draft.pages.length+changes.length-1>maxPages)throw Error('拆分后超过 100 页上限')
     preview({deck:changePage(draft,page,changes),reason,detail,index:idx,count:changes.length})
   }
-  function accept(result:Proposal){
+  function accept(result:Proposal,automatic=false){
     const before=checkpoint(p,'修改前')
-    const after=checkpoint({...before,draft:result.deck},result.reason)
-    change(after);go(result.deck.pages[result.index].id)
-    preview(undefined);setTab('edit')
+    const after=checkpoint({...before,draft:result.deck},automatic?'自动应用 · '+result.reason:result.reason)
+    change(after)
+    preview(undefined)
+    if(!automatic){
+      go(result.deck.pages[result.index].id)
+      setTab('edit')
+    }
   }
   const exported=useRef<{draft:Deck;file:File}|undefined>(undefined)
   async function output(play:boolean){
@@ -402,7 +428,15 @@ function Editor({source,detach,session,p:initial,initial:position,report,link,on
   const beforeIndex=proposal?.native?proposal.index:idx
   const before=draft.pages[beforeIndex]
   const after=proposal?.deck.pages[proposal.index]
-  return <div ref={binding.anchor} className={'draft-editor'+(session?' draft-native':'')+(expanded?' expanded':'')}>
+  const autoApplySwitch=onAutoApplyChange&&<label className="draft-auto-apply"
+    title="自动应用 · 仅限本会话发送时绑定的单页改稿">
+    <input type="checkbox" role="switch" checked={!!autoApply} aria-label="自动应用"
+      aria-description="仅本会话发送时绑定的单页改稿可自动应用，拆页仍需确认"
+      onChange={event=>onAutoApplyChange(event.currentTarget.checked?uid():undefined)}/>
+    <span className="draft-auto-label" aria-hidden="true">自动应用</span>
+    <span className="draft-auto-short" aria-hidden="true">自动</span>
+  </label>
+  return <div ref={binding.anchor} onKeyDown={navigatePages} className={'draft-editor'+(session?' draft-native':'')+(expanded?' expanded':'')}>
     {!proposal&&<header className="draft-toolbar">
       {!session&&<Tool icon="left" label="返回演讲" disabled={busy} onClick={()=>void run(async()=>{
         if(pendingSave)await flush(p)
@@ -423,6 +457,7 @@ function Editor({source,detach,session,p:initial,initial:position,report,link,on
           saveStatus==='未保存'?<Icon name="warning"/>:<Icon name="tick" size={14}/>)}
       </span>
       <div className="draft-actions">
+        {autoApplySwitch}
         <Button size="sm" className="draft-export" aria-label="导出 PPTX" data-tip="导出 PPTX" icon={<Icon name="export"/>}
           disabled={busy} onClick={()=>void run(()=>output(false),'生成 PPTX')}/>
         <Button size="sm" className="draft-primary" aria-label="进入试讲" variant="primary" disabled={busy}
@@ -450,7 +485,10 @@ function Editor({source,detach,session,p:initial,initial:position,report,link,on
         <span>{diff.title||'（无标题）'}</span>
         {diff.kind==='changed'?<label>
           <select aria-label={'选择保留 · '+(diff.title||diff.id)} value={choices[diff.id]??'local'}
-            onChange={e=>pick(prev=>({...prev,[diff.id]:e.currentTarget.value as 'local'|'saved'}))}>
+            onChange={event=>{
+              const choice=event.currentTarget.value as 'local'|'saved'
+              pick(prev=>({...prev,[diff.id]:choice}))
+            }}>
             <option value="local">保留本地</option>
             <option value="saved">保留已保存</option>
           </select>
@@ -461,6 +499,7 @@ function Editor({source,detach,session,p:initial,initial:position,report,link,on
     {proposal ?
       <div className="draft-diff">
         <div className="draft-row draft-decision"><h2>{proposal.native?'第 '+(proposal.index+1)+' 页 · '+sections[proposal.index]:proposal.reason}</h2>
+          {autoApplySwitch}
           <button onClick={()=>{reset(x=>x+1);preview(undefined)}}>取消</button>
           <Button size="sm" variant="primary" className="draft-primary" onClick={()=>accept(proposal)}>接受修改</Button>
         </div>
@@ -530,7 +569,11 @@ function Editor({source,detach,session,p:initial,initial:position,report,link,on
             </button>}
           </div>
         </div>
-        <div className="draft-paper"><Preview deck={draft} index={idx} sheet={audit}/></div>
+        <div className="draft-paper" tabIndex={session?0:undefined}
+          role={session?'region':undefined} aria-label={session?'幻灯片预览':undefined}
+          aria-keyshortcuts={session?'ArrowLeft ArrowUp ArrowRight ArrowDown':undefined}>
+          <Preview deck={draft} index={idx} sheet={audit}/>
+        </div>
         <div className="draft-pagebar">
           {session?<button className="draft-expand" aria-label={expanded?'收起编辑':'编辑与版本'} title={expanded?'收起编辑':'编辑、试讲反馈与版本'}
             aria-expanded={expanded} onClick={()=>expand(!expanded)}><Icon name="edit"/><Icon name="down" size={13}/></button>:

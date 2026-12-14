@@ -1,8 +1,8 @@
 import { fromCourse, parseMarkdown, type Deck } from './model'
 
 export type SourceFile=Pick<FileSystemFileHandle,'getFile'|'name'>
-export type Source={files:SourceFile[];raw:string;deck:Deck;needsReview?:boolean}
-export async function readSource(files:SourceFile[],previous?:Source):Promise<Source> {
+export type Source={files:SourceFile[];raw:string;deck:Deck;needsReview?:boolean;unmatched?:{incoming:string[];prior:string[]}}
+async function sourceText(files:SourceFile[]) {
   const main=files.find(f=>f.name==='slides.md')??files[0]
   const script=files.find(f=>f.name==='script.md')
   if(!main || files.length>2 || files.some(f=>!f.name.toLowerCase().endsWith('.md')) ||
@@ -13,12 +13,30 @@ export async function readSource(files:SourceFile[],previous?:Source):Promise<So
     return file.text()
   }
   const [md,notes]=await Promise.all([text(main),script && script!==main?text(script):''])
-  const raw=JSON.stringify([md,notes])
-  if(previous?.raw===raw)return previous
+  return {md,notes,raw:JSON.stringify([md,notes]),name:main.name}
+}
+
+export async function readSource(files:SourceFile[],previous?:Source):Promise<Source> {
+  return parseSource(files,await sourceText(files),previous)
+}
+
+export async function readStableSource(files:SourceFile[],previous:Source,
+  wait=()=>new Promise<void>(resolve=>setTimeout(resolve,300))):Promise<Source|undefined> {
+  const first=await sourceText(files)
+  if(first.raw===previous.raw)return files===previous.files?previous:{...previous,files}
+  await wait()
+  const second=await sourceText(files)
+  if(first.raw!==second.raw)return
+  return parseSource(files,second,previous)
+}
+
+function parseSource(files:SourceFile[],{md,notes,raw,name}:Awaited<ReturnType<typeof sourceText>>,previous?:Source):Source {
+  if(previous?.raw===raw)return files===previous.files?previous:{...previous,files}
   const course=/<!--\s*L\d+-P/.test(md)
   if(files.length===2 && !course)throw Error('课程源稿缺少稳定片号')
-  const deck=course?fromCourse(md,notes):parseMarkdown(md,main.name.replace(/\.md$/i,''))
+  const deck=course?fromCourse(md,notes):parseMarkdown(md,name.replace(/\.md$/i,''))
   let needsReview=false
+  let unmatched:Source['unmatched']
   if(previous){
     const old=previous.deck.pages
     const ids=new Map(old.map(p=>[p.id,p]))
@@ -39,22 +57,41 @@ export async function readSource(files:SourceFile[],previous?:Source):Promise<So
       return content??title
     })
     const retained=new Set<string>()
+    const incoming:string[]=[]
     deck.pages=deck.pages.map((p,i)=>{
       const prior=candidates[i]
-      if(!prior||candidates.filter(q=>q===prior).length!==1)return p
+      if(!prior||candidates.filter(q=>q===prior).length!==1){
+        incoming.push(p.id)
+        return p
+      }
       retained.add(prior.id)
       const next={...p,id:prior.id}
       return JSON.stringify(next)===JSON.stringify(prior)?prior:next
     })
-    needsReview=old.some(p=>!retained.has(p.id))
+    const prior=old.filter(p=>!retained.has(p.id)).map(p=>p.id)
+    needsReview=prior.length>0
+    if(!explicit&&prior.length&&incoming.length)unmatched={incoming,prior}
   }
-  return {files,raw,deck,needsReview}
+  return {files,raw,deck,needsReview,unmatched}
+}
+
+export function mapSourcePages(source:Source,choices:ReadonlyMap<string,string>):Source {
+  const unmatched=source.unmatched
+  if(!choices.size)return source
+  const targets=new Set(choices.values())
+  if(!unmatched||targets.size!==choices.size||
+    [...choices].some(([incoming,prior])=>!unmatched.incoming.includes(incoming)||!unmatched.prior.includes(prior)))
+    throw Error('每个旧片号只能关联到一张未匹配页')
+  const pages=source.deck.pages.map(page=>({...page,id:choices.get(page.id)??page.id}))
+  return {...source,deck:{...source.deck,pages},unmatched:undefined}
 }
 
 type Picker=(options:{multiple:boolean;types:{description:string;accept:Record<string,string[]>}[]})=>Promise<SourceFile[]>
-export async function chooseSource(){
+export async function chooseSourceFiles(){
   const picker=(window as Window & {showOpenFilePicker?:Picker}).showOpenFilePicker
   if(!picker)throw Error('当前宿主不支持文件选择器，请在制作首页拖入 Markdown，或使用 DSH Web。')
-  const files=await picker.call(window,{multiple:true,types:[{description:'Markdown',accept:{'text/markdown':['.md']}}]})
-  return readSource(files)
+  return picker.call(window,{multiple:true,types:[{description:'Markdown',accept:{'text/markdown':['.md']}}]})
+}
+export async function chooseSource(){
+  return readSource(await chooseSourceFiles())
 }
