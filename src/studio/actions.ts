@@ -1,5 +1,6 @@
 import { type Deck, type Page, type Picture, type Project, normalizePage, blank, fromCourse, parseBackup, parseMarkdown } from './model'
-import { problems } from './layout'
+
+import type { Sheet } from './layout'
 import { storeProject } from './library'
 
 export async function readProject(files:File[]) {
@@ -62,12 +63,10 @@ export function download(deck:Deck,content:string|Blob,ext:string) {
   document.body.append(a);a.click();a.remove()
   setTimeout(()=>URL.revokeObjectURL(a.href),60000)
 }
-export async function makeDeck(deck:Deck) {
-  const error=problems(deck)[0]
-  if(error)throw Error(error)
+export async function makeDeck(deck:Deck,sheets?:Sheet[]) {
   const path='/dsh-presentation-coach/workspace/studio.js'
   const engine:typeof import('./export')=await import(path)
-  const data=await engine.renderPptx(deck)
+  const data=await engine.renderPptx(deck,sheets)
   return new File([data],filename(deck)+'.pptx',{type:'application/vnd.openxmlformats-officedocument.presentationml.presentation'})
 }
 export function fromText(name:string,texts:string[],notes?:string[]):Deck {

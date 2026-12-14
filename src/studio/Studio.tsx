@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { LinkedSource } from './LinkedSource'
+import { chooseSource,readSource,type Source } from './source'
 import { Hints } from '../workspace/Home'
 import { Progress, useSessionWork } from '../workspace/progress'
 import { FileMenu,Icon,Tool } from './Tools'
@@ -9,9 +11,10 @@ import { createProject, projects, getProject } from './library'
 import {
   type Page, type Deck, type Project, type Binding, type Layout,
   themes,layouts,blank,empty,bind,duration,splitPage,lines,noteSeconds,feedback,suggestions,
-  checkedPage,numbers,heading,sectionPattern,continuation,checkpoint,changePage,markdown,maxPages,uid
+  checkedPage,heading,sectionPattern,continuation,checkpoint,changePage,markdown,maxPages,uid
 } from './model'
-import { layout, problems } from './layout'
+import { layout, draftPlanner } from './layout'
+import { PageOutline } from './PageOutline'
 import { Preview } from './Preview'
 import { newDraft, readProject, download, makeDeck, picture, DraftQueue } from './actions'
 
@@ -19,7 +22,7 @@ type Props={
   projectId?:string
   session?:Session
   onClose:()=>void
-  onRehearse:(file:File,link:Binding)=>Promise<void>
+  onRehearse:(draft:Deck,link:Binding)=>Promise<void>
   report?:Report
   link?:Binding
   current?:Deck
@@ -43,6 +46,7 @@ function InputFile({label,accept,multiple,directory,onPick}:{label:string;accept
 
 export function Studio(props:Props){
   const [list,setList]=useState<Awaited<ReturnType<typeof projects>>>([])
+  const [connection,connect]=useState<{id:string;source:Source}>()
   const [selected,setSelected]=useState<Project>()
   const [busy,setBusy]=useState(true)
   const [operation,describe]=useState('读取本机项目')
@@ -68,14 +72,15 @@ export function Studio(props:Props){
   useEffect(()=>{
     if(props.session&&selected)sessionStorage.setItem('ppt-project:'+props.session.sessionId,selected.id)
   },[props.session,selected?.id])
-  async function create(d:Deck){
+  async function create(d:Deck,source?:Source){
     const p=await createProject(d)
+    connect(source?{id:p.id,source}:undefined)
     setSelected(p); setList(await projects())
   }
   const picker=<div className="draft-picker">
     {list.length>0&&<label>本机项目<select aria-label="切换项目" value={selected?.id??''} onChange={e=>{
       const id=e.currentTarget.value
-      void run(async()=>setSelected(await getProject(id)))
+      void run(async()=>{const item=await getProject(id);connect(undefined);setSelected(item)})
     }}>
       {!selected && <option value="" disabled>本机项目</option>}
       {list.map(it=><option key={it.id} value={it.id}>{it.id===selected?.id ? selected.draft.name : it.name}</option>)}
@@ -85,14 +90,35 @@ export function Studio(props:Props){
     <InputFile label="导入" accept=".md,.json" multiple onPick={files=>void run(async()=>create(await readProject(files)),'导入汇报')}/>
     <InputFile label="导入课程目录" accept="" directory multiple onPick={files=>void run(async()=>create(await readProject(files)),'读取课程与配图')}/>
     </div>
+    <button title="打开为独立项目，制作期间自动读取文件改动" onClick={()=>void run(async()=>{
+      try{const source=await chooseSource();await create(source.deck,source)}
+      catch(e){if(!(e instanceof DOMException && e.name==='AbortError'))throw e}
+    },'关联 Markdown')}><Icon name="link"/>关联 Markdown</button>
     {props.current&&!props.link&&<button title="只提取已识别的文字和备注，图片、样式与动画不会复制"
       onClick={()=>void run(()=>create(props.current!))}>从课件提取文字</button>}
   </div>
-  return <div className="draft-studio">
+  function drop(event:React.DragEvent){
+    event.preventDefault()
+    if(busy||selected)return
+    const items=Array.from(event.dataTransfer.items).filter(item=>item.kind==='file')
+    if(!items.length)return
+    // Handle acquisition must begin during the drop event's transient activation.
+    const handles=items.map(item=>(item as DataTransferItem & {
+      getAsFileSystemHandle?:()=>Promise<FileSystemFileHandle|null>
+    }).getAsFileSystemHandle?.())
+    void run(async()=>{
+      const files=await Promise.all(handles)
+      const valid=files.filter((f):f is FileSystemFileHandle=>f?.kind==='file')
+      if(valid.length!==items.length)throw Error('无法关联，请用文件菜单导入 Markdown')
+      const source=await readSource(valid)
+      await create(source.deck,source)
+    },'关联 Markdown')
+  }
+  return <div className="draft-studio" onDragOver={event=>event.preventDefault()} onDrop={drop}>
     <Hints/>
     <Progress text={busy?operation:''}/>
     {error&&<div role="alert">{error}</div>}
-    {selected?<Editor key={selected.id} {...props} p={selected} busy={busy} run={run} picker={picker}
+    {selected?<Editor key={selected.id} source={connection?.id===selected.id?connection.source:undefined} detach={()=>connect(undefined)} {...props} p={selected} busy={busy} run={run} picker={picker}
        onSaved={item=>{
          setSelected(item)
          setList(prev=>prev.map(e=>e.id===item.id?{...e,name:item.draft.name}:e))
@@ -103,16 +129,17 @@ export function Studio(props:Props){
         <div className="draft-welcome-mark"><Icon name="play" size={26}/></div>
         <h1>制作汇报</h1>
         {picker}
+        <small>也可拖入 Markdown 以关联源文件</small>
         <p>{props.session?'当前页将关联到左侧对话。':'在会话右栏打开「PPT 制作」即可对话改稿。'}</p>
       </>}
     </div>}
   </div>
 }
 type EditorProps=Props & {
-  p:Project; busy:boolean; picker:React.ReactNode
+  p:Project; busy:boolean; picker:React.ReactNode; source?:Source;detach:()=>void
   onSaved:(p:Project)=>void; run:(fn:()=>Promise<void>,name?:string)=>Promise<void>
 }
-function Editor({session,p:initial,initial:position,report,link,onClose,onRehearse,busy,picker,onSaved,run}:EditorProps){
+function Editor({source,detach,session,p:initial,initial:position,report,link,onClose,onRehearse,busy,picker,onSaved,run}:EditorProps){
   const [p,set]=useState(initial)
   const [queue]=useState(()=>new DraftQueue(initial))
   const [id,select]=useState(()=>link?.project===p.id && p.draft.pages.some(s=>s.id===link.pages[position-1])?
@@ -143,23 +170,59 @@ function Editor({session,p:initial,initial:position,report,link,onClose,onRehear
     observer.observe(panel)
     return ()=>observer.disconnect()
   },[session,expanded,proposal])
-  const [saveStatus,status]=useState('已保存')
+  const [saveStatus,status]=useState<'已保存'|'保存中…'|'未保存'>('已保存')
   const [saveError,fail]=useState('')
 
   const [undo,remember]=useState<Deck[]>([])
   const [redo,forward]=useState<Deck[]>([])
   const current=useRef(p)
+  const persisted=useRef(p)
   const timeout=useRef<ReturnType<typeof setTimeout>|undefined>(undefined)
   const draft=p.draft, idx=Math.max(0,draft.pages.findIndex(s=>s.id===id)), page=draft.pages[idx]
   const speech=feedback(report,p.id,page.id)
   const checks=suggestions(speech)
   const original=link?.project===p.id ? p.versions.find(v=>v.id===link.version):undefined
   const total=draft.pages.reduce((sum,x)=>sum+x.seconds,0)
-  const audit=layout(draft,idx)
-  const invalid=problems(draft)
+  const [planner]=useState(()=>draftPlanner())
+  const [epoch,refresh]=useState(0)
+  const [reflow,setReflow]=useState('')
+  const {sections,results,errors:invalid}=useMemo(()=>planner(draft,idx),[planner,draft,idx,epoch])
+  const audit=results[idx].sheet!
+  const outline=useRef<HTMLDivElement>(null)
+  useEffect(()=>{
+    if(session || proposal || !outline.current)return
+    const root=outline.current
+    // Seed each thumbnail only on first visibility, never refresh the whole stack on edits.
+    const observer=new IntersectionObserver(entries=>{
+      let changed=false
+      for(const entry of entries){
+        if(!entry.isIntersecting)continue
+        const index=Number((entry.target as HTMLElement).dataset.index)
+        observer.unobserve(entry.target)
+        if(!results[index]?.sheet && current.current.draft===draft){
+          planner(draft,index)
+          changed=true
+        }
+      }
+      if(changed)refresh(n=>n+1)
+    },{root})
+    for(const element of root.querySelectorAll<HTMLElement>('button[data-index]')){
+      if(!results[Number(element.dataset.index)].sheet)observer.observe(element)
+    }
+    return ()=>observer.disconnect()
+  },[draft,session,proposal,planner,results])
+  function formatAll(){
+    const all=planner(draft,idx,true)
+    refresh(n=>n+1)
+    setReflow(all.errors.length?'全稿检查 · '+all.errors.length+' 处待调整':'已重排 '+draft.pages.length+' 页')
+  }
+  useEffect(()=>{
+    if(!reflow)return
+    const timer=setTimeout(()=>setReflow(''),3200)
+    return ()=>clearTimeout(timer)
+  },[reflow])
   useSessionWork(session,'candidate',proposal?'第 '+(proposal.index+1)+' 页 · 改稿待确认':'','attention')
   const pendingSave=saveStatus!=='已保存'
-  const sections=numbers(draft)
   const revision=useMemo(()=>uid(),[draft,generation])
   const selectedIndex=proposal?.native?proposal.index:idx
   const active=draft.pages[selectedIndex]
@@ -188,20 +251,39 @@ function Editor({session,p:initial,initial:position,report,link,onClose,onRehear
     status('保存中…')
     try{
       await queue.save(value)
+      persisted.current=value
       if(current.current===value){status('已保存');fail('');onSaved(value)}
     }catch(e){
       if(current.current===value){status('未保存');fail(message(e))}
       throw e
     }
   }
-  useEffect(()=>()=>{if(timeout.current){clearTimeout(timeout.current);void queue.save(current.current).catch(console.error)}},[queue])
+  useEffect(()=>{
+    const drain=()=>{
+      if(timeout.current)void flush(current.current).catch(()=>{})
+    }
+    const onVisibility=()=>{if(document.hidden)drain()}
+    const beforeClose=(event:BeforeUnloadEvent)=>{
+      drain()
+      if(current.current!==persisted.current){event.preventDefault();event.returnValue=true}
+    }
+    window.addEventListener('pagehide',drain)
+    window.addEventListener('beforeunload',beforeClose)
+    document.addEventListener('visibilitychange',onVisibility)
+    return ()=>{
+      window.removeEventListener('pagehide',drain)
+      window.removeEventListener('beforeunload',beforeClose)
+      document.removeEventListener('visibilitychange',onVisibility)
+      drain()
+    }
+  },[queue])
   function change(next:Project,track=true) {
     if(track && next.draft!==p.draft){
       remember(prev=>[p.draft,...prev].slice(0,50));forward([])
     }
-    current.current=next;set(next);status('保存中…')
+    setReflow('');current.current=next;set(next);status('保存中…')
     clearTimeout(timeout.current)
-    timeout.current=setTimeout(()=>void flush(next).catch(()=>{}),260)
+    timeout.current=setTimeout(()=>void flush(next).catch(()=>{}),160)
 
   }
   function edit(diff:Partial<Deck>){change({...p,draft:{...draft,...diff}})}
@@ -228,14 +310,25 @@ function Editor({session,p:initial,initial:position,report,link,onClose,onRehear
     change(after);go(result.deck.pages[result.index].id)
     preview(undefined);setTab('edit')
   }
+  const exported=useRef<{draft:Deck;file:File}|undefined>(undefined)
   async function output(play:boolean){
-    if(invalid.length)throw Error(invalid[0])
+    if(!draft.name.trim())throw Error('请填写项目名')
+    if(play && audit.errors.length)throw Error('第 '+(idx+1)+' 页 · '+audit.errors[0])
+    if(!play){
+      const full=planner(draft,idx,true)
+      refresh(n=>n+1)
+      if(full.errors.length)throw Error(full.errors[0])
+      if(exported.current?.draft!==draft)exported.current={draft,file:await makeDeck(draft,full.results.map(r=>r.sheet!))}
+    }
     const next=checkpoint(p,play?'进入试讲':'导出 PPTX')
-    const file=await makeDeck(next.draft)
-    current.current=next;set(next)
-    await flush(next)
-    if(play)await onRehearse(file,bind(next))
-    else download(draft,file,'.pptx')
+    if(next!==p || pendingSave){
+      current.current=next;set(next)
+      await flush(next)
+    }
+    if(play)return onRehearse(next.draft,bind(next))
+    // A repeat download may reuse only this exact immutable revision.
+    if(exported.current?.draft!==draft)throw Error('课件已变化，请重新导出')
+    download(draft,exported.current.file,'.pptx')
   }
   function history(back:boolean){
     const from=back?undo:redo, target=from[0]
@@ -273,7 +366,8 @@ function Editor({session,p:initial,initial:position,report,link,onClose,onRehear
       <input className="draft-name" aria-label="项目名" title={draft.name+' · 点击重命名'} disabled={busy}
         placeholder="项目名" maxLength={120} value={draft.name} onChange={e=>edit({name:e.target.value})}/>
       <span className="draft-state" role="status" aria-label={saveStatus} title={saveStatus}>
-        {!busy&&(!pendingSave?<><Icon name="tick" size={14}/></>:saveStatus)}
+        {!busy&&(saveStatus==='保存中…'?<i className="draft-saving" aria-hidden="true"/>:
+          saveStatus==='未保存'?<Icon name="warning"/>:<Icon name="tick" size={14}/>)}
       </span>
       <div className="draft-actions">
         <Button size="sm" className="draft-export" aria-label="导出 PPTX" data-tip="导出 PPTX" icon={<Icon name="export"/>}
@@ -282,6 +376,13 @@ function Editor({session,p:initial,initial:position,report,link,onClose,onRehear
           icon={<Icon name="play"/>} onClick={()=>void run(()=>output(true),'准备试讲')}>试讲</Button>
       </div>
     </header>}
+    {source&&<LinkedSource source={source} draft={draft} blocked={busy||!!proposal||pendingSave||current.current!==p}
+      detach={detach} apply={(next,manual)=>{
+        const prior=manual?checkpoint(current.current,'外部更新前'):current.current
+        change({...prior,draft:next})
+        if(!next.pages.some(s=>s.id===page.id))go(next.pages[Math.min(idx,next.pages.length-1)].id)
+      }}/>}
+    {reflow&&<small className="layout-result" role="status">{reflow}</small>}
     {saveError&&<div role="alert">{saveError} <button onClick={()=>void run(()=>flush(p))}>重试保存</button></div>}
 
     {proposal ?
@@ -320,13 +421,8 @@ function Editor({session,p:initial,initial:position,report,link,onClose,onRehear
         <div className="draft-row"><strong>大纲 · {draft.pages.length} 页</strong>
           <button aria-label="加页" disabled={draft.pages.length>=maxPages} onClick={()=>insert(false)}><Icon name="add"/></button>
         </div>
-        <div className="draft-pages">
-          {draft.pages.map((s,i)=><button key={s.id} title={s.title||'未命名页'} aria-label={'第 '+(i+1)+' 页 '+s.title} aria-current={s.id===page.id?'page':undefined} onClick={()=>go(s.id)}>
-            <b>{i+1}</b><span><Preview deck={draft} index={i}/>
-            <small>{stamp(s.seconds*1000)} {layout(draft,i).errors.length?'· 待调整':''}
-              {feedback(report,p.id,s.id).length?' · 有发言':''}</small></span>
-          </button>)}
-        </div>
+        <PageOutline outline={outline} deck={draft} results={results} sections={sections}
+          active={page.id} onSelect={go} report={report} projectId={p.id}/>
         <small><Icon name="clock" size={14}/>预计 {duration(total)}</small>
       </nav>
 
@@ -334,6 +430,7 @@ function Editor({session,p:initial,initial:position,report,link,onClose,onRehear
         <div className="draft-tools">
           <div className="draft-actions">
             {binding.button}
+            <Tool label="重新排版" icon="reflow" onClick={formatAll}/>
             <label className="draft-theme" title="主题">
               <i data-theme={draft.theme} aria-hidden="true"/>
               <span>{themes[draft.theme]}</span><Icon name="down" size={13}/>
@@ -360,7 +457,7 @@ function Editor({session,p:initial,initial:position,report,link,onClose,onRehear
             </button>}
           </div>
         </div>
-        <div className="draft-paper"><Preview deck={draft} index={idx}/></div>
+        <div className="draft-paper"><Preview deck={draft} index={idx} sheet={audit}/></div>
         <div className="draft-pagebar">
           {session?<button className="draft-expand" aria-label={expanded?'收起编辑':'编辑与版本'} title={expanded?'收起编辑':'编辑、试讲反馈与版本'}
             aria-expanded={expanded} onClick={()=>expand(!expanded)}><Icon name="edit"/><Icon name="down" size={13}/></button>:

@@ -346,6 +346,8 @@
 
 @scope ([data-presentation-coach]) {
   .coach-office-page { margin-inline:auto; }
+  .coach-draft-slide { width:100%;max-width:calc(var(--coach-slide-limit,63vh) * 16 / 9);margin:auto; }
+  .coach-draft-slide svg {width:100%;height:auto;display:block;aspect-ratio:16/9}
 .dshtl-slide { position: relative; overflow: hidden; }
 .dshtl-slide-text {
   position: absolute;

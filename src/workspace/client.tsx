@@ -7,13 +7,14 @@ import {
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { api, listen } from './transport'
 import { read, save, stamp, type Line, type Report } from './storage'
-import { Slide, openPdf, openSavedDeck, type SlideDocument } from './slides'
+import { Slide, draftSlides, openPdf, openSavedDeck, type SlideDocument } from './slides'
 import { Progress, useSessionWork } from './progress'
 import { Icon } from '../studio/Tools'
 import { Home, Timer, Hints } from './Home'
 import { Studio } from '../studio/Studio'
 import { fromText } from '../studio/actions'
-import type { Binding } from '../studio/model'
+import type { Binding, Deck } from '../studio/model'
+import { numbers } from '../studio/model'
 import { Review } from './review'
 import { CoachSettings } from './settings'
 import { defaultRule, type DefinitionId } from './definitions'
@@ -216,7 +217,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
   useEffect(() => { void read<typeof history>('reports').then(h => setHistory(h ?? [])).catch(warn) }, [])
   useEffect(() => () => { if (audioUrl) URL.revokeObjectURL(audioUrl) }, [audioUrl])
   useEffect(() => () => { void pdf?.destroy() }, [pdf])
-  async function loadDeck(file: File, displayTitle = file.name, savedNotes?: string[]) {
+  async function loadDeck(file: File, displayTitle = file.name, savedNotes?: string[], draft?:Deck) {
     let slides = file
     let speakerNotes = savedNotes
     const format = file.name.split('.').at(-1)?.toLowerCase()
@@ -231,12 +232,15 @@ export function App({session}:{session?:import('../studio/Conversation').Session
         if (format === 'ppt') throw error
         // Open XML presentations can also be displayed without desktop PowerPoint.
       }
-    } else if (format !== 'pdf') throw new Error('请选择演示文稿或 PDF')
-    const doc = await openSavedDeck(slides)
+    } else if (format !== 'pdf' && !(draft || (savedNotes && file.name.endsWith('.studio.json')))) throw new Error('请选择演示文稿或 PDF')
+    const doc = draft?draftSlides(draft):await openSavedDeck(slides)
     try {
+      if ('draft' in doc) speakerNotes=doc.draft.pages.map(p=>p.notes)
       if ('model' in doc) speakerNotes = doc.model.slides.map(slide => slide.notes.join('\n'))
       if (speakerNotes && speakerNotes.length !== doc.numPages) throw new Error('放映页与讲者备注页数不一致')
-      const pages = 'model' in doc ? doc.model.slides.map(slide => slide.shapes.flatMap(shape =>
+      const sections='draft' in doc?numbers(doc.draft):[]
+      const pages = 'draft' in doc ? doc.draft.pages.map((p,i)=>
+        [sections[i],p.title,p.body,p.source].join(' ').slice(0,5000)) : 'model' in doc ? doc.model.slides.map(slide => slide.shapes.flatMap(shape =>
         shape.kind === 'text' ? shape.paragraphs.map(p => p.runs.map(r => r.text).join('')) : []
       ).join(' ').slice(0, 5000)) : await extract(doc)
       deckFile.current = slides
@@ -444,8 +448,10 @@ export function App({session}:{session?:import('../studio/Conversation').Session
   }
   if(pane==='studio')return <Studio projectId={projectId} session={session} onClose={()=>setPane(null)} initial={page} link={studio}
     report={report.current} current={pdf&&!studio&&texts.length<=100?fromText(deckName,texts,notes):undefined}
-    onRehearse={async(file,link)=>{
-      await loadDeck(file)
+    onRehearse={async(draft,link)=>{
+      // Preserve the exact native draft for record/reopen, without an Office round trip.
+      const file=new File([JSON.stringify(draft)],'slides.studio.json',{type:'application/json'})
+      await loadDeck(file,draft.name,undefined,draft)
       setStudio(link);setPlaying(false);report.current=undefined;setLines([]);setAudioUrl('');setPartial('')
       setPane(null)
     }}/>

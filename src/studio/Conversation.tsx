@@ -116,10 +116,11 @@ export function useConversation(session:Session|undefined, target:Selection,disa
   },[id,enabled,visible,disabled,revision])
   useLayoutEffect(()=>push.current?.(identity),[id,enabled,visible,disabled,revision,identity])
   const linked=enabled&&visible&&!disabled&&state==='active'
+  const hint=disabled?'正在保存':!enabled?'关联到对话':state==='other'?'其他窗口已关联，点击断开':state==='failed'?'关联失败，点击断开后重试':linked?'解除关联。本页文字、讲稿与来源会提供给会话模型，反馈页还会附带试讲反馈。':'正在关联'
   return {anchor,button:id?<button className="draft-binding" aria-pressed={linked}
     aria-label={linked?'解除页面关联':enabled?'切换页面关联':'关联到对话'}
-    title={linked?'解除关联。本页文字、讲稿与来源会提供给会话模型，反馈页还会附带试讲反馈。':'关联当前页的文字、讲稿和来源'}
+    data-tip={hint} aria-description={hint} data-link-state={enabled&&!disabled?state:'idle'}
     onClick={()=>setEnabled(!enabled)} disabled={disabled}>
-    <Icon name="link" size={16}/>{(!linked&&enabled)&&<span>{disabled?'保存中':!enabled?'关联':state==='other'?'其他窗口已关联':state==='failed'?'关联失败':'关联中'}</span>}
+    <Icon name={enabled&&!disabled&&state==='failed'?'warning':'link'} size={16}/>
   </button>:null}
 }

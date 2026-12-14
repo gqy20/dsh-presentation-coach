@@ -551,7 +551,7 @@ function slideBackground(slide: XMLDocument, context: ParseContext): string {
   return resolveColorElement(colorElement, context.scheme) ?? '#ffffff';
 }
 
-async function readNotes(context: ParseContext, slidePath: string, rels: Map<string, Relationship>): Promise<string[]> {
+async function readNotes(context: ParseContext, rels: Map<string, Relationship>): Promise<string[]> {
   let target: string | undefined;
   for (const relationship of rels.values()) {
     if (relationship.type.endsWith('/notesSlide')) {
@@ -693,7 +693,7 @@ export async function parseDeck(buffer: ArrayBuffer, options: ParseDeckOptions):
     context.placeholders = placeholders;
     const tree = firstChild(firstChild(document.documentElement, 'cSld'), 'spTree');
     const shapes = tree === undefined ? [] : await parseShapeTree(tree, context, rels, IDENTITY);
-    const notes = await readNotes(context, path, rels);
+    const notes = await readNotes(context, rels);
     slides.push({
       number: index + 1,
       title: slideTitle(shapes),

@@ -83,7 +83,7 @@ function describeResult(entry: LogEntry): string {
   }
 }
 
-export function LiveBar({ t, page, deckName, slideCount }: LiveProps): React.ReactElement {
+export function LiveBar({ t, deckName, slideCount }: LiveProps): React.ReactElement {
   const live = useLiveState();
   const input = React.useRef<HTMLInputElement | null>(null);
   const busy = live.phase === 'starting' || live.phase === 'stopping';

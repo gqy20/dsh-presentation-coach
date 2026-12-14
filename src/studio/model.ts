@@ -61,8 +61,14 @@ export function continuation(page:Page,copy=false):Page {
 }
 
 export function checkpoint(p:Project, reason:string): Project {
-  if(p.versions[0]?.deck === p.draft ||
-      JSON.stringify(p.versions[0]?.deck) === JSON.stringify(p.draft)) return p
+  const last=p.versions[0]?.deck
+  if(last===p.draft || (last?.name===p.draft.name && last.theme===p.draft.theme &&
+    last.pages.length===p.draft.pages.length && last.pages.every((page,i)=>{
+      const other=p.draft.pages[i]
+      if(page===other)return true
+      const {picture:a,...left}=page, {picture:b,...right}=other
+      return a?.ratio===b?.ratio && a?.data===b?.data && JSON.stringify(left)===JSON.stringify(right)
+    })))return p
   const v = {id:uid(), date:Date.now(), reason, deck:p.draft}
   return {...p,versions:[v,...p.versions]}
 }

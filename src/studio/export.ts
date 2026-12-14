@@ -1,10 +1,10 @@
 import PptxGenJS from 'pptxgenjs'
 import type { Deck } from './model'
-import { layout, problems } from './layout'
+import { createPlanner,problems,type Sheet } from './layout'
 
 // Export is in a lazy browser bundle. Neither local files nor slide contents go to the host.
-export async function renderPptx(deck:Deck) {
-  const errors=problems(deck)
+export async function renderPptx(deck:Deck,prepared?:Sheet[]) {
+  const {errors,sheets}=prepared?{errors:problems(deck,prepared),sheets:prepared}:createPlanner()(deck)
   if(errors.length)throw Error(errors[0])
   const pptx=new PptxGenJS()
   pptx.layout='LAYOUT_WIDE'
@@ -14,7 +14,7 @@ export async function renderPptx(deck:Deck) {
   pptx.theme={headFontFace:fontFace,bodyFontFace:fontFace}
   for(const [i,page] of deck.pages.entries()){
     const slide=pptx.addSlide()
-    for(const node of layout(deck,i).items){
+    for(const node of sheets[i].items){
       const box={x:node.x/96,y:node.y/96,w:node.w/96,h:node.h/96}
       if(node.kind==='rect'){
         slide.addShape(pptx.ShapeType.rect,{...box,line:{transparency:100},fill:{color:node.color}})

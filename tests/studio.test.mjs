@@ -9,7 +9,7 @@ async function moduleOf(path) {
   return import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
 }
 const model=await moduleOf('studio/model')
-const {problems,layout}=await moduleOf('studio/layout')
+const {problems,layout,createPlanner,draftPlanner}=await moduleOf('studio/layout')
 const {ZipArchive}=await moduleOf('pptx/zip')
 const {SlideBridge}=await moduleOf('studio/agent')
 const {renderPptx}=await import(pathToFileURL(resolve('workspace-assets/studio.js')).href)
@@ -19,6 +19,114 @@ function example(){
     {...model.blank('比较两个时段','compare'),body:'清晨：A & B\n午后：C < D',notes:'第一句\n第二句',source:'记录表 2'}]}
 }
 
+
+test('编辑仅重排变化页，并在节号、页码、主题和页脚变化时刷新',()=>{
+  const plan=createPlanner()
+  const d=example()
+  const before=plan(d)
+  const changed={...d,pages:[{...d.pages[0],title:'新标题'},d.pages[1]]}
+  const next=plan(changed)
+  assert.equal(next.sheets[1],before.sheets[1])
+  assert.notEqual(next.sheets[0],before.sheets[0])
+  assert.equal(plan(changed).sheets[0],next.sheets[0])
+  for(const variant of [
+    {...changed,pages:[{...changed.pages[0],section:'3.1'},d.pages[1]]},
+    {...changed,pages:[d.pages[1],changed.pages[0]]},
+    {...changed,pages:[...changed.pages,model.blank('续页')]},
+    {...changed,theme:'indigo'}, {...changed,name:'另一份报告'},
+    {...changed,pages:[changed.pages[0],{...d.pages[1],body:'只有一行'}]}
+  ]){
+    const result=plan(variant)
+    assert.deepEqual(result.errors,problems(variant))
+    assert.deepEqual(result.sheets,variant.pages.map((_,i)=>layout(variant,i)))
+  }
+})
+test('讲稿修改、新增配图会生成独立试讲版本，原快照不跟随草稿',()=>{
+  const d=example()
+  const p=model.checkpoint(model.project(d),'试讲')
+  assert.equal(model.checkpoint({...p,draft:structuredClone(d)},'再次试讲').versions.length,1)
+  const old=model.bind(p)
+  const edited=model.changePage(d,d.pages[1],[{...d.pages[1],notes:'修改后的备注'}])
+  const next=model.checkpoint({...p,draft:edited},'试讲')
+  assert.notEqual(model.bind(next).version,old.version)
+  assert.equal(next.versions[1].deck.pages[1].notes,d.pages[1].notes)
+  const picture={ratio:1,data:'data:image/png;base64,AA=='}
+  const changed=model.changePage(edited,edited.pages[1],[{...edited.pages[1],picture}])
+  assert.equal(model.checkpoint({...next,draft:changed},'添加配图').versions.length,3)
+  assert.deepEqual(model.parseBackup(JSON.stringify(edited)),edited)
+})
+
+
+test('自动编辑、翻页、主题与排序不触发全量重排，手动重排和导出刷新每一页',()=>{
+  const calls=[]
+  const plan=draftPlanner((deck,i,section)=>{calls.push(i);return layout(deck,i,section)})
+  const d=example()
+  d.pages.push({...model.blank('数据'),body:'说明'})
+  assert.deepEqual(plan(d,1).results.map(x=>x.pending),[true,false,true])
+  assert.deepEqual(calls.splice(0),[1])
+  plan(d,1,true)
+  assert.deepEqual(calls.splice(0),[0,1,2])
+  const themed={...d,theme:'indigo',name:'第二稿'}
+  const partial=plan(themed,1)
+  assert.deepEqual(calls.splice(0),[1])
+  assert.equal(partial.results[0].pending,true)
+  plan(themed,0)
+  assert.deepEqual(calls.splice(0),[0])
+  const moved={...themed,pages:[...themed.pages].reverse()}
+  plan(moved,0)
+  assert.deepEqual(calls.splice(0),[0])
+  const full=plan(moved,0,true)
+  assert.deepEqual(calls.splice(0),[0,1,2])
+  assert.deepEqual(full.results.map(r=>r.sheet),moved.pages.map((_,i)=>layout(moved,i)))
+  assert.deepEqual(full.errors,problems(moved))
+  plan(moved,0)
+  assert.equal(calls.length,0)
+})
+test('不沿用过期排版检查，导出时拦截未访问页的新错误',async()=>{
+  const plan=draftPlanner(), d=example()
+  plan(d,0,true)
+  const invalid={...d,pages:[d.pages[0],{...d.pages[1],title:''}]}
+  assert.deepEqual(plan(invalid,0).errors,[])
+  assert.equal(plan(invalid,0).results[1].pending,true)
+  assert.match(plan(invalid,0,true).errors[0],/第 2 页/)
+  await assert.rejects(renderPptx(invalid),/第 2 页/)
+})
+test('Markdown 关联只读导入，更新保留未变化页面及其片号，损坏时拒绝替换',async()=>{
+  const {readSource}=await moduleOf('studio/source')
+  let raw=model.markdown(example())
+  const files=[{name:'draft.md',getFile:async()=>new File([raw],'draft.md')}]
+  const one=await readSource(files)
+  assert.equal(await readSource(files,one),one)
+  raw=raw.replace('光照记录','早晨记录')
+  const two=await readSource(files,one)
+  assert.equal(two.deck.pages[0].title,'早晨记录')
+  assert.equal(two.deck.pages[0].id,one.deck.pages[0].id)
+  assert.equal(two.deck.pages[1],one.deck.pages[1])
+  raw=''
+  await assert.rejects(readSource(files,two),/没有识别/)
+  assert.equal(two.deck.pages[0].title,'早晨记录')
+  await assert.rejects(readSource([...files,...files]),/同时选择/)
+})
+
+test('无片号源稿同时改名重排时按内容匹配，冲突时不迁移旧记录',async()=>{
+  const {readSource}=await moduleOf('studio/source')
+  let raw='## 观察\n- A\n## 结论\n- B'
+  const files=[{name:'draft.md',getFile:async()=>new File([raw],'draft.md')}]
+  const initial=await readSource(files)
+  const [a,b]=initial.deck.pages
+  raw='## 新结论\n- B\n## 新观察\n- A'
+  const moved=await readSource(files,initial)
+  assert.deepEqual(moved.deck.pages.map(p=>p.id),[b.id,a.id])
+  assert.equal(moved.needsReview,false)
+  for(const text of ['## 观察\n- B\n## 结论\n- A','## 同名\n- A\n## 同名\n- A','## 未知\n- C']){
+    raw=text
+    const conflict=await readSource(files,initial)
+    assert.ok(conflict.needsReview)
+    assert.ok(conflict.deck.pages.every(p=>p.id!==a.id&&p.id!==b.id))
+  }
+  raw='## 观察\n- A'
+  assert.ok((await readSource(files,initial)).needsReview)
+})
 test('本地改稿只创建候选，保留原稿，其他指令不自动请求模型',()=>{
   const page=example().pages[1]
   const [edited]=model.localEdit(page,'把标题改成「测试修改」')

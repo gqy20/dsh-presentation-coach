@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 const glyph = {
+  warning:'M12 3L2 21h20L12 3ZM12 9v5m0 3v.5',
+  reflow:'M20 9a8 8 0 1 0 0 6M20 3v6h-6M8 10h7M8 14h5',
   upload:'M12 16V3M6 9l6-6 6 6M4 15v5h16v-5',
   folderIn:'M3 20V5h7l2 2h9v13H3ZM8 14h8m-3-3 3 3-3 3',
   audio:'M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4',

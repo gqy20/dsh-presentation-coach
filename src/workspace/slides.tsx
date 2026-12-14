@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 
 export async function openPdf(file: File): Promise<PDFDocumentProxy> {
@@ -27,13 +27,21 @@ function PdfPage({ pdf, page }: { pdf: PDFDocumentProxy; page: number }) {
   return <canvas ref={canvas} aria-label={'幻灯片 ' + page}/>
 }
 
+import { parseBackup, type Deck } from '../studio/model'
+import { layout } from '../studio/layout'
+import { Preview } from '../studio/Preview'
 import { parseDeck, type DeckModel } from '../pptx/deck'
 import { SlideCanvas } from '../client/components/SlideCanvas'
 
 type OfficeDeck = { model: DeckModel; numPages: number; destroy: () => void }
-export type SlideDocument = OfficeDeck | PDFDocumentProxy
+type DraftSlides={draft:Deck;numPages:number;destroy:()=>void}
+export type SlideDocument = OfficeDeck | PDFDocumentProxy | DraftSlides
+export function draftSlides(draft:Deck):DraftSlides {
+  return {draft,numPages:draft.pages.length,destroy:()=>{}}
+}
 
 export async function openSavedDeck(file: File): Promise<SlideDocument> {
+  if(file.name.endsWith('.studio.json'))return draftSlides(parseBackup(await file.text()))
   if (/\.pdf$/i.test(file.name)) return openPdf(file)
   const model = await parseDeck(await file.arrayBuffer(), {fileName: file.name})
   return {model, numPages: model.slides.length, destroy: () => model.dispose()}
@@ -56,6 +64,13 @@ function OfficePage({model, page}: {model: DeckModel; page: number}) {
   </div>
 }
 
-export function Slide({pdf, page}: {pdf: SlideDocument; page: number}) {
+export const Slide=memo(function Slide({pdf, page}: {pdf: SlideDocument; page: number}) {
+  if('draft' in pdf){
+    const sheet=layout(pdf.draft,page-1)
+    return <div className="coach-draft-slide">
+      <Preview deck={pdf.draft} index={page-1} sheet={sheet}/>
+      {sheet.errors.length>0&&<small role="alert">本页需调整 · {sheet.errors[0]}</small>}
+    </div>
+  }
   return 'model' in pdf ? <OfficePage model={pdf.model} page={page}/> : <PdfPage pdf={pdf} page={page}/>
-}
+})

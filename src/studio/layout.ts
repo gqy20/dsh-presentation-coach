@@ -27,7 +27,7 @@ function wrap(s:string, width:number, size:number) {
   if(buffer.trim()) result.push(buffer.trim())
   return result
 }
-export function layout(deck:Deck,index:number) {
+export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
   const p=deck.pages[index], [accent,wash,dark,light]=palettes[deck.theme]
   const items:Element[]=[], errors:string[]=[], warnings:string[]=[]
   function rect(x:number,y:number,w:number,h:number,color:string) {
@@ -46,7 +46,6 @@ export function layout(deck:Deck,index:number) {
   }
   const body=lines(p)
   const page=String(index+1).padStart(2,'0')
-  const section=numbers(deck)[index]
   if(!sectionPattern.test(section))errors.push('请填写有效的章.节编号，如 2.3')
   if(!p.title.trim())errors.push('请填写标题')
   if(!Number.isInteger(p.seconds)||p.seconds<1||p.seconds>3600)errors.push('预计时长应在 1 至 3600 秒之间')
@@ -101,12 +100,14 @@ export function layout(deck:Deck,index:number) {
       // First reduce the vertical gaps, then use a smaller body size for dense source pages.
       // If no readable option fits we reject the export, without shortening the source.
       const options=fig?[[26,23],[25,14],[24,9]]:[[32,27],[32,16],[30,14],[28,10],[26,8],[24,6]]
-      const candidates=options.map(([size,gap])=>{
+      const measure=([size,gap]:number[])=>{
         const pitch=Math.round(size*1.38)
         const groups=body.map(t=>wrap(t,w-85-size*.85,size))
         return {size,pitch,groups,gap,height:groups.reduce((n,g)=>n+g.length*pitch+gap,0)-gap}
-      })
-      const {size,pitch,groups,gap,height}=candidates.find(o=>o.height<=426)??candidates[candidates.length-1]
+      }
+      let choice=measure(options[0])
+      for(let n=1;choice.height>426 && n<options.length;n++)choice=measure(options[n])
+      const {size,pitch,groups,gap,height}=choice
       if(height>426)errors.push('正文过长，建议拆成两页')
       if(size<26)warnings.push('本页内容较密，建议拆页')
       let y=184+Math.max(0,(426-height)/2)
@@ -128,8 +129,50 @@ export function layout(deck:Deck,index:number) {
   label(page+' / '+String(deck.pages.length).padStart(2,'0'),1118,656,98,19,color,true)
   return {items,errors:[...new Set(errors)],warnings}
 }
-export function problems(deck:Deck) {
+export type Sheet=ReturnType<typeof layout>
+
+// Keep a single editor's immutable page results. Off-screen pages do not
+// participate in an edit, even if numbering or the theme changed globally.
+export function draftPlanner(draw=layout){
+  const cache=new Map<string,{page:Deck['pages'][number];key:string;sheet:Sheet}>()
+  function inspect(deck:Deck,active:number,full=false){
+    const sections=numbers(deck)
+    const ids=new Set(deck.pages.map(p=>p.id))
+    for(const id of cache.keys())if(!ids.has(id))cache.delete(id)
+    const results=deck.pages.map((page,i)=>{
+      const key=[i,deck.pages.length,sections[i],deck.theme,deck.name].join('/')
+      const previous=cache.get(page.id)
+      const valid=previous?.page===page && previous.key===key
+      if(!full && valid)return {sheet:previous.sheet,pending:false}
+      if(!full && i!==active)return {sheet:previous?.sheet,pending:true}
+      const sheet=draw(deck,i,sections[i])
+      cache.set(page.id,{page,key,sheet})
+      return {sheet,pending:false}
+    })
+    const errors=results.flatMap(({sheet,pending},i)=>pending?[]:
+      (sheet?.errors??[]).map(msg=>'第 '+(i+1)+' 页 · '+msg))
+    return {sections,results,errors}
+  }
+  return inspect
+}
+
+export function createPlanner(){
+  const cache=new WeakMap<Deck['pages'][number],{key:string;sheet:Sheet}>()
+  return (deck:Deck)=>{
+    const sections=numbers(deck)
+    const sheets=deck.pages.map((page,i)=>{
+      const key=[i,deck.pages.length,sections[i],deck.theme,deck.name].join('/')
+      const hit=cache.get(page)
+      if(hit?.key===key)return hit.sheet
+      const sheet=layout(deck,i,sections[i])
+      cache.set(page,{key,sheet})
+      return sheet
+    })
+    return {sections,sheets,errors:problems(deck,sheets)}
+  }
+}
+export function problems(deck:Deck,sheets?:Sheet[]) {
   if(!deck.name.trim())return ['请填写项目名']
   if(!deck.pages.length)return ['至少保留一页']
-  return deck.pages.flatMap((_,i)=>layout(deck,i).errors.map(msg=>'第 '+(i+1)+' 页 · '+msg))
+  return deck.pages.flatMap((_,i)=>(sheets?.[i]??layout(deck,i)).errors.map(msg=>'第 '+(i+1)+' 页 · '+msg))
 }

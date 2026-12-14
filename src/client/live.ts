@@ -268,7 +268,6 @@ export function detachSession(): void {
   const snapshotLogs = [...state.logs];
   sessionRulesSnapshot = null;
   lastAudioFile = null;
-  busyGeneration = generation;
 
   // Foreground state belongs to the next session: after the old snapshot is
   // archived, drop the merged log (and its dedupe base), the in-flight caption,
@@ -298,9 +297,6 @@ function pushLate(sessionId: string | null, mutate: (target: DetachedSession) =>
   mutate(detached);
   void persistSnapshot(detached);
 }
-
-/** Generation the panel is currently bound to; callbacks compare against it. */
-let busyGeneration = 0;
 
 export function currentGeneration(): number {
   return generation;

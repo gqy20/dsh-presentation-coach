@@ -81,7 +81,7 @@ export function Hints(){
     const show=(e:Event)=>{
       hide()
       const button=(e.target as Element).closest<HTMLElement>('button[aria-label]')
-      if(!button||button.innerText.trim()||button.matches(':disabled'))return
+      if(!button||(!button.dataset.tip&&button.innerText.trim())||button.matches(':disabled'))return
       const name=button.dataset.tip||button.getAttribute('aria-label')
       if(!name)return
       timer=window.setTimeout(()=>{
