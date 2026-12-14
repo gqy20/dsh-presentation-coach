@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "PPT presentation coach",
-    "description": "Open a PPTX, page through its slides, and read each slide's original PowerPoint speaker notes underneath.",
+    "description": "Build slides from an outline, revise them in chat, and export a PPTX. Rehearse with live captions and questions, then review recordings and check citations.",
     "detail": "docs/DETAIL.md"
   }
 }

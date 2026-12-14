@@ -4,11 +4,34 @@
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm build
-pnpm test
-pnpm pack --pack-destination .pack
+pnpm run check
+# 如需同时检查并生成本地安装包，可改用 pnpm run pack:check
 ```
+
+`pnpm run check` 串联类型检查、构建和测试，`pnpm test` 也会在运行测试前重新构建。工作区入口为 `../check.ps1 -Plugin coach`。界面变更遵循 [DESIGN.md](DESIGN.md)，后续工作见 [ROADMAP.md](ROADMAP.md)。
+
+## 测量预览与导出
+
+在独立 DSH Web 配置启用打好的插件，使用本机 Chrome。保管好仅监听回环地址的 DSH 启动日志，其中有登录令牌，不要提交。用专用空目录存放结果，页数相同的样例应分开测量。
+
+```sh
+node scripts/bench-studio.mjs <启动日志> <报告.json> <示例项目.json> <课程目录>
+```
+
+脚本打开 1440 × 900 窗口，逐帧修改中间页标题。预热三次后采样 30 次。DOM 耗时从派发输入事件到主预览文字匹配，帧耗时到后续动画帧回调，不含真实显示器延迟。保存耗时从末次输入到已保存。导出分别记录首次、改稿后和未改重复点击到浏览器触发下载，试讲记录点击到放映页出现并经过两帧。两者不含键入后的自动保存等待。脚本在报告旁按页数写入 PPTX，建议同时回读检查对应页内容。
 
 提交说明采用 `类型(范围): 说明`。变更包入口或运行资源时，同步核对 package.json 的 exports、files 和 DSH bundle 声明，并用生成的 tgz 在独立的桌面配置中试装。
 
-发布时更新 package.json 的版本号，为同一次提交打上对应的 `vX.Y.Z` 标签。GitHub Actions 校验标签、构建测试、检查安装包，并把同一份 tgz 和 SHA256SUMS 上传至 GitHub Release。
+## 发布
+
+标签须与包版本一致且提交已合入 main。正式版用 latest，preview、beta 和 rc 分别用 preview、beta 和 next。预发布不替换 GitHub 的最新正式版。
+
+### 更新日志与发行说明
+
+日常变化先记在根目录 [CHANGELOG.md](CHANGELOG.md) 的 `## [Unreleased]` 下。准备发布时将本次条目归入与 package.json 版本一致的章节，例如 `## [0.3.0] - 2026-12-14`。版本标题不带 v，可追加 ` - YYYY-MM-DD`。用三级标题分类，每项用 `- ` 开头。不要把内部路径、凭据或测试材料写入公开说明。
+
+运行 `pnpm run release:notes` 预览，或用 `node scripts/release-notes.mjs v0.3.0` 校验指定标签。普通检查和拉取请求也会验证当前版本有且仅有一段非空说明。Actions 在构建摘要展示预览，发布前再次比对构建产物里的说明，GitHub Release 正文使用同一文件。安装提示和校验说明由脚本追加。
+
+首次发布前，包维护者需在 npm 的 Trusted publishing 授权 `gqy20/dsh-presentation-coach` 仓库的 `release.yml` 执行 `npm publish`。
+
+发布时更新 package.json 的版本号，为同一次提交打上对应的 `vX.Y.Z` 标签。GitHub Actions 校验标签、构建测试、检查安装包，将同一份 `.tgz` 发布到 npm 和 GitHub Release，并附上 `SHA256SUMS`。发布后核对 npm 分发标签、GitHub 正文与两端包的 SHA-256。

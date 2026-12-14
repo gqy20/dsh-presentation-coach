@@ -1,6 +1,6 @@
 {
   "name": "@gqy20/dsh-presentation-coach",
-  "version": "0.3.0-preview.6",
+  "version": "0.3.0",
   "type": "module",
   "description": "DeepSeek Harness 桌面端的 PPT 制作与演讲助手，支持逐页改稿、PPTX 导出、实时字幕、追问和引文核查。",
   "exports": {
@@ -14,6 +14,7 @@
     "client.js",
     "cordis.patch.yml",
     "AGENTS.md",
+    "CHANGELOG.md",
     "definitions.json",
     "host",
     "locale/*.json",
@@ -40,11 +41,14 @@
     }
   },
   "scripts": {
+    "release:notes": "node scripts/release-notes.mjs",
     "build": "tsc --noEmit && node scripts/build.mjs",
     "build:client": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
     "clean": "node scripts/clean.mjs",
-    "test": "node --test tests/*.test.mjs"
+    "test": "pnpm run build:client && node --test tests/*.test.mjs",
+    "check": "pnpm run typecheck && pnpm test",
+    "pack:check": "pnpm run check && pnpm pack --pack-destination .pack"
   },
   "dependencies": {
     "ws": "^8.18.0"

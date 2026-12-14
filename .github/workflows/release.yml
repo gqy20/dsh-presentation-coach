@@ -11,19 +11,27 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
       - uses: pnpm/action-setup@v4
       - run: pnpm install --frozen-lockfile
       - if: startsWith(github.ref, 'refs/tags/')
-        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
-      - run: pnpm build
-      - run: pnpm test
-      - name: Pack and verify installation
+        run: |
+          node scripts/release-channel.mjs "$GITHUB_REF_NAME"
+          git merge-base --is-ancestor HEAD origin/main
+      - run: pnpm run check
+      - name: Prepare release notes from CHANGELOG.md
         shell: bash
         run: |
           mkdir release-assets
+          node scripts/release-notes.mjs > release-assets/RELEASE_NOTES.md
+          cat release-assets/RELEASE_NOTES.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Pack and verify installation
+        shell: bash
+        run: |
           pnpm pack --pack-destination release-assets
           archive=$(realpath release-assets/*.tgz)
           mkdir "$RUNNER_TEMP/install"
@@ -56,11 +64,17 @@ jobs:
         with:
           name: release-assets
           path: release-assets
+      - name: Verify release notes before publishing
+        shell: bash
+        run: |
+          node scripts/release-notes.mjs "$GITHUB_REF_NAME" > "$RUNNER_TEMP/expected-notes.md"
+          cmp "$RUNNER_TEMP/expected-notes.md" release-assets/RELEASE_NOTES.md
       - name: Publish verified archive to npm
         working-directory: release-assets
         shell: bash
         run: |
           sha256sum -c SHA256SUMS
+          channel=$(node ../scripts/release-channel.mjs "$GITHUB_REF_NAME")
           archive=( *.tgz )
           name=$(node -p "encodeURIComponent(require('../package.json').name)")
           version=${GITHUB_REF_NAME#v}
@@ -69,7 +83,7 @@ jobs:
           status=$(curl --silent --show-error --retry 3 --output "$RUNNER_TEMP/npm-version.json" --write-out '%{http_code}' "$metadata")
           case "$status" in
             200) test "$(jq -r '.dist.integrity' "$RUNNER_TEMP/npm-version.json")" = "$expected" ;;
-            404) npm publish "./${archive[0]}" --access public --provenance --registry=https://registry.npmjs.org ;;
+            404) npm publish "./${archive[0]}" --access public --tag "$channel" --provenance --registry=https://registry.npmjs.org ;;
             *) echo "Registry returned HTTP $status" >&2; exit 1 ;;
           esac
       - name: Publish GitHub Release
@@ -77,4 +91,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         working-directory: release-assets
         run: |
-          gh release create "$GITHUB_REF_NAME" *.tgz SHA256SUMS --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes "在 DeepSeek Harness 的「插件 → 添加插件」中输入 $(node -p "require('../package.json').name") 安装，也可下载本页的 .tgz。"
+          channel=$(node ../scripts/release-channel.mjs "$GITHUB_REF_NAME")
+          flags=()
+          if [ "$channel" != latest ]; then flags+=(--prerelease --latest=false); fi
+          gh release create "$GITHUB_REF_NAME" *.tgz SHA256SUMS "${flags[@]}" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md
