@@ -3,6 +3,66 @@ import { Icon, Tool } from '../studio/Tools'
 import { Preview } from '../studio/Preview'
 import { getProject, projects } from '../studio/library'
 import type { Deck } from '../studio/model'
+import { read, remove } from './storage'
+import { checkReport, pendingKey, sameDeck, unpackPending } from './formats'
+import type { Report } from './storage'
+
+// Records that a crash or forced close may have left behind: journaled edits
+// whose commit never landed, and reports whose audio arrived after the last save.
+export function Recovery({edit,review}:{edit:(project?:string)=>void;review:(id:string)=>void}){
+  const [found,setFound]=useState<{projects:{id:string;name:string}[];reports:{id:string;title:string}[]}>({projects:[],reports:[]})
+  const [busy,setBusy]=useState(false)
+  const [error,setError]=useState('')
+  useEffect(()=>{
+    let alive=true
+    void (async()=>{
+      const orphans:{id:string;name:string}[]=[]
+      for(const entry of await projects()){
+        const pending=unpackPending(await read<unknown>(pendingKey(entry.id)))
+        if(!pending)continue
+        try{
+          const saved=await getProject(entry.id)
+          if(pending.base===saved.revision&&!sameDeck(pending.draft,saved.draft))
+            orphans.push({id:entry.id,name:saved.draft.name})
+          else await remove(pendingKey(entry.id))
+        }catch{/* A corrupt project record is surfaced when opened, not silently deleted. */}
+      }
+      const stale:{id:string;title:string}[]=[]
+      for(const entry of (await read<{id:string;title:string}[]>('reports'))??[]){
+        try{
+          const report=await read<Report>(entry.id)
+          if(!report)continue
+          checkReport(report)
+          if(report.interrupted)stale.push(entry)
+        }catch{/* Unreadable reports stay listed in history. */}
+      }
+      if(alive)setFound({projects:orphans,reports:stale})
+    })().catch(()=>{})
+    return ()=>{alive=false}
+  },[])
+  if(!found.projects.length&&!found.reports.length)return null
+  const drop=async(id:string)=>{
+    setBusy(true);setError('')
+    try{
+      await remove(pendingKey(id))
+      setFound(prev=>({...prev,projects:prev.projects.filter(p=>p.id!==id)}))
+    }catch(e){setError(e instanceof Error?e.message:String(e))}
+    finally{setBusy(false)}
+  }
+  return <section className="coach-recovery" aria-label="恢复未保存内容">
+    <h2>发现未保存内容</h2>
+    {error&&<p role="alert">{error}</p>}
+    {found.projects.map(item=><div key={item.id} role="status">
+      <span>「{item.name}」有上次未写入的修改</span>
+      <button disabled={busy} onClick={()=>edit(item.id)}>找回</button>
+      <button disabled={busy} onClick={()=>void drop(item.id)}>丢弃</button>
+    </div>)}
+    {found.reports.map(item=><div key={item.id} role="status">
+      <span>「{item.title}」的录音比记录更新，可能异常中断</span>
+      <button disabled={busy} onClick={()=>review(item.id)}>打开回听</button>
+    </div>)}
+  </section>
+}
 
 export function Home({history,open,edit,review,loading,dragging}:{
   history:{id:string;title:string}[];open:()=>void;edit:(project?:string)=>void
@@ -25,6 +85,7 @@ export function Home({history,open,edit,review,loading,dragging}:{
     return ()=>{alive=false}
   },[])
   return <section className="coach-home">
+    <Recovery edit={edit} review={review}/>
     <header><h2>{recent.length?'最近项目':'开始汇报'}</h2>
       <div className="actions">
         <Tool icon="file" label="项目与导入" onClick={()=>edit()}/>

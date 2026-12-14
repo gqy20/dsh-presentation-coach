@@ -3,6 +3,7 @@ import { Button, IconChevronLeftOutlineMedium, IconPlayOutlineRegular, IconStopF
 import { ReportDetail } from '../client/components/SessionsDialog'
 import { createTranslate } from '../client/i18n'
 import { read, stamp, type Line, type Report } from './storage'
+import { checkReport } from './formats'
 import { openSavedDeck, Slide, type SlideDocument } from './slides'
 
 type Entry = {id: string; title: string}
@@ -125,6 +126,7 @@ function ArchivedRecording({id,revise}: {id:string;revise?:(page:number)=>void})
       const [r,file,blob] = await Promise.all([read<Report>(id),read<File>(id+':deck'),read<Blob>(id+':audio')])
       if (disposed) return
       if (!r || !file) throw new Error('本地报告或课件缺失')
+      checkReport(r)
       pdf = await openSavedDeck(file)
       if (disposed) { await pdf.destroy(); return }
       audio = blob ? URL.createObjectURL(blob) : ''

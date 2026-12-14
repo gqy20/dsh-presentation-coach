@@ -21,7 +21,7 @@ export type Line = {
   resolved?: boolean
   id: string; text: string; page: number; begin: number; end: number; question?: string; result?: string; evidence?: Evidence[]; sourceName?: string; error?: string; trace?: TraceEvent[] }
 type Visit = { page: number; at: number }
-export type Report = { studio?:import('../studio/model').Binding; id: string; title: string; lines: Line[]; visits: Visit[]; snapshot?: string }
+export type Report = { studio?:import('../studio/model').Binding; id: string; title: string; lines: Line[]; visits: Visit[]; snapshot?: string; format?: number; interrupted?: boolean }
 export function stamp(ms: number) {
   const seconds = Math.floor(ms / 1000)
   return [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, '0')).join(':')
@@ -65,5 +65,15 @@ export async function save(key: string, value: unknown) {
     tx.objectStore('local').put(value, key)
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error)
+    tx.onabort = () => reject(tx.error ?? Error('本地写入未完成'))
+  })
+}
+export async function remove(key: string) {
+  const db = await database
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('local','readwrite')
+    tx.objectStore('local').delete(key)
+    tx.oncomplete = () => resolve()
+    tx.onabort = () => reject(tx.error ?? Error('本地清理未完成'))
   })
 }

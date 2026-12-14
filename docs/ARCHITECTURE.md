@@ -43,7 +43,7 @@ flowchart LR
 
 ## 浏览器源码分区
 
-- `src/workspace/`：独立演讲工作区。`client.tsx` 为主状态机（打开课件、录音、追问、研读、复盘入口）；`storage.ts` 定义 IndexedDB 访问与 `Report/Line/TraceEvent` 类型；`snapshot.ts` 生成材料与规则的 SHA-256 快照；`hooks.ts`、`evidence.ts`、`definitions.ts` 以文本注入方式在构建期内联（见 `build.mjs` 的 define），保证展示与运行同源。
+- `src/workspace/`：独立演讲工作区。`client.tsx` 为主状态机（打开课件、录音、追问、研读、复盘入口）；`storage.ts` 定义 IndexedDB 访问与 `Report/Line/TraceEvent` 类型；`formats.ts` 负责项目格式信封、未保存日志与损坏判定；`snapshot.ts` 生成材料与规则的 SHA-256 快照；`hooks.ts`、`evidence.ts`、`definitions.ts` 以文本注入方式在构建期内联（见 `build.mjs` 的 define），保证展示与运行同源。
 - `src/studio/`：制作工作区。`model.ts` 定义项目/版本/页与节号规则；`library.ts` 负责项目持久化与乐观锁；`layout.ts` 排版与版面检查；`export.ts` 懒加载导出 PPTX；`agent.ts` 是宿主侧会话改稿桥（打包进 host.cjs，不在浏览器运行）；`LinkedSource.tsx`、`source.ts` 处理 Markdown 只读关联。
 - `src/client/`：旧版入口（DeckPanel 等），仍被 `src/pptx` 与旧回放使用，未进入当前构建入口。退役计划见 ROADMAP「清理旧入口」，不要在此基础上加新功能。
 - `src/pptx/`：PPTX 解包与 XML 解析，供课件导入与旧界面共用。
@@ -87,6 +87,8 @@ flowchart LR
 
 ### 试讲录音 → 字幕 → 追问
 
+录音期间每 15 秒把 WAV 与报告落盘一次，`interrupted` 标记在正常结束时清除；崩溃后至多丢失一个间隔，首页提示回听。
+
 1. 浏览器 `capture.js`（AudioWorklet）采集 16 kHz 单声道 PCM，`transport.ts` 按真实速率 POST 到宿主；同一份 PCM 在浏览器拼 WAV 留档。
 2. 宿主打开千问 realtime WebSocket（`qwen-audio-3.0-realtime-plus`，转写 `gummy-realtime-v1`），凭据取自 DSH 凭据服务或 `QIANWEN_API_KEY`/`DASHSCOPE_API_KEY`，只发千问域名，不回传、不落日志。
 3. 字幕定稿先写入报告原话，再触发追问（`enable_thinking:false`、≤180 tokens、15 s）。模型只见截至该句已展示页文本与已发生原话（`hooks.ts` 约束上下文）。模型失败只影响该条产出，音轨与字幕不受影响。
@@ -100,11 +102,12 @@ flowchart LR
 
 ### 存储
 
-浏览器 IndexedDB `presentation-coach-v1`（单 store `local`）：
+浏览器 IndexedDB `presentation-coach-v1`（单 store `local`）。项目以 `{format, data}` 信封存储（`workspace/formats.ts`），旧裸记录读取时升级、不回写；读取失败不改动原记录，更新格式拒绝打开。
 
 | 键 | 内容 |
 |---|---|
 | `studio:index` / `studio:project:<id>` | 项目列表与项目全量（草稿+版本），`library.ts` 用 revision 乐观锁单事务写入 |
+| `studio:pending:<id>` | 未提交草稿日志：编辑即写入、提交成功即清除，崩溃后据此找回；冲突合并以三方比对（基底=最后提交稿）自动采纳单方修改 |
 | `reports` / `<报告id>` | 试讲索引与 `Report`（原话、追问、研读、trace、绑定） |
 | `<id>:deck` `:audio` `:snapshot` `:notes` `:original` `:reference` | 原课件、录音 WAV、材料规则快照（SHA-256）、讲稿、文献原件 |
 | `followup-rule` | 讲者对本场追问规则的补充 |

@@ -7,6 +7,7 @@ import {
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { api, listen } from './transport'
 import { read, save, stamp, type Line, type Report } from './storage'
+import { checkReport, reportFormat } from './formats'
 import { Slide, draftSlides, openPdf, openSavedDeck, type SlideDocument } from './slides'
 import { Progress, useSessionWork } from './progress'
 import { Icon } from '../studio/Tools'
@@ -342,17 +343,28 @@ export function App({session}:{session?:import('../studio/Conversation').Session
   async function begin(file?: File) {
     if (!pdf || !deckFile.current || locked || readingMaterial) return
     setCanStop(false); setBusy(true); setError(''); setPartial(''); setStatus('连接千问实时识别…')
+    let spill: ReturnType<typeof setInterval> | undefined
     try {
       if ((await api('speech-status')).source === 'none') {
         setBusy(false); setStatus(''); setDefinition('speech'); setPane('settings'); return
       }
-      const r: Report = { id:crypto.randomUUID(), title, studio, lines:[], visits:[{page:currentPage.current,at:0}] }
+      const r: Report = { id:crypto.randomUUID(), title, studio, lines:[], visits:[{page:currentPage.current,at:0}], format:reportFormat, interrupted:true }
       const deck = deckFile.current
       const ref=materialFile.current, raw=original.current??deck
       const files=[{kind:'deck',file:deck},...(raw!==deck?[{kind:'original',file:raw}]:[]),...(ref?[{kind:'reference',file:ref}]:[])]
       const frozen=await snapshot(sourceList(texts,material,/\.pdf$/i.test(materialName)),files,rules,engine,studio)
       r.snapshot=frozen.sha256
       const keep = (audio: Blob) => { void save(r.id+':audio',audio).catch(warn); setAudioUrl(URL.createObjectURL(audio)) }
+      // Periodically persist the in-flight recording: a crash loses at most one interval.
+      let spilling = false
+      spill = setInterval(() => {
+        const snapshot = liveRecording.current
+        if (!snapshot || spilling) return
+        spilling = true
+        void save(r.id+':audio', snapshot())
+          .then(() => save(r.id, structuredClone(r)))
+          .catch(()=>{}).finally(() => { spilling = false })
+      }, 15000)
       stop.current = await listen(file,{
         ready:async () => {
           for(const {kind,file} of files) await save(r.id+':'+kind,file)
@@ -368,11 +380,12 @@ export function App({session}:{session?:import('../studio/Conversation').Session
         },
         caption:ev=>{ setPartial(ev.final?'':ev.text); onCaption(ev, caption => finalLine(r,caption)) },
         recording:keep, liveRecording: snapshot => { liveRecording.current = snapshot }, error:warn,
-        stopped:()=>{ liveRecording.current = undefined; started.current=0; stop.current=undefined; setBusy(false); setStatus('转写结束'); refresh(r) },
+        stopped:()=>{ clearInterval(spill); spill=undefined; r.interrupted=false; liveRecording.current = undefined; started.current=0; stop.current=undefined; setBusy(false); setStatus('转写结束'); refresh(r) },
       })
       setCanStop(true)
       if (!alive.current) await stop.current()
     } catch(e) {
+      clearInterval(spill)
       started.current=0; setBusy(false); setStatus('启动失败')
       if (e instanceof DOMException && e.name === 'NotAllowedError') setError('请允许 DSH 使用麦克风，或在「设置 → 材料」中选择示例音频。')
       else if (e instanceof DOMException && e.name === 'NotFoundError') setError('没有找到麦克风。请连接设备，或在「设置 → 材料」中选择示例音频。')
@@ -382,6 +395,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
   async function reopen(id: string) {
     const [r,f,a,savedNotes] = await Promise.all([read<Report>(id),read<File>(id+':deck'),read<Blob>(id+':audio'),read<string[]>(id+':notes')])
     if (!r || !f) throw new Error('本地记录不完整')
+    checkReport(r)
     const [frozen,raw,ref]=await Promise.all([read<Snapshot>(id+':snapshot'),read<File>(id+':original'),read<File>(id+':reference')])
     if(r.snapshot && (!frozen || frozen.sha256!==r.snapshot || JSON.stringify(r.studio)!==JSON.stringify(frozen.studio) ||
       r.lines.some(l=>l.snapshot!==r.snapshot || l.rules!==frozen.rules) ||

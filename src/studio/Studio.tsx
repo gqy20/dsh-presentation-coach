@@ -6,11 +6,12 @@ import { Progress, useSessionWork } from '../workspace/progress'
 import { FileMenu,Icon,Tool } from './Tools'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useConversation,textOf,type Session } from './Conversation'
-import { stamp, type Report } from '../workspace/storage'
-import { createProject, projects, getProject } from './library'
+import { read, remove, save, stamp, type Report } from '../workspace/storage'
+import { packPending, pendingKey, sameDeck, unpackPending } from '../workspace/formats'
+import { createProject, projects, getProject, Conflict } from './library'
 import {
   type Page, type Deck, type Project, type Binding, type Layout,
-  themes,layouts,blank,empty,bind,duration,splitPage,lines,noteSeconds,feedback,suggestions,
+  themes,layouts,blank,empty,bind,duration,splitPage,lines,noteSeconds,feedback,suggestions,diffDecks,mergeDecks,
   checkedPage,heading,sectionPattern,continuation,checkpoint,changePage,markdown,maxPages,uid
 } from './model'
 import { layout, draftPlanner } from './layout'
@@ -172,6 +173,9 @@ function Editor({source,detach,session,p:initial,initial:position,report,link,on
   },[session,expanded,proposal])
   const [saveStatus,status]=useState<'已保存'|'保存中…'|'未保存'>('已保存')
   const [saveError,fail]=useState('')
+  const [conflict,resolveConflict]=useState<{saved:Project;local:Project;base:Deck}>()
+  const [choices,pick]=useState<Record<string,'local'|'saved'>>({})
+  const [notice,setNotice]=useState('')
 
   const [undo,remember]=useState<Deck[]>([])
   const [redo,forward]=useState<Deck[]>([])
@@ -251,13 +255,36 @@ function Editor({source,detach,session,p:initial,initial:position,report,link,on
     status('保存中…')
     try{
       await queue.save(value)
+      await remove(pendingKey(value.id)).catch(()=>{})
       persisted.current=value
-      if(current.current===value){status('已保存');fail('');onSaved(value)}
+      if(current.current===value){status('已保存');fail('');resolveConflict(undefined);onSaved(value)}
     }catch(e){
+      if(e instanceof Conflict && current.current===value){
+        pick({})
+        resolveConflict({saved:e.saved,local:value,base:persisted.current.draft})
+      }
       if(current.current===value){status('未保存');fail(message(e))}
       throw e
     }
   }
+  // Recover an edit that was journaled but never committed (crash or forced close).
+  useEffect(()=>{
+    let mounted=true
+    void (async()=>{
+      const pending=unpackPending(await read<unknown>(pendingKey(initial.id)))
+      if(!pending||!mounted)return
+      if(pending.base!==initial.revision){await remove(pendingKey(initial.id));return}
+      if(sameDeck(pending.draft,initial.draft)){await remove(pendingKey(initial.id));return}
+      const recovered={...initial,draft:pending.draft}
+      fail('发现上次未保存的修改，已找回。确认后写入。')
+      status('未保存')
+      current.current=recovered
+      set(recovered)
+      select(pending.draft.pages.some(s=>s.id===id)?id:pending.draft.pages[0].id)
+      void save(pendingKey(initial.id),packPending(queue.base,recovered.draft)).catch(()=>{})
+    })().catch(()=>{})
+    return ()=>{mounted=false}
+  },[])
   useEffect(()=>{
     const drain=()=>{
       if(timeout.current)void flush(current.current).catch(()=>{})
@@ -282,9 +309,35 @@ function Editor({source,detach,session,p:initial,initial:position,report,link,on
       remember(prev=>[p.draft,...prev].slice(0,50));forward([])
     }
     setReflow('');current.current=next;set(next);status('保存中…')
+    // Journal first: closing events never carry the final durability guarantee.
+    void save(pendingKey(next.id),packPending(queue.base,next.draft)).catch(()=>{})
     clearTimeout(timeout.current)
     timeout.current=setTimeout(()=>void flush(next).catch(()=>{}),160)
 
+  }
+  async function settle(kind:'merge'|'copy'|'saved'){
+    if(!conflict)return
+    const {saved,local}=conflict
+    if(kind==='copy'){
+      const copy=await createProject({...local.draft,name:local.draft.name+'（副本）'})
+      onSaved(copy)
+      // The original project keeps the other window's saved draft; the copy holds local edits.
+      current.current=saved;persisted.current=saved
+      set(saved)
+      await remove(pendingKey(local.id)).catch(()=>{})
+      resolveConflict(undefined)
+      status('已保存')
+      setNotice('本地修改已另存为新项目「'+copy.draft.name+'」，可从项目菜单打开。')
+      return
+    }
+    const deck=kind==='saved'?saved.draft:mergeDecks(local.draft,saved.draft,choices,conflict.base)
+    const merged={...saved,draft:deck}
+    queue.reset(saved.revision)
+    resolveConflict(undefined)
+    current.current=merged;persisted.current=merged
+    set(merged);setReflow('')
+    if(!deck.pages.some(s=>s.id===id))select(deck.pages[0].id)
+    await flush(merged)
   }
   function edit(diff:Partial<Deck>){change({...p,draft:{...draft,...diff}})}
   function update(diff:Partial<Page>){
@@ -383,7 +436,27 @@ function Editor({source,detach,session,p:initial,initial:position,report,link,on
         if(!next.pages.some(s=>s.id===page.id))go(next.pages[Math.min(idx,next.pages.length-1)].id)
       }}/>}
     {reflow&&<small className="layout-result" role="status">{reflow}</small>}
+    {notice&&<div className="layout-result" role="status">{notice} <button onClick={()=>setNotice('')}>知道了</button></div>}
     {saveError&&<div role="alert">{saveError} <button onClick={()=>void run(()=>flush(p))}>重试保存</button></div>}
+    {conflict&&<section className="draft-conflict" aria-label="版本冲突">
+      <div className="draft-row draft-decision"><h2>另一窗口更新了此项目</h2>
+        <Button size="sm" variant="primary" className="draft-primary" onClick={()=>void run(()=>settle('merge'),'合并保存')}>合并保存</Button>
+        <Button size="sm" onClick={()=>void run(()=>settle('copy'),'另存副本')}>另存副本</Button>
+        <Button size="sm" onClick={()=>void run(()=>settle('saved'),'采用已保存稿')}>采用已保存稿</Button>
+      </div>
+      <p className="draft-detail">逐页选择保留哪一边；未勾选差异页时默认保留本地修改。另存副本会新建项目，原项目保持不变。</p>
+      {diffDecks(conflict.local.draft,conflict.saved.draft,conflict.base).map(diff=><div key={diff.id} className="draft-change">
+        <span>{diff.kind==='changed'?'两边都改过':diff.kind==='local-only'?'仅本地新增':'仅已保存稿有'}</span>
+        <span>{diff.title||'（无标题）'}</span>
+        {diff.kind==='changed'?<label>
+          <select aria-label={'选择保留 · '+(diff.title||diff.id)} value={choices[diff.id]??'local'}
+            onChange={e=>pick(prev=>({...prev,[diff.id]:e.currentTarget.value as 'local'|'saved'}))}>
+            <option value="local">保留本地</option>
+            <option value="saved">保留已保存</option>
+          </select>
+        </label>:<span>{diff.kind==='local-only'?'并入合并结果':'默认保留'}</span>}
+      </div>)}
+    </section>}
 
     {proposal ?
       <div className="draft-diff">

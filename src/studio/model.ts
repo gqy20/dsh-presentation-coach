@@ -11,7 +11,7 @@ export type Page = {
 }
 export type Deck = { name:string; pages:Page[]; theme:keyof typeof themes }
 export type Version = { id:string; date:number; reason:string; deck:Deck }
-export type Project = { id:string; revision:number; draft:Deck; versions:Version[] }
+export type Project = { id:string; revision:number; draft:Deck; versions:Version[]; schema?:number }
 export type Binding = { project:string; version:string; pages:string[] }
 export const uid = () => crypto.randomUUID()
 export const maxPages=100
@@ -76,6 +76,55 @@ export function bind(p:Project): Binding {
   const v=p.versions[0]
   if(!v) throw Error('请先保存试讲版本')
   return {project:p.id,version:v.id,pages:v.deck.pages.map(s=>s.id)}
+}
+
+export type PageDiff = { id:string; title:string; kind:'changed'|'local-only'|'saved-only' }
+const pageText = (p:Page) => JSON.stringify({...p, picture:p.picture?.data})
+// With a base draft, only pages both sides actually edited need a decision;
+// untouched local pages adopt the other window's edits automatically.
+export function diffDecks(local:Deck, saved:Deck, base?:Deck): PageDiff[] {
+  const localById=new Map(local.pages.map(p=>[p.id,p]))
+  const savedById=new Map(saved.pages.map(p=>[p.id,p]))
+  const baseById=new Map(base?.pages.map(p=>[p.id,p])??[])
+  const diffs:PageDiff[]=[]
+  for(const page of saved.pages){
+    const mine=localById.get(page.id)
+    if(!mine)diffs.push({id:page.id,title:page.title,kind:'saved-only'})
+    else if(pageText(mine)!==pageText(page)){
+      const prior=baseById.get(page.id)
+      if(!prior || pageText(mine)!==pageText(prior))
+        diffs.push({id:page.id,title:mine.title||page.title,kind:'changed'})
+    }
+  }
+  for(const page of local.pages)
+    if(!savedById.has(page.id))diffs.push({id:page.id,title:page.title,kind:'local-only'})
+  return diffs
+}
+// Merge onto the saved ordering. Local-only pages follow their local predecessor.
+// Header fields (name, theme) come from the local draft: it is the later edit.
+export function mergeDecks(local:Deck, saved:Deck, choices:Record<string,'local'|'saved'>, base?:Deck):Deck {
+  const localById=new Map(local.pages.map(p=>[p.id,p]))
+  const baseById=new Map(base?.pages.map(p=>[p.id,p])??[])
+  const savedIds=new Set(saved.pages.map(p=>p.id))
+  const pages:Page[]=[]
+  const placed=new Set<string>()
+  for(const page of saved.pages){
+    const mine=localById.get(page.id)
+    const prior=baseById.get(page.id)
+    const untouched=!!(mine&&prior&&pageText(mine)===pageText(prior))
+    const pick=choices[page.id]??(mine&&!untouched?'local':'saved')
+    if(mine && pick==='local'){pages.push(mine);placed.add(page.id)}
+    else if(pick==='saved'){pages.push(page);placed.add(page.id)}
+  }
+  for(const [i,page] of local.pages.entries()){
+    if(savedIds.has(page.id)||placed.has(page.id)||(choices[page.id]??'local')==='saved')continue
+    const anchor=local.pages.slice(0,i).reverse().find(p=>placed.has(p.id))
+    const at=anchor?pages.findIndex(p=>p.id===anchor.id)+1:pages.length
+    pages.splice(at,0,page)
+    placed.add(page.id)
+  }
+  if(!pages.length||pages.length>maxPages)throw Error('合并结果须有 1 至 100 页')
+  return {...local,pages}
 }
 export function feedback(report:Report|undefined, projectId:string, pageId:string):Line[] {
   const b=report?.studio

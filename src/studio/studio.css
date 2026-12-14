@@ -159,6 +159,11 @@
     margin:0 calc(-1 * var(--gutter));padding:12px var(--gutter);border-bottom:1px solid var(--stroke)}
   .draft-decision h2 {font-size:15px;font-weight:600;margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .draft-detail {margin-top:14px;color:var(--subtle);overflow-wrap:anywhere}
+  .draft-conflict {margin:10px var(--gutter);border:1px solid #e2ac24;border-radius:var(--coach-group);background:#fff8e6;padding:0 14px 12px;flex-shrink:0}
+  .draft-conflict .draft-decision {background:transparent;border-bottom-color:#ecd9a8}
+  .draft-conflict .draft-detail {margin-top:8px;font-size:13px}
+  .draft-conflict .draft-change {grid-template-columns:auto minmax(0,1fr) auto;border-top:1px solid #f0e3bd;padding:7px 0;font-size:13px}
+  .draft-conflict select {height:28px;font-size:13px}
   .draft-compare {margin:14px 0;background:#e3eae7}
   .draft-changes {display:grid;margin:12px 0;font-size:13px;background:white;border:1px solid var(--stroke);border-radius:var(--coach-group);padding:0 13px}
   .draft-change {padding:9px 0}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile, access } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { unexpectedFiles } from './package-files.mjs';
 
 const dir = resolve(process.argv[2], 'node_modules', '@gqy20/dsh-presentation-coach');
@@ -21,3 +21,16 @@ assert.equal(loaded.id, manifest.name);
 assert.equal(typeof loaded.factory, 'function');
 const sheet = loaded.meta().stylesheets['workspace-assets/client.css'];
 assert.equal(sheet.text(), await readFile(join(dir, 'workspace-assets/client.css'), 'utf8'));
+// Generated artifacts must match the current sources when the checkout is
+// present (CI). An extracted tarball alone carries no sources; skip there.
+const checkout = fileURLToPath(new URL('..', import.meta.url));
+try {
+  await access(join(checkout, 'src', 'workspace', 'launcher.ts'));
+} catch { process.exit(0); }
+const { createHash } = await import('node:crypto');
+const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+for (const name of ['client.js', 'host.cjs', 'studio.js', 'pdf.js', 'client.css', 'capture.js', 'worker.mjs', 'import-powerpoint.ps1']) {
+  const packaged = await readFile(join(dir, 'workspace-assets', name));
+  const rebuilt = await readFile(join(checkout, 'workspace-assets', name));
+  assert.equal(digest(packaged), digest(rebuilt), '发布产物与当前源码构建不一致：workspace-assets/' + name);
+}

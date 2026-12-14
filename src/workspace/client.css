@@ -384,6 +384,12 @@
   .coach-time {font-variant-numeric:tabular-nums;color:#773a31;gap:6px}
   .coach-time:before {content:'';background:#c94e42;width:7px;height:7px;border-radius:50%}
   .coach-home {width:min(100%,1060px);margin:0 auto;padding:clamp(16px,5cqw,58px) 0 30px;overflow:auto}
+  .coach-recovery {margin-bottom:24px;border:1px solid #e2ac24;border-radius:14px;background:#fff8e6;padding:14px 18px}
+  .coach-recovery h2 {font-size:16px;margin-bottom:8px;color:#795400}
+  .coach-recovery div {display:flex;align-items:center;gap:10px;padding:6px 0;flex-wrap:wrap}
+  .coach-recovery span {flex:1;min-width:200px;overflow-wrap:anywhere}
+  .coach-recovery button {border:1px solid #d9c58e;padding:4px 12px;font-size:13px;background:white}
+  .coach-recovery button:hover {background:#fdf3d7}
   .coach-home header {justify-content:space-between;margin-bottom:20px;flex-wrap:wrap}
   .coach-home h2 {font-size:clamp(18px,2.4cqw,24px);font-weight:600}
   .coach-home button {cursor:pointer;font:inherit;color:inherit;border:0;background:none;border-radius:var(--coach-control)}

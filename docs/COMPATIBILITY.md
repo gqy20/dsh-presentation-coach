@@ -38,12 +38,12 @@
 
 | 存储 | 版本标识 | 兼容策略 |
 |---|---|---|
-| IndexedDB | 库名 `presentation-coach-v1`，库版本 1 | 项目读取时经 `normalizePage` 升级旧页结构 |
+| IndexedDB | 库名 `presentation-coach-v1`，库版本 1 | 项目带 `{format:1}` 信封（`workspace/formats.ts`），旧裸记录读取时升级不回写；更新格式拒绝打开 |
 | 试讲快照 | `Snapshot.version: 2` | 重开时复验材料与规则 SHA-256，失败仍可回听 |
 | 规则覆盖 | `rules.json` `version: 1` | 只影响之后的发生，历史事件关联当时快照 |
 | 旧版磁盘报告 | `<DSH_HOME>/talk-lab/` | 保留可读，从「记录」打开；不迁移不重写 |
 
-项目、快照与录音的独立格式版本和升级路径尚未建立，属 ROADMAP P0「异常退出恢复」。
+项目格式版本与未保存日志已建立；快照沿用 `version:2` 复验，录音以 `interrupted` 标记异常中断。真实窗口崩溃与迁移中断演练仍属 ROADMAP P0「异常退出恢复」。
 
 ## 材料边界
 
