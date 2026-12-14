@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Hints } from '../workspace/Home'
 import { Progress, useSessionWork } from '../workspace/progress'
+import { FileMenu,Icon,Tool } from './Tools'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useConversation,textOf,type Session } from './Conversation'
 import { stamp, type Report } from '../workspace/storage'
@@ -14,6 +16,7 @@ import { Preview } from './Preview'
 import { newDraft, readProject, download, makeDeck, picture, DraftQueue } from './actions'
 
 type Props={
+  projectId?:string
   session?:Session
   onClose:()=>void
   onRehearse:(file:File,link:Binding)=>Promise<void>
@@ -31,7 +34,10 @@ function InputFile({label,accept,multiple,directory,onPick}:{label:string;accept
       const files=Array.from(e.currentTarget.files??[]);e.currentTarget.value=''
       if(files.length)onPick(files)
     }}/>
-    <button type="button" onClick={()=>input.current?.click()}>{label}</button>
+    <button type="button" className="draft-import" aria-label={label}
+      data-tip={label==='导入'?'导入 Markdown / JSON':label} onClick={()=>input.current?.click()}>
+      <Icon size={19} name={label==='导入'?'upload':label==='导入课程目录'?'folderIn':'photo'}/>
+    </button>
   </>
 }
 
@@ -54,7 +60,8 @@ export function Studio(props:Props){
     void run(async()=>{
       const entries=await projects()
       setList(entries)
-      const id=props.link?.project??(props.session?sessionStorage.getItem('ppt-project:'+props.session.sessionId):entries[0]?.id)
+      if(props.projectId==='new'){await create(empty());return}
+      const id=props.projectId==='choose'?undefined:props.projectId??props.link?.project??(props.session?sessionStorage.getItem('ppt-project:'+props.session.sessionId):entries[0]?.id)
       if(id) setSelected(await getProject(id))
     })
   },[])
@@ -65,21 +72,24 @@ export function Studio(props:Props){
     const p=await createProject(d)
     setSelected(p); setList(await projects())
   }
-  const picker=<div className="draft-actions">
-    <select aria-label="切换项目" value={selected?.id??''} onChange={e=>{
+  const picker=<div className="draft-picker">
+    {list.length>0&&<label>本机项目<select aria-label="切换项目" value={selected?.id??''} onChange={e=>{
       const id=e.currentTarget.value
       void run(async()=>setSelected(await getProject(id)))
     }}>
       {!selected && <option value="" disabled>本机项目</option>}
       {list.map(it=><option key={it.id} value={it.id}>{it.id===selected?.id ? selected.draft.name : it.name}</option>)}
-    </select>
-    <button onClick={()=>void run(()=>create(empty()))}>新建</button>
+    </select></label>}
+    <div className="draft-entry-actions">
+    <button className="draft-new" onClick={()=>void run(()=>create(empty()))}><Icon name="add"/>新建项目</button>
     <InputFile label="导入" accept=".md,.json" multiple onPick={files=>void run(async()=>create(await readProject(files)),'导入汇报')}/>
     <InputFile label="导入课程目录" accept="" directory multiple onPick={files=>void run(async()=>create(await readProject(files)),'读取课程与配图')}/>
+    </div>
     {props.current&&!props.link&&<button title="只提取已识别的文字和备注，图片、样式与动画不会复制"
       onClick={()=>void run(()=>create(props.current!))}>从课件提取文字</button>}
   </div>
   return <div className="draft-studio">
+    <Hints/>
     <Progress text={busy?operation:''}/>
     {error&&<div role="alert">{error}</div>}
     {selected?<Editor key={selected.id} {...props} p={selected} busy={busy} run={run} picker={picker}
@@ -89,11 +99,11 @@ export function Studio(props:Props){
        }}/>:
     <div className="draft-welcome">
       {!props.session&&<button aria-label="返回演讲" onClick={props.onClose}>‹ 返回演讲</button>}
-      <h1>制作汇报</h1>
-      {busy?<p>正在读取本机项目…</p>:<>
-        <p>新建一份汇报，或导入 Markdown、项目 JSON。内容保存在本机。</p>
-        {props.session?<p>选定项目后，当前页会关联到本次 DSH 对话。可点击输入框旁的页码解除关联。</p>:<p>在 DSH 会话顶部点「PPT 制作」，即可边对话边改稿。已有课件也可提取文字另建草稿。</p>}
+      {!busy&&<>
+        <div className="draft-welcome-mark"><Icon name="play" size={26}/></div>
+        <h1>制作汇报</h1>
         {picker}
+        <p>{props.session?'当前页将关联到左侧对话。':'在会话右栏打开「PPT 制作」即可对话改稿。'}</p>
       </>}
     </div>}
   </div>
@@ -108,14 +118,31 @@ function Editor({session,p:initial,initial:position,report,link,onClose,onRehear
   const [id,select]=useState(()=>link?.project===p.id && p.draft.pages.some(s=>s.id===link.pages[position-1])?
     link.pages[position-1]:p.draft.pages[0].id)
   const fields=useRef<HTMLDivElement>(null)
+  useEffect(()=>{
+    if(session)return
+    fields.current?.parentElement?.querySelector('.draft-pages [aria-current=page]')?.scrollIntoView({block:'nearest',inline:'nearest'})
+  },[id,session])
   const [tab,setTab]=useState<'edit'|'review'|'versions'>(report?.studio?.project===initial.id?'review':'edit')
   const [proposal,preview]=useState<Proposal>()
   const [compare,setCompare]=useState<'prior'|'next'|'both'>('next')
   const [generation,reset]=useState(0)
-  const [expanded,expand]=useState(!session)
+  const [expanded,expand]=useState(!session||report?.studio?.project===initial.id)
   useEffect(()=>{
-    if(session&&expanded)fields.current?.scrollIntoView({block:'nearest'})
-  },[expanded,session])
+    if(fields.current)fields.current.scrollTop=0
+  },[tab,expanded,session])
+  // Desktop reserves a scrollbar gutter in the editor, while the Web shell may overlay it.
+  useEffect(()=>{
+    const panel=fields.current
+    if(!session||!expanded||proposal||!panel)return
+    const align=()=>{
+      const gutter=(panel.offsetWidth-panel.clientWidth)+'px'
+      if(panel.style.getPropertyValue('--scrollbar')!==gutter)panel.style.setProperty('--scrollbar',gutter)
+    }
+    align()
+    const observer=new ResizeObserver(align)
+    observer.observe(panel)
+    return ()=>observer.disconnect()
+  },[session,expanded,proposal])
   const [saveStatus,status]=useState('已保存')
   const [saveError,fail]=useState('')
 
@@ -130,7 +157,6 @@ function Editor({session,p:initial,initial:position,report,link,onClose,onRehear
   const total=draft.pages.reduce((sum,x)=>sum+x.seconds,0)
   const audit=layout(draft,idx)
   const invalid=problems(draft)
-  const frozen=busy || !!proposal
   useSessionWork(session,'candidate',proposal?'第 '+(proposal.index+1)+' 页 · 改稿待确认':'','attention')
   const pendingSave=saveStatus!=='已保存'
   const sections=numbers(draft)
@@ -153,12 +179,12 @@ function Editor({session,p:initial,initial:position,report,link,onClose,onRehear
       })
       setCompare('next')
       preview({deck:changePage(draft,original,pages),index:answer.index,count:pages.length,
-        reason:answer.reason,native:true,detail:'仅替换发送消息时选中的页面。可在对话中继续修改候选。'})
+        reason:answer.reason,native:true})
     }catch(e){fail(message(e))}
   })
   async function flush(value:Project){
-    timeout.current=undefined
     clearTimeout(timeout.current)
+    timeout.current=undefined
     status('保存中…')
     try{
       await queue.save(value)
@@ -219,51 +245,71 @@ function Editor({session,p:initial,initial:position,report,link,onClose,onRehear
     change({...p,draft:target},false)
     if(!target.pages.some(t=>t.id===id))go(target.pages[Math.min(idx,target.pages.length-1)].id)
   }
+  const notesField=<label className="draft-notes">
+          <span className="draft-notes-head">讲稿
+            <small title="按每分钟 180 字估算，右侧为计划时长" data-over={noteSeconds(page)>page.seconds}>
+              <Icon name="clock" size={14}/>{page.notes.trim()&&<>预计 {stamp(noteSeconds(page)*1000)} · </>}计划 {stamp(page.seconds*1000)}
+            </small>
+          </span>
+          <textarea aria-label="讲者备注" value={page.notes} maxLength={16000} rows={4} placeholder="写下这页要讲的话" onChange={e=>update({notes:e.target.value})}/>
+        </label>
   const beforeIndex=proposal?.native?proposal.index:idx
   const before=draft.pages[beforeIndex]
   const after=proposal?.deck.pages[proposal.index]
   return <div ref={binding.anchor} className={'draft-editor'+(session?' draft-native':'')+(expanded?' expanded':'')}>
-    <header className="draft-toolbar">
-      {!session&&<button aria-label="返回演讲" disabled={busy||!!proposal} onClick={()=>void run(async()=>{
+    {!proposal&&<header className="draft-toolbar">
+      {!session&&<Tool icon="left" label="返回演讲" disabled={busy} onClick={()=>void run(async()=>{
         if(pendingSave)await flush(p)
         onClose()
-      })}>‹ 返回演讲</button>}
-      {binding.button}
-      <fieldset disabled={frozen||pendingSave}>{picker}</fieldset>
-      {!session&&<small className="draft-route">对话改稿请在会话右栏打开「PPT 制作」</small>}
-      <span className="draft-state" role="status">{busy?'':saveStatus}</span>
+      })}/>}
+      <FileMenu disabled={busy}>
+        <fieldset disabled={pendingSave}>{picker}</fieldset>
+        <div className="draft-pop-group">
+          <button onClick={()=>{change(checkpoint(p,'手动保存'),false);setTab('versions');expand(true)}}>存为版本</button>
+          <button aria-label="导出项目" onClick={()=>download(draft,JSON.stringify(draft),'.json')}>导出项目 <small>JSON · 含配图</small></button>
+          <button aria-label="导出 Markdown" onClick={()=>download(draft,markdown(draft),'.md')}>导出 Markdown <small>仅文字</small></button>
+        </div>
+      </FileMenu>
+      <input className="draft-name" aria-label="项目名" title={draft.name+' · 点击重命名'} disabled={busy}
+        placeholder="项目名" maxLength={120} value={draft.name} onChange={e=>edit({name:e.target.value})}/>
+      <span className="draft-state" role="status" aria-label={saveStatus} title={saveStatus}>
+        {!busy&&(!pendingSave?<><Icon name="tick" size={14}/></>:saveStatus)}
+      </span>
       <div className="draft-actions">
-        <button disabled={frozen} onClick={()=>{change(checkpoint(p,'手动保存'),false);setTab('versions');expand(true)}}>存为版本</button>
-        <Button size="sm" disabled={frozen} onClick={()=>void run(()=>output(false),'生成 PPTX')}>导出 PPTX</Button>
-        <Button size="sm" variant="primary" disabled={frozen} onClick={()=>void run(()=>output(true),'准备试讲与讲者备注')}>进入试讲</Button>
+        <Button size="sm" className="draft-export" aria-label="导出 PPTX" data-tip="导出 PPTX" icon={<Icon name="export"/>}
+          disabled={busy} onClick={()=>void run(()=>output(false),'生成 PPTX')}/>
+        <Button size="sm" className="draft-primary" aria-label="进入试讲" variant="primary" disabled={busy}
+          icon={<Icon name="play"/>} onClick={()=>void run(()=>output(true),'准备试讲')}>试讲</Button>
       </div>
-    </header>
+    </header>}
     {saveError&&<div role="alert">{saveError} <button onClick={()=>void run(()=>flush(p))}>重试保存</button></div>}
 
     {proposal ?
       <div className="draft-diff">
-        <div className="draft-row"><h2>{proposal.reason}</h2>
+        <div className="draft-row draft-decision"><h2>{proposal.native?'第 '+(proposal.index+1)+' 页 · '+sections[proposal.index]:proposal.reason}</h2>
           <button onClick={()=>{reset(x=>x+1);preview(undefined)}}>取消</button>
-          <Button size="sm" variant="primary" onClick={()=>accept(proposal)}>接受修改</Button>
+          <Button size="sm" variant="primary" className="draft-primary" onClick={()=>accept(proposal)}>接受修改</Button>
         </div>
-        {proposal.detail&&<p>{proposal.detail}</p>}
+        {proposal.detail&&<p className="draft-detail">{proposal.detail}</p>}
         {proposal.native&&after&&<>
           <div className="draft-tabs draft-compare">
             <button aria-pressed={compare==='prior'} onClick={()=>setCompare('prior')}>原稿</button>
             <button aria-pressed={compare==='next'} onClick={()=>setCompare('next')}>候选稿</button>
             <button aria-pressed={compare==='both'} onClick={()=>setCompare('both')}>并排对照</button>
           </div>
-          {before.title!==after.title&&<div className="draft-change"><del>{before.title}</del><strong>{after.title}</strong></div>}
-          {before.seconds!==after.seconds&&<div className="draft-change"><del>{duration(before.seconds)}</del><strong>{duration(after.seconds)}</strong></div>}
+          {(before.title!==after.title || before.seconds!==after.seconds)&&<div className="draft-changes">
+            {before.title!==after.title&&<div className="draft-change"><span>标题</span><del>{before.title}</del><Icon name="right" size={14}/><strong>{after.title}</strong></div>}
+            {before.seconds!==after.seconds&&<div className="draft-change"><span>时长</span><del>{stamp(before.seconds*1000)}</del><Icon name="right" size={14}/><strong>{stamp(after.seconds*1000)}</strong></div>}
+          </div>}
         </>}
         <div className="draft-pair" data-compare={proposal.native?compare:undefined}>
           {[draft,proposal.deck].map((d,i)=><section key={i}>
-            <h3>{i?'修改后':'当前版本'} · {d.pages.length} 页</h3>
+            {(!proposal.native||compare==='both')&&<h3>{i?'候选稿':'原稿'}{draft.pages.length!==proposal.deck.pages.length?' · '+d.pages.length+' 页':''}</h3>}
             {(i?d.pages.slice(proposal.index,proposal.index+proposal.count):[draft.pages[beforeIndex]]).map((s,k)=>{
               const n=i?proposal.index+k:beforeIndex
               return <div key={s.id}><Preview deck={d} index={n}/>
                 {layout(d,n).errors.map(e=><p key={e} role="alert">{e}</p>)}
-                <h4>讲稿 · {duration(s.seconds)}</h4><p>{s.notes||'未填写'}</p>
+                {s.notes&&<><h4>讲稿{(!proposal.native||compare==='both')&&<small><Icon name="clock" size={13}/>{stamp(s.seconds*1000)}</small>}</h4><p>{s.notes}</p></>}
               </div>
             })}
           </section>)}
@@ -272,54 +318,67 @@ function Editor({session,p:initial,initial:position,report,link,onClose,onRehear
     <fieldset className="draft-grid" disabled={busy}>
       <nav className="draft-nav" aria-label="页面大纲">
         <div className="draft-row"><strong>大纲 · {draft.pages.length} 页</strong>
-          <button disabled={draft.pages.length>=maxPages} onClick={()=>insert(false)}>＋ 加页</button>
+          <button aria-label="加页" disabled={draft.pages.length>=maxPages} onClick={()=>insert(false)}><Icon name="add"/></button>
         </div>
         <div className="draft-pages">
-          {draft.pages.map((s,i)=><button key={s.id} aria-current={s.id===page.id?'page':undefined} onClick={()=>go(s.id)}>
-            <b>{String(i+1).padStart(2,'0')}</b><span>{sections[i]}　{s.title||'未命名页'}
-            <small>{layouts[s.layout]} · {stamp(s.seconds*1000)} {layout(draft,i).errors.length?'· 待调整':''}
+          {draft.pages.map((s,i)=><button key={s.id} title={s.title||'未命名页'} aria-label={'第 '+(i+1)+' 页 '+s.title} aria-current={s.id===page.id?'page':undefined} onClick={()=>go(s.id)}>
+            <b>{i+1}</b><span><Preview deck={draft} index={i}/>
+            <small>{stamp(s.seconds*1000)} {layout(draft,i).errors.length?'· 待调整':''}
               {feedback(report,p.id,s.id).length?' · 有发言':''}</small></span>
           </button>)}
         </div>
-        <small>预计总时长 {duration(total)}</small>
+        <small><Icon name="clock" size={14}/>预计 {duration(total)}</small>
       </nav>
 
       <div className="draft-main">
-        <div className="draft-row">
-          <input className="draft-name" aria-label="项目名" maxLength={120} value={draft.name} onChange={e=>edit({name:e.target.value})}/>
-          <select aria-label="主题" value={draft.theme} onChange={e=>edit({theme:e.target.value as Deck['theme']})}>
-            {Object.entries(themes).map(([k,v])=><option value={k} key={k}>{v}</option>)}
-          </select>
-          <button disabled={!undo.length} onClick={()=>history(true)}>撤销</button>
-          <button disabled={!redo.length} onClick={()=>history(false)}>重做</button>
+        <div className="draft-tools">
+          <div className="draft-actions">
+            {binding.button}
+            <label className="draft-theme" title="主题">
+              <i data-theme={draft.theme} aria-hidden="true"/>
+              <span>{themes[draft.theme]}</span><Icon name="down" size={13}/>
+              <select aria-label="主题" value={draft.theme} onChange={e=>edit({theme:e.target.value as Deck['theme']})}>
+                {Object.entries(themes).map(([k,v])=><option value={k} key={k}>{v}</option>)}
+              </select>
+            </label>
+          </div>
+          <div className="draft-turn">
+            <Tool label="上一张" icon="left" disabled={!idx} onClick={()=>go(draft.pages[idx-1].id)}/>
+            <label className="draft-jump" title="跳转到幻灯片">
+              <b>{idx+1}</b> / {draft.pages.length}<Icon name="down" size={12}/>
+              <select aria-label="选择幻灯片" value={page.id} onChange={e=>go(e.target.value)}>
+                {draft.pages.map((s,i)=><option key={s.id} value={s.id}>{i+1}　{sections[i]} {s.title||'未命名页'}</option>)}
+              </select>
+            </label>
+            <Tool label="下一张" icon="right" disabled={idx===draft.pages.length-1} onClick={()=>go(draft.pages[idx+1].id)}/>
+          </div>
+          <div className="draft-actions">
+            <Tool label="撤销" icon="undo" disabled={!undo.length} onClick={()=>history(true)}/>
+            <Tool label="重做" icon="redo" disabled={!redo.length} onClick={()=>history(false)}/>
+            {session&&<button className="draft-add" aria-label="加页" onClick={()=>{insert(false);expand(true)}} disabled={draft.pages.length>=maxPages}>
+              <Icon name="add"/>
+            </button>}
+          </div>
         </div>
-        {session&&<div className="draft-turn">
-          <button aria-label="上一张" disabled={idx===0} onClick={()=>go(draft.pages[idx-1].id)}>‹</button>
-          <select aria-label="选择幻灯片" value={page.id} onChange={e=>go(e.target.value)}>
-            {draft.pages.map((s,i)=><option key={s.id} value={s.id}>{i+1} / {draft.pages.length}　{sections[i]}　{s.title||'未命名页'}</option>)}
-          </select>
-          <button aria-label="下一张" disabled={idx===draft.pages.length-1} onClick={()=>go(draft.pages[idx+1].id)}>›</button>
-          <button onClick={()=>{insert(false);expand(true)}} disabled={draft.pages.length>=maxPages}>＋ 加页</button>
-        </div>}
         <div className="draft-paper"><Preview deck={draft} index={idx}/></div>
-        <div className="draft-row">
-          <small>第 {idx+1} 页 · {layouts[page.layout]}</small>
-          {session&&<button aria-expanded={expanded} onClick={()=>expand(!expanded)}>{expanded?'收起编辑':'编辑与版本'}</button>}
-          <button disabled={idx===0} onClick={()=>move(-1)}>上移</button>
-          <button disabled={idx===draft.pages.length-1} onClick={()=>move(1)}>下移</button>
-          <button disabled={draft.pages.length>=maxPages} onClick={()=>insert(true)}>复制</button>
-          <button disabled={draft.pages.length===1} onClick={()=>{
-            edit(changePage(draft,page,[]));go(draft.pages[idx+1]?.id??draft.pages[idx-1].id)
-          }}>删除页</button>
+        <div className="draft-pagebar">
+          {session?<button className="draft-expand" aria-label={expanded?'收起编辑':'编辑与版本'} title={expanded?'收起编辑':'编辑、试讲反馈与版本'}
+            aria-expanded={expanded} onClick={()=>expand(!expanded)}><Icon name="edit"/><Icon name="down" size={13}/></button>:
+            <span className="draft-layout"><Icon name="slide"/>{layouts[page.layout]}</span>}
+          <div className="draft-actions" role="group" aria-label="页面操作">
+            <Tool label="上移" icon="up" disabled={idx===0} onClick={()=>move(-1)}/>
+            <Tool label="下移" icon="lower" disabled={idx===draft.pages.length-1} onClick={()=>move(1)}/>
+            <Tool label="复制" icon="copy" disabled={draft.pages.length>=maxPages} onClick={()=>insert(true)}/>
+            <Tool label="删除页" icon="trash" disabled={draft.pages.length===1} onClick={()=>{
+              edit(changePage(draft,page,[]));go(draft.pages[idx+1]?.id??draft.pages[idx-1].id)
+            }}/>
+          </div>
         </div>
-        <label className="draft-notes">讲者备注
-          <small>按每分钟 180 字估算，约 {duration(noteSeconds(page))}</small>
-          <textarea aria-label="讲者备注" value={page.notes} maxLength={16000} rows={4} placeholder="写下这一页要讲的话，导出时会进入 PowerPoint 备注。" onChange={e=>update({notes:e.target.value})}/>
-        </label>
+        {(!session||!expanded)&&notesField}
         {audit.errors.length>0&&<p role="alert">{audit.errors.join(' · ')}</p>}
-        {audit.warnings.length>0&&<small>{audit.warnings.join(' · ')}</small>}
-        {invalid.length>0&&<details><summary>导出前还有 {invalid.length} 处需要调整</summary>
-          {invalid.map(s=><p key={s}>{s}</p>)}</details>}
+        {audit.warnings.length>0&&<small className="draft-warning">{audit.warnings.join(' · ')}</small>}
+        {invalid.length>audit.errors.length&&<details><summary>其他页面 · {invalid.length-audit.errors.length} 处待调整</summary>
+          {invalid.filter(s=>!s.startsWith('第 '+(idx+1)+' 页 · ')).map(s=><p key={s}>{s}</p>)}</details>}
       </div>
       <div ref={fields} className="draft-side">
         <div className="draft-tabs">
@@ -329,28 +388,36 @@ function Editor({session,p:initial,initial:position,report,link,onClose,onRehear
         </div>
         {tab==='edit'?<>
           <div className="draft-fields">
-            <label>版式<select value={page.layout} onChange={e=>update({layout:e.target.value as Layout})}>
-              {Object.entries(layouts).map(([k,v])=><option key={k} value={k}>{v}</option>)}
-            </select></label>
-            <label>预计秒数<input type="number" min="1" max="3600" value={page.seconds||''}
+            <div className="layout-options" role="group" aria-label="版式">
+              {Object.entries(layouts).map(([k,v])=><button key={k} aria-label={v} aria-pressed={k===page.layout}
+                onClick={()=>update({layout:k as Layout})}>
+                <svg viewBox="0 0 72 40" width="72" aria-hidden="true">
+                  {k==='cover'?<><rect x="13" y="15" width="46" height="4"/><rect x="23" y="24" width="26" height="2"/></>:
+                  <><rect x="7" y="6" width="32" height="3"/>
+                  {k==='compare'?<><rect x="7" y="14" width="27" height="20" opacity=".42"/><rect x="38" y="14" width="27" height="20" opacity=".42"/></>:
+                  <>{k==='figure'&&<path d="M7 14h28v20H7zM8 31l8-8 5 5 5-6 8 9" fillRule="evenodd" opacity=".5"/>}
+                  {[14,22,30].map(y=><rect key={y} x={k==='figure'?40:7} y={y} width={k==='figure'?25:58} height="3" opacity=".55"/>)}</>}
+                  </>}
+                </svg>
+              </button>)}
+            </div>
+            <label>时长（秒）<input aria-label="预计秒数" type="number" min="1" max="3600" value={page.seconds||''}
               onChange={e=>update({seconds:Number(e.currentTarget.value)})}/></label>
-          </div>
-          <div className="draft-fields">
-            <label>标题编号<select aria-label="编号方式" value={page.section!==undefined?'manual':page.chapter?'chapter':page.group?'group':'auto'} onChange={e=>{
+            <label>编号方式<select aria-label="编号方式" value={page.section!==undefined?'manual':page.chapter?'chapter':page.group?'group':'auto'} onChange={e=>{
               const mode=e.currentTarget.value
               const prior=draft.pages[idx-1]
               update({chapter:mode==='chapter'?true:undefined,group:mode==='group'&&prior&&!prior.section?prior.group||prior.id:undefined,
                 section:mode==='manual'?sections[idx]:mode==='group'&&prior?.section?prior.section:undefined})
             }}>
               <option value="auto">自动递增</option>
-              <option value="chapter" disabled={idx===0}>从此页新章</option>
+              <option value="chapter" disabled={idx===0}>开启新章</option>
               <option value="group" disabled={idx===0}>沿用上一节</option>
               <option value="manual">指定节号</option>
             </select></label>
-            <label>章.节<input aria-label="标题节号" readOnly={page.section===undefined} value={page.section??sections[idx]}
+            <label>节号<input aria-label="标题节号" readOnly={page.section===undefined} value={page.section??sections[idx]}
               maxLength={7} placeholder="2.3" onChange={e=>update({section:e.target.value})}/></label>
           </div>
-          <label>页面标题<input maxLength={160} value={page.title} placeholder="这页要讲清什么？"
+          <label>标题<input aria-label="页面标题" maxLength={160} value={page.title} placeholder="这页要讲清什么？"
             onChange={e=>update({title:e.target.value})} onBlur={e=>{const h=heading(e.target.value);if(h.section)update({...h,chapter:undefined,group:undefined})}}/></label>
           {page.layout==='figure'&&<div className="draft-row">
             <InputFile label={page.picture?'更换图片':'添加图片'} accept="image/png,image/jpeg" onPick={files=>void run(async()=>update({picture:await picture(files[0])}))}/>
@@ -358,51 +425,43 @@ function Editor({session,p:initial,initial:position,report,link,onClose,onRehear
           </div>}
           <label>{page.layout==='cover'?'副标题':'正文'}
             <textarea aria-label={page.layout==='cover'?'副标题':'正文'} rows={5} maxLength={8000} value={page.body}
-              placeholder={page.layout==='compare'?'分两行写，例如\n观察：记录到了什么\n推断：证据支持什么':'每行一条，不用手动编号'}
+              placeholder={page.layout==='compare'?'分两行写，例如\n观察：记录到了什么\n推断：证据支持什么':'每行一条，自动编号'}
               onChange={e=>update({body:e.target.value})}/>
           </label>
-          {page.imageRef && !page.picture&&<small>原稿配图 {page.imageRef.split('/').pop()}。可切换图文版式手动补图。</small>}
-          {page.layout==='compare'&&<small>左右栏各一行，用中文冒号分隔标签和内容。</small>}
+          {page.imageRef && !page.picture&&<small>原稿配图 {page.imageRef.split('/').pop()}。请用图文版式补图。</small>}
+          {page.layout==='compare'&&page.body.trim()&&!page.body.includes('：')&&<small>用「标签：内容」设置栏标题。</small>}
+          {session&&expanded&&notesField}
           <label>来源<input maxLength={500} placeholder="图号、文献或 DOI" value={page.source} onChange={e=>update({source:e.target.value})}/></label>
-          <button disabled={lines(page).length<2 || draft.pages.length>=maxPages || page.layout==='figure'}
-            onClick={()=>propose(splitPage(page),'按要点拆成两页','讲稿保留在第一页，请为续页补充讲稿。')}>拆成两页并预览</button>
+          <button aria-label="拆成两页并预览" disabled={lines(page).length<2 || draft.pages.length>=maxPages || page.layout==='figure'}
+            onClick={()=>propose(splitPage(page),'拆分预览','讲稿保留在第一页。')}>预览拆页</button>
         </>:tab==='review'?<>
-          {original&&<small>试讲版本 · {new Date(original.date).toLocaleString()}<br/>按片号关联，移动页面后仍可查看。</small>}
-          {!speech.length&&<p>{report?.studio?.project===p.id?'本页暂无发言，请选择有发言的页面。':'从此项目进入试讲，停止录音后返回制作。查看往期反馈时，请从「记录」打开报告后进入制作。'}</p>}
+          {original&&<small>试讲版本 · {new Date(original.date).toLocaleString()}</small>}
+          {!speech.length&&<p>{report?.studio?.project===p.id?'本页暂无发言。':'录音结束后显示反馈。'}</p>}
           {speech.map(l=><div className="draft-feedback" key={l.id}>
-            <small>{stamp(l.begin)} · 试讲时第 {l.page} 页</small>
+            <small>{stamp(l.begin)}{l.page!==idx+1&&' · 原第 '+l.page+' 页'}</small>
             <p>{l.text}</p>
             {l.question&&<strong>{l.question}</strong>}
             {l.checks?.filter(c=>c.status!=='supports').map(c=>
               <p key={c.index}>待核查 · {c.reason}</p>)}
-            <button disabled={page.notes.length+l.text.length+1>16000} onClick={()=>propose([{...page,notes:[page.notes,l.text].filter(Boolean).join('\n')}],'将试讲原话补入讲稿')}>补入讲稿</button>
+            <button disabled={page.notes.length+l.text.length+1>16000} onClick={()=>propose([{...page,notes:[page.notes,l.text].filter(Boolean).join('\n')}],'补入讲稿')}>补入讲稿</button>
           </div>)}
           {checks.map((c,i)=><div className="draft-feedback" key={i}>
-            <strong>有引文支持的候选表述</strong><p>{c.text}</p><small>{c.evidence}</small>
-            <button onClick={()=>propose([{...page,body:c.text,layout:'points'}],'用已核查表述替换正文',c.evidence)}>预览替换正文</button>
+            <strong>引文支持</strong><p>{c.text}</p><small>{c.evidence}</small>
+            <button onClick={()=>propose([{...page,body:c.text,layout:'points'}],'替换正文',c.evidence)}>预览替换正文</button>
           </div>)}
         </>:<>
-          <p>导出、试讲或接受改稿时保留版本。恢复会替换整份草稿，当前内容也会留档。</p>
-          {!p.versions.length&&<small>还没有保存的版本。</small>}
+          <button onClick={()=>change(checkpoint(p,'手动保存'),false)}>存为版本</button>
+          {!p.versions.length&&<small>暂无历史版本</small>}
           {p.versions.map((v,i)=>{
             const n=Math.max(0,v.deck.pages.findIndex(s=>s.id===page.id))
             return <div className="draft-feedback" key={v.id}>
               <strong>V{p.versions.length-i} · {v.reason}</strong>
               <small>{new Date(v.date).toLocaleString()} · {v.deck.pages.length} 页</small>
               <button onClick={()=>preview({deck:v.deck,reason:'恢复版本 V'+(p.versions.length-i),index:n,count:1,
-                detail:'下方对照选中页面。接受后将恢复该版本的全部页面和顺序。'+(v.deck.pages[n].id!==page.id?'该版本没有当前片号，右侧显示首页。':'')})}>对比并恢复</button>
+                detail:'恢复整份草稿，当前版本会保留。'+(v.deck.pages[n].id!==page.id?'此版本没有当前页，以首页对照。':'')})}>对比并恢复</button>
             </div>
           })}
         </>}
-        <details className="draft-files">
-          <summary>源文件与备份</summary>
-          <p>项目 JSON 保存当前稿和配图。Markdown 只含文字、讲稿和片号。两者均可导入为独立项目。</p>
-          <div className="draft-actions">
-            <button onClick={()=>download(draft,JSON.stringify(draft),'.json')}>导出项目</button>
-            <button onClick={()=>download(draft,markdown(draft),'.md')}>导出 Markdown</button>
-          </div>
-          <p>Markdown 用 ## 开始一页，- 写要点，&gt; 写讲稿。可同时选 Harness Lab 的 slides.md 和 script.md，按片号提取文本草稿。「导入课程目录」还会读取图文页引用的本地 PNG 和 JPEG。</p>
-        </details>
       </div>
     </fieldset>}
   </div>

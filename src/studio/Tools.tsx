@@ -1,0 +1,67 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+
+const glyph = {
+  upload:'M12 16V3M6 9l6-6 6 6M4 15v5h16v-5',
+  folderIn:'M3 20V5h7l2 2h9v13H3ZM8 14h8m-3-3 3 3-3 3',
+  audio:'M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4',
+  photo:'M3 4h18v16H3zM4 17l5-6 4 4 3-3 5 5M15 8h1',
+  save:'M4 4h13l3 3v13H4zM8 4v6h8V4M8 20v-6h8v6',
+  file:'M3 8V5a1 1 0 0 1 1-1h6l2 2h8a1 1 0 0 1 1 1v2M3 9h18l-1.4 10H4.4L3 9Z',
+  down:'m6 9 6 6 6-6', left:'m15 5-7 7 7 7',right:'m9 5 7 7-7 7',
+  tick:'m4.5 12.5 5 5 10-11',
+  undo:'M9 5 3 11l6 6M4 11h10a6 6 0 0 1 6 6v2',
+  redo:'m15 5 6 6-6 6m5-6H10a6 6 0 0 0-6 6v2',
+  add:'M12 5v14M5 12h14',
+  up:'M12 20V4m-7 7 7-7 7 7', lower:'M12 4v16m-7-7 7 7 7-7',
+  copy:'M8 8h12v13H8zM16 5V3H4v13h1',
+  trash:'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
+  edit:'m4 16 11-11 4 4L8 20H4v-4ZM15 5l2-2a1.5 1.5 0 0 1 2 0l2 2a1.5 1.5 0 0 1 0 2l-2 2M13 20h7',
+  export:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
+  play:'M3 4h18v13H3zM12 17v4m-4 0h8M10 8l4 2.5-4 2.5Z',
+  clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',
+  link:'M9 15l6-6m-4-2 2-2a4.25 4.25 0 1 1 6 6l-2 2m-4 4-2 2a4.25 4.25 0 1 1-6-6l2-2',
+  slide:'M3 4h18v16H3zM3 9h18M10 9v11',
+}
+export function Icon({name,size=16}:{name:keyof typeof glyph;size?:number}){
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={glyph[name]}/></svg>
+}
+
+export function Tool({label,icon,disabled,onClick}:{label:string;icon:keyof typeof glyph;disabled?:boolean;onClick:()=>void}){
+  return <button type="button" className={'draft-icon tool-'+icon} data-tip={label} aria-label={label} disabled={disabled} onClick={onClick}>
+    <Icon name={icon}/>
+  </button>
+}
+
+export function FileMenu({disabled,children}:{disabled:boolean;children:ReactNode}){
+  const [open,setOpen]=useState(false)
+  const parent=useRef<HTMLDivElement>(null)
+  const trigger=useRef<HTMLButtonElement>(null)
+  useEffect(()=>{
+    if(!open)return
+    const outside=(e:Event)=>{
+      if(parent.current&&!e.composedPath().includes(parent.current))setOpen(false)
+    }
+    const doc=parent.current!.ownerDocument
+    doc.addEventListener('pointerdown',outside,true)
+    doc.addEventListener('focusin',outside,true)
+    return ()=>{
+      doc.removeEventListener('pointerdown',outside,true)
+      doc.removeEventListener('focusin',outside,true)
+    }
+  },[open])
+  useEffect(()=>{if(disabled)setOpen(false)},[disabled])
+  return <div className="draft-file" ref={parent} onKeyDown={e=>{
+    if(open&&e.key==='Escape'){e.stopPropagation();setOpen(false);trigger.current?.focus()}
+  }}>
+    <button type="button" ref={trigger} aria-label="文件" data-tip="文件与项目" aria-expanded={open}
+      disabled={disabled} onClick={()=>setOpen(!open)}>
+      <Icon name="file" size={18}/><Icon name="down" size={13}/>
+    </button>
+    <div className="draft-pop" hidden={!open} role="group" aria-label="文件与项目"
+      onClick={e=>{if((e.target as Element).closest('button')){setOpen(false);trigger.current?.focus()}}}
+      onChange={()=>setOpen(false)}>
+      {children}
+    </div>
+  </div>
+}

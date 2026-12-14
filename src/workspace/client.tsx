@@ -9,6 +9,8 @@ import { api, listen } from './transport'
 import { read, save, stamp, type Line, type Report } from './storage'
 import { Slide, openPdf, openSavedDeck, type SlideDocument } from './slides'
 import { Progress, useSessionWork } from './progress'
+import { Icon } from '../studio/Tools'
+import { Home, Timer, Hints } from './Home'
 import { Studio } from '../studio/Studio'
 import { fromText } from '../studio/actions'
 import type { Binding } from '../studio/model'
@@ -68,7 +70,7 @@ function PageNotes({ lines, all, decide, jump, initial, page, researching, flip,
   }[researchState]
   return <aside aria-label="逐页讲解">
     <header className="question-head">
-      <div className="question-origin"><h2>{line ? '追问' : '讲解'}</h2>
+      <div className="question-origin"><h2>{line ? '现场追问' : '试讲记录'}</h2>
         <span className="meta">第 {page} 页</span>{line && <><span aria-hidden="true">·</span>{time(line)}</>}
       </div>
       {questions.length > 1 && <div className="question-nav">
@@ -116,7 +118,7 @@ function PageNotes({ lines, all, decide, jump, initial, page, researching, flip,
       </section>
       <section key={'quote-' + line?.id} id="coach-quote" role="tabpanel"
         aria-labelledby="coach-quote-tab" hidden={traceOpen || tab !== 'quote'} tabIndex={0}>
-        {!lines.length && <p className="muted">暂无讲解记录</p>}
+        {!lines.length && <p className="muted">本页暂无发言</p>}
         {line && <blockquote>{line.text}</blockquote>}
         <span className="sr-only" role="status">{researchDescription}</span>
         {line?.error && <p role="alert">{line.error}</p>}
@@ -145,6 +147,8 @@ function QuestionPanel(props: PageNotesProps) {
 }
 
 export function App({session}:{session?:import('../studio/Conversation').Session}) {
+  const [projectId,chooseProject]=useState<string>()
+  const [reviewId,chooseReview]=useState<string>()
   const [pane, setPane] = useState<'settings' | 'history' | 'studio' | null>(session?'studio':null)
   const [studio,setStudio]=useState<Binding>()
   const [traceOpen,setTraceOpen] = useState(false)
@@ -435,9 +439,10 @@ export function App({session}:{session?:import('../studio/Conversation').Session
     requestAnimationFrame(() => historyButton.current?.focus())
   }
   function makeSlides(){
+    chooseProject(undefined)
     player.current?.pause(); setPlaying(false);setError('');setPane('studio')
   }
-  if(pane==='studio')return <Studio session={session} onClose={()=>setPane(null)} initial={page} link={studio}
+  if(pane==='studio')return <Studio projectId={projectId} session={session} onClose={()=>setPane(null)} initial={page} link={studio}
     report={report.current} current={pdf&&!studio&&texts.length<=100?fromText(deckName,texts,notes):undefined}
     onRehearse={async(file,link)=>{
       await loadDeck(file)
@@ -457,11 +462,16 @@ export function App({session}:{session?:import('../studio/Conversation').Session
       event.preventDefault()
       if (!locked && !pane) selectDeck(event.dataTransfer.files[0])
     }}>
+    <Hints/>
     <Progress text={operation}/>
     {error && <p role="alert">{error}</p>}
-    {pane === 'history' && <Review entries={history} currentId={report.current?.id}
-      current={pdf ? {pdf, lines, audio:audioUrl, snapshot:liveRecording.current} : undefined} locked={locked}
+    {pane === 'history' && <Review initialId={reviewId} entries={history} currentId={report.current?.id}
+      current={pdf ? {linked:!!studio,pdf, lines, audio:audioUrl, snapshot:liveRecording.current} : undefined} locked={locked}
       canStop={canStop} stop={busy ? () => void stop.current?.() : undefined} onReturn={leaveReview}
+      onRevise={(id,n)=>void openTask(async()=>{
+        if(report.current?.id!==id)await reopen(id)
+        currentPage.current=n; setPage(n);makeSlides()
+      })}
       onOpen={id => void openTask(async () => { await reopen(id); leaveReview() })}/>}
     <CoachSettings definition={definition} onDefinition={setDefinition} open={pane === 'settings'} onClose={() => setPane(null)} rules={rules} onRules={value => {
         rulesTouched.current = true
@@ -474,36 +484,32 @@ export function App({session}:{session?:import('../studio/Conversation').Session
     <div className="presenter" data-dragging={dragging} hidden={pane === 'history'}>
       <header className="toolbar">
         <div className="title">
-          {!pdf && <h1>PPT 演讲搭子</h1>}
+          {!pdf && <h1 className="coach-brand"><Icon name="play" size={24}/>演讲搭子</h1>}
           {pdf && <><h1 title={title}>{deckName}</h1>
-            <Button size="sm" aria-label="更换课件" title="更换课件" disabled={locked}
-              icon={<IconFolderOpenOutlineRegular/>} onClick={() => pdfInput.current?.click()}>{loading ? '打开中…' : '换课件'}</Button></>}
+            <Button className="deck-switch" size="sm" aria-label="更换课件" title="更换课件" disabled={locked}
+              icon={<IconFolderOpenOutlineRegular/>} onClick={() => pdfInput.current?.click()}></Button></>}
         </div>
         <audio key={report.current?.id ?? 'idle'} ref={player} controls aria-label="原音回听" preload="auto" src={audioUrl || undefined}
           hidden={!playing} onPlay={() => setPlaying(true)} onEnded={() => setPlaying(false)}/>
         <div className="actions">
-          {pdf&&<Button size="sm" className="studio-switch" disabled={locked||readingMaterial} onClick={makeSlides}>{studio?'返回制作':'制作 PPT'}</Button>}
+          {pdf&&<Button size="sm" className="studio-switch" disabled={locked||readingMaterial} aria-label={studio?'返回制作':'制作 PPT'} icon={<Icon name="edit"/>} onClick={makeSlides}/>}
           <Button size="sm" ref={historyButton} icon={<IconClockOutlineRegular/>} aria-label="记录" title="演讲记录"
-            onClick={() => { player.current?.pause(); setPlaying(false); setPane('history') }}/>
+            onClick={() => { chooseReview(undefined);player.current?.pause(); setPlaying(false); setPane('history') }}/>
           <Button size="sm" icon={<IconSettingsOutlineRegular/>} aria-label="设置" title="演讲设置" aria-haspopup="dialog" aria-expanded={pane === 'settings'}
             onClick={() => { setDefinition(null); setPane('settings') }}/>
+          {busy&&<Timer start={started}/>}
           {pdf && <Button size="sm" className="capture-button" data-active={busy} variant="primary" icon={busy ? <IconStopFillRegular/> : <IconMicrophoneOutlineRegular/>}
             aria-label={busy ? '停止录音' : '开始录音'} title={busy ? '停止录音' : '开始录音'}
             disabled={busy ? !canStop : locked || readingMaterial} onClick={() => busy ? void stop.current?.() : void begin()}>
-            {busy ? '停止' : '录音'}
+            {busy ? '停止' : null}
           </Button>}
         </div>
       </header>
       <input ref={pdfInput} type="file" hidden aria-label="选择课件" accept=".ppt,.pptx,.pptm,.ppsx,.pdf"
         disabled={locked} onChange={e => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ''; selectDeck(file) }}/>
-      {!pdf ? <section className="empty">
-        <h2>{loading ? '正在准备放映' : dragging ? '松开以打开课件' : '拖入课件开始演讲'}</h2>
-        <small>{loading ? '正在读取页面和讲者备注…' : '支持 PPT、PPTX 和 PDF，也可以从大纲开始制作'}</small>
-        <Button variant="primary" disabled={loading} title="选择 PPTX、PPT 或 PDF" icon={<IconFolderOpenOutlineRegular/>} onClick={() => pdfInput.current?.click()}>
-          {loading ? '打开中…' : '打开课件'}
-        </Button>
-        <Button disabled={loading} onClick={makeSlides}>制作 PPT</Button>
-      </section> : <div className="workspace">
+      {!pdf ? <Home history={history} dragging={dragging} loading={loading}
+        open={()=>pdfInput.current?.click()} edit={id=>{chooseProject(id??'choose');setPane('studio')}}
+        review={id=>{chooseReview(id);setPane('history')}}/> : <div className="workspace">
         <section className="stage" aria-label="课件与字幕">
           <div className="slide"><Slide pdf={pdf} page={page}/></div>
           <div className="pagebar">
@@ -521,15 +527,15 @@ export function App({session}:{session?:import('../studio/Conversation').Session
               icon={<IconChevronRightOutlineMedium/>} onClick={() => flip(page+1)}/>
           </div>
           <div className="stage-footer">
-            <div className="subtitle" aria-live="polite">
-              <header><h2>字幕</h2>
+            <div className="subtitle" data-idle={!busy&&!captionText} aria-live="polite">
+              <header><h2><Icon name="audio"/>实时字幕</h2>
                 {busy ? <small className="state capturing">{partial ? '识别中' : status}</small>
                   : lines.length === 0 && <small className="state">待录音</small>}
               </header>
               {captionText && <p ref={caption} tabIndex={0}>{captionText}</p>}
             </div>
             {notes?.[page-1]?.trim() && <section className="speaker-notes" aria-label="本页备注">
-              <h2>讲稿</h2>
+              <h2><Icon name="file"/>讲稿</h2>
               <div key={page} tabIndex={0} className="note-text">{notes[page-1]}</div>
             </section>}
           </div>

@@ -6,20 +6,59 @@ import { read, stamp, type Line, type Report } from './storage'
 import { openSavedDeck, Slide, type SlideDocument } from './slides'
 
 type Entry = {id: string; title: string}
-type Recording = {pdf: SlideDocument; lines: Line[]; audio: string; snapshot?: () => Blob}
+type Recording = {linked?:boolean;pdf: SlideDocument; lines: Line[]; audio: string; snapshot?: () => Blob}
 
 type Props = {
+  initialId?:string
   entries: Entry[]
   currentId?: string
   current?: Recording
   onReturn: () => void
   onOpen: (id: string) => void
+  onRevise:(id:string,page:number)=>void
   locked: boolean
   stop?: () => void
   canStop: boolean
 }
 
-function Transcript({recording}: {recording: Recording}) {
+function Waveform({url,position,seek}:{url:string;position:number;seek:(ms:number)=>void}){
+  const [wave,setWave]=useState<{bars:number[];duration:number}>()
+  useEffect(()=>{
+    let live=true
+    setWave(undefined)
+    if(!url)return
+    void (async()=>{
+      const response=await fetch(url)
+      const blob=await response.blob()
+      // Retain native playback for long recordings without allocating a second large PCM buffer.
+      if(!live||blob.size>48*1024*1024)return
+      const context=new OfflineAudioContext(1,1,16000)
+      const data=await context.decodeAudioData(await blob.arrayBuffer())
+      if(!live||!data.duration)return
+      const channel=data.getChannelData(0)
+      const bars=Array.from({length:192},(_,i)=>{
+        let peak=0
+        const start=Math.floor(channel.length*i/192),end=Math.floor(channel.length*(i+1)/192)
+        for(let n=start;n<end;n+=Math.max(1,Math.floor((end-start)/1024)))peak=Math.max(peak,Math.abs(channel[n]))
+        return peak
+      })
+      const max=Math.max(.01,...bars)
+      setWave({duration:data.duration*1000,bars:bars.map(v=>Math.max(2,Math.sqrt(v/max)*36))})
+    })().catch(()=>{})
+    return ()=>{live=false}
+  },[url])
+  if(!wave)return null
+  return <div className="coach-wave">
+    <svg viewBox="0 0 768 40" preserveAspectRatio="none" aria-hidden="true">
+      {wave.bars.map((height,i)=><rect key={i} x={4*i} y={20-height/2} width="2.6" rx="1.3" height={height}
+        fill={i/192<=position/wave.duration?'#116455':'#a5c6b9'}/>)}
+    </svg>
+    <input aria-label="波形定位" type="range" min={0} max={wave.duration} step={1} value={Math.min(position,wave.duration)}
+      aria-valuetext={stamp(position)} onChange={e=>seek(Number(e.target.value))}/>
+  </div>
+}
+
+function Transcript({recording,revise}: {recording: Recording;revise?:(page:number)=>void}) {
   const player = useRef<HTMLAudioElement>(null)
   const temporary = useRef<string | undefined>(undefined)
   const [position,setPosition] = useState(0)
@@ -48,18 +87,25 @@ function Transcript({recording}: {recording: Recording}) {
     void audio.play().catch(e => { if (e.name !== 'AbortError') setError(e.message) })
   }
   return <div className="review-layout">
-    <section aria-label="录音与发言" className="transcript">
+    <div className="review-track">
+      {recording.audio&&<Waveform url={recording.audio} position={position} seek={ms=>{
+        if(player.current){player.current.currentTime=ms/1000;setPosition(ms)}
+      }}/>}
       {playable ? <audio controls aria-label="报告录音" ref={player} preload="metadata" src={recording.audio || undefined}
         onTimeUpdate={e => setPosition(e.currentTarget.currentTime * 1000)} onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}/> : <p className="muted">本场暂无录音</p>}
       {error && <p role="alert">{error}</p>}
+    </div>
+    <section aria-label="录音与发言" className="transcript">
+      <header className="review-actions"><h2>发言与追问</h2>
+        {recording.linked&&revise&&<Button size="sm" onClick={()=>revise(page)}>回到本页改稿</Button>}</header>
       {!groups.size && <p className="muted">暂无定稿发言</p>}
       {Array.from(groups, ([n,lines]) => <section key={n} className="speech-group" aria-label={'第 '+n+' 页发言'}>
         <h2>第 {n} 页</h2>
         {lines.map(l => <button key={l.id} className="speech-row" aria-current={active?.id === l.id ? 'true' : undefined}
           title={playable ? '从这句话开始回听' : '查看对应幻灯片'} onClick={() => seek(l)}>
           <span className="speech-time">{playing && active?.id === l.id && <IconPlayOutlineRegular size={12}/>} {stamp(l.begin)}</span>
-          <span>{l.text}</span>
+          <span>{l.text}{l.question&&<strong>{l.question}</strong>}</span>
         </button>)}
       </section>)}
     </section>
@@ -69,7 +115,7 @@ function Transcript({recording}: {recording: Recording}) {
   </div>
 }
 
-function ArchivedRecording({id}: {id:string}) {
+function ArchivedRecording({id,revise}: {id:string;revise?:(page:number)=>void}) {
   const [recording,setRecording] = useState<Recording>()
   const [error,setError] = useState('')
   useEffect(() => {
@@ -82,16 +128,16 @@ function ArchivedRecording({id}: {id:string}) {
       pdf = await openSavedDeck(file)
       if (disposed) { await pdf.destroy(); return }
       audio = blob ? URL.createObjectURL(blob) : ''
-      setRecording({pdf,lines:r.lines,audio})
+      setRecording({pdf,lines:r.lines,audio,linked:!!r.studio})
     })().catch(e => { if (!disposed) setError(e.message) })
     return () => { disposed=true; if (audio) URL.revokeObjectURL(audio); void pdf?.destroy() }
   },[id])
   if (error) return <p role="alert">{error}</p>
-  return recording ? <Transcript recording={recording}/> : <p role="status">正在打开记录…</p>
+  return recording ? <Transcript recording={recording} revise={revise}/> : <p role="status">正在打开记录…</p>
 }
 
-export function Review({entries,currentId,current,onReturn,onOpen,locked,stop,canStop}: Props) {
-  const [chosen,setChosen] = useState(currentId)
+export function Review({initialId,entries,currentId,current,onReturn,onOpen,onRevise,locked,stop,canStop}: Props) {
+  const [chosen,setChosen] = useState(initialId??currentId)
   const [legacy, setLegacy] = useState<Entry[]>([])
   const [archiveError, setArchiveError] = useState('')
   useEffect(() => {
@@ -106,6 +152,7 @@ export function Review({entries,currentId,current,onReturn,onOpen,locked,stop,ca
   }, [])
   entries = [...entries, ...legacy]
   const entry = entries.find(item => item.id === chosen) ?? entries[0]
+  const revise=entry&&!locked?(page:number)=>onRevise(entry.id,page):undefined
   const oldReport = legacy.some(item => item.id === entry?.id)
   const name = entry?.title ?? ''
   const split = name.lastIndexOf(' · ')
@@ -120,12 +167,12 @@ export function Review({entries,currentId,current,onReturn,onOpen,locked,stop,ca
           </select></label>}
         {entry && !oldReport && entry.id !== currentId && <Button size="sm" disabled={locked} onClick={()=>onOpen(entry.id)}>打开到演讲</Button>}
         {stop && <Button size="sm" className="capture-button" data-active="true" aria-label="停止录音" title="停止录音" disabled={!canStop} icon={<IconStopFillRegular/>} onClick={stop}>停止</Button>}
-        <Button size="sm" autoFocus icon={<IconChevronLeftOutlineMedium/>} onClick={onReturn}>返回演讲</Button>
+        <Button size="sm" autoFocus aria-label="返回演讲" icon={<IconChevronLeftOutlineMedium/>} onClick={onReturn}/>
       </div>
     </header>
     {archiveError && <p role="alert">{archiveError}</p>}
     {entry && oldReport ? <ReportDetail key={entry.id} id={entry.id} t={legacyTranslate}/> : !entry ? <p className="muted">暂无演讲记录</p> : entry.id === currentId && current
-      ? <Transcript key={entry.id} recording={current}/> : <ArchivedRecording key={entry.id} id={entry.id}/>}
+      ? <Transcript key={entry.id} recording={current} revise={revise}/> : <ArchivedRecording key={entry.id} id={entry.id} revise={revise}/>}
   </section>
 }
 

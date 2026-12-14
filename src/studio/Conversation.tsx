@@ -1,4 +1,5 @@
 import { useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore } from 'react'
+import { Icon } from './Tools'
 import { api } from '../workspace/transport'
 import type { Editable,Selection,Suggestion } from './agent'
 import type { Page } from './model'
@@ -18,7 +19,7 @@ export function Hint({sessionId}:{sessionId:string}){
   if(!hint)return null
   return <button type="button" aria-label={'解除关联 · '+hint.text} title="取消当前 PPT 关联，保留已输入的文字"
     onClick={hint.unlink} style={{display:'inline-flex',background:'#e6f3ec',color:'#185840',fontSize:12,
-      border:0,borderRadius:6,padding:'4px 8px',whiteSpace:'nowrap',cursor:'pointer'}}>{hint.text}　×</button>
+      border:0,borderRadius:999,padding:'4px 8px',whiteSpace:'nowrap',cursor:'pointer'}}>{hint.text}　×</button>
 }
 export function textOf({title,layout,body,notes,seconds}:Page):Editable{
   return {title,layout,body,notes,seconds}
@@ -116,8 +117,9 @@ export function useConversation(session:Session|undefined, target:Selection,disa
   useLayoutEffect(()=>push.current?.(identity),[id,enabled,visible,disabled,revision,identity])
   const linked=enabled&&visible&&!disabled&&state==='active'
   return {anchor,button:id?<button className="draft-binding" aria-pressed={linked}
-    title="仅关联当前页的文字、讲稿和来源。在试讲反馈页还会关联本页反馈。"
+    aria-label={linked?'解除页面关联':enabled?'切换页面关联':'关联到对话'}
+    title={linked?'解除关联。本页文字、讲稿与来源会提供给会话模型，反馈页还会附带试讲反馈。':'关联当前页的文字、讲稿和来源'}
     onClick={()=>setEnabled(!enabled)} disabled={disabled}>
-    {disabled?'等待保存':!enabled?'关联到对话':state==='other'?'已在其他窗口关联':state==='failed'?'关联失败，断开重试':linked?'已关联 · '+target.section:'关联中…'}
+    <Icon name="link" size={16}/>{(!linked&&enabled)&&<span>{disabled?'保存中':!enabled?'关联':state==='other'?'其他窗口已关联':state==='failed'?'关联失败':'关联中'}</span>}
   </button>:null}
 }

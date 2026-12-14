@@ -18,16 +18,16 @@ export function SpeechSettings({locked}: {locked: boolean}) {
     setBusy(true); setError(''); setNotice('')
     try {
       const result = remove ? await api('speech-forget') : await api('speech-verify', key.trim() ? {key:key.trim()} : {})
-      setSource(result.source); setKey(''); setNotice(remove ? '已移除插件保存的 Key' : '实时转写已连接')
+      setSource(result.source); setKey(''); setNotice(remove ? '已移除插件密钥' : '实时转写已连接')
     } catch (e) { setError(e instanceof Error ? e.message : '连接失败，请重试') }
     finally { setBusy(false) }
   }
   return <form className="coach-def-body coach-speech" onSubmit={e => { e.preventDefault(); void submit() }}>
     <label htmlFor="coach-speech-key">千问 API Key</label>
-    <p id="coach-key-hint">{source === 'system' ? '已识别本机密钥，可直接开始录音。' : source === 'plugin' ? '已保存，下次录音自动使用。' : '使用已开通实时语音服务的千问或百炼密钥。'}</p>
+    <p id="coach-key-hint">{source === 'system' ? '已使用本机密钥。' : source === 'plugin' ? '已保存密钥。' : '使用已开通实时语音服务的千问或百炼密钥。'}</p>
     <input aria-describedby="coach-key-hint" id="coach-speech-key" type="password" autoComplete="off" spellCheck={false}
       value={key} disabled={locked || busy} onChange={e => { setKey(e.currentTarget.value); setNotice(''); setError('') }}
-      placeholder={source && source !== 'none' ? '填入新 Key 可更换' : '粘贴 API Key'}/>
+      placeholder={source && source !== 'none' ? '粘贴新密钥以更换' : '粘贴 API Key'}/>
     <div className="coach-speech-actions"><Button type="submit" variant="primary" disabled={locked || busy || (!key.trim() && (!source || source === 'none'))}>
       {busy ? '处理中…' : key.trim() || source === 'none' ? '验证并保存' : '测试连接'}</Button>
       {source === 'plugin' && <Button type="button" disabled={locked || busy} onClick={() => void submit(true)}>移除密钥</Button>}

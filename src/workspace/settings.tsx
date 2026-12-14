@@ -41,7 +41,7 @@ function FileRow({label, name, hint, accept, disabled, onSelect, children}: File
           e.currentTarget.value = ''
           if (file) onSelect(file)
         }}/>
-      <Button disabled={disabled} aria-label={action+label} onClick={() => input.current?.click()}>{action}</Button>
+      <Button disabled={disabled} aria-label={action+label} title={action+label} onClick={() => input.current?.click()}><IconFolderOpenOutlineRegular size={16}/></Button>
       {children}
     </div>
   </div>
@@ -89,17 +89,17 @@ export function CoachSettings(props: Props) {
       aria-label={heading}>
       {props.definition === 'speech' ? (props.open && <SpeechSettings locked={props.locked}/>) : props.definition ? <DefinitionPanel id={props.definition} rules={props.rules} locked={props.locked} edit={props.onRules}/> :
       <section className="coach-def-body">
-        <label>研读方式 <select disabled={props.locked} value={props.engine} onChange={e=>props.onEngine(e.currentTarget.value==='qwen'?'qwen':'dsh')}>
+        <label className="coach-reading-mode">研读方式<select disabled={props.locked} value={props.engine} onChange={e=>props.onEngine(e.currentTarget.value==='qwen'?'qwen':'dsh')}>
           <option value="dsh">DSH 原生 Agent</option><option value="qwen">千问直接研读</option>
         </select></label>
-        <p className="muted">{props.engine==='dsh'?'DSH 默认模型可检索本场课件和文献，调用记录可留在宿主会话中。':'课件和文献文本将发送至千问。'}语音、现场分析和独立核查使用千问。</p>
+        <p className="muted">{props.engine==='dsh'?'DSH 检索课件与文献，调用记录可能保留在会话中。':'课件和文献文本将发送至千问。'}<br/>语音识别、追问和引文核查使用千问。</p>
         <FileRow label="参考文献" name={props.reading ? '读取中…' : props.materialName} hint="PDF、Markdown 或文本"
           accept=".pdf,.md,.txt" disabled={props.locked} onSelect={props.onMaterial}/>
         {props.materialError && <p role="alert">{props.materialError}</p>}
-        <FileRow label="示例音频" name={props.sample?.name} hint="用录音彩排" accept="audio/*"
+        <FileRow label="示例音频" name={props.sample?.name} hint="本地录音" accept="audio/*"
           disabled={props.locked} onSelect={props.onSample}>
-          {props.sample && <Button aria-label="播放样音" icon={<IconPlayOutlineRegular/>}
-            disabled={!props.canPlay} onClick={props.onPlay}>播放</Button>}
+          {props.sample && <Button aria-label="播放样音" title="播放样音" icon={<IconPlayOutlineRegular/>}
+            disabled={!props.canPlay} onClick={props.onPlay}/>}
         </FileRow>
       </section>}
     </div>
