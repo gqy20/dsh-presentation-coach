@@ -165,7 +165,7 @@ async function verifySpeech(key: string) {
 }
 
 type Host = Native & { credentials: Credentials; effect: (setup: () => () => void) => void; webServer: { register: (route: {
-  kind: string; path: string; handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>
+  kind: string; path: string; auth:'required'; handler: (req: IncomingMessage, res: ServerResponse, peer?:{principal:{kind:string}}) => Promise<void>
 }) => () => void } }
 export function apply(ctx: Host, config: { chatModel?: string } = {}) {
   const sessions = new Map<string, Recognition>()
@@ -181,7 +181,7 @@ export function apply(ctx: Host, config: { chatModel?: string } = {}) {
     }, 30000)
     return () => { clearInterval(timer); for (const s of sessions.values()) s.fail('插件已卸载'); sessions.clear() }
   })
-  ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: base, async handler(req, res) {
+  ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: base, auth:'required', async handler(req, res, peer) {
     const url = new URL(req.url ?? '/', 'http://localhost')
     const op = url.pathname.slice(base.length + 1)
     const json = (data: unknown, status = 200) => {
@@ -194,6 +194,11 @@ export function apply(ctx: Host, config: { chatModel?: string } = {}) {
           const bytes = await readFile(join(__dirname, file))
           res.writeHead(200, { 'content-type': mime }); res.end(bytes)
         return
+      }
+      // A DSH remote connection may also arrive via the loopback bridge.
+      // The caller identity belongs to DSH, never to a request-supplied header.
+      if(peer && peer.principal?.kind!=='owner'){
+        json({error:'请在工作区所有者的连接中操作演讲项目。'},403);return
       }
       const origin = req.headers.origin
       if (req.method !== 'POST' || req.headers['x-presentation-coach'] !== '1' ||
