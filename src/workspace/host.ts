@@ -202,7 +202,8 @@ async function verifySpeech(key: string) {
 type Host = Native & Partial<ConversationHost> & { credentials: Credentials; effect: (setup: () => () => void) => void; webServer: { register: (route: {
   kind: string; path: string; auth:'required'; handler: (req: IncomingMessage, res: ServerResponse, peer?:{principal:{kind:string}}) => Promise<void>
 }) => () => void } }
-export function apply(ctx: Host, logger: HostLogger = silentLogger) {
+declare const coachBuild:string
+export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:HostLogger=silentLogger) {
   const log = logger
   const bridge=new SlideBridge(logger)
   if(ctx.on && ctx.tools)bridge.install(ctx as Host & ConversationHost)
@@ -267,6 +268,24 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger) {
           (origin && origin !== 'dsh-app://app' && origin !== 'http://' + req.headers.host && origin !== 'https://' + req.headers.host)) {
         reqLog.warn('route', 'rejected', { reason: 'origin or method' })
         json({ error: '需要从插件工作区操作' }, 403); return
+      }
+      if(op==='performance'){
+        const events=JSON.parse((await body(req,32768)).toString())
+        if(!Array.isArray(events)||events.length>50)throw Error('性能记录格式错误')
+        for(const event of events){
+          if(!event||!['import','preview','save','batch','layout','export.pptx','export.pdf','export.both','export.multi'].includes(event.operation))continue
+          const fields:Record<string,unknown>={schemaVersion:1,requestId,build:typeof coachBuild==='string'?coachBuild:'dev',
+            projectHash:sessionTag(event.project),success:event.success===true,operation:event.operation}
+          for(const field of ['pages','images','durationMs','layoutMs','pptxMs','pdfMs','bytes','changed','revision','projects']){
+            const value=event[field]
+            if(Number.isFinite(value)&&value>=0&&value<=1e10)fields[field]=Math.round(value*100)/100
+          }
+          if(fields.durationMs===undefined)continue
+          for(const field of ['cacheHit','worker','imageOnly','incremental'])if(typeof event[field]==='boolean')fields[field]=event[field]
+          for(const field of ['operationId','conversionId'])if(typeof event[field]==='string'&&/^[a-f0-9-]{36}$/.test(event[field]))fields[field]=event[field]
+          metrics.info('performance',event.operation,fields)
+        }
+        json({ok:true});return
       }
       if(op==='studio-command'||op==='studio-result'){
         const {sessionId,id,error,status}=JSON.parse((await body(req,8192)).toString())

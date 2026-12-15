@@ -5,12 +5,18 @@
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {execFileSync} from 'node:child_process'
 import { build } from 'esbuild';
 import { wrapBundle } from './wrap.mjs';
 
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
 const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'));
 
+let buildId='local'
+try{
+  buildId=execFileSync('git',['rev-parse','--short','HEAD'],{cwd:root,encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim()
+  if(execFileSync('git',['status','--porcelain'],{cwd:root,encoding:'utf8'}).trim())buildId+='-dirty'
+}catch{}
 const assets = resolve(root, 'workspace-assets');
 const outfile = resolve(assets, 'client.js');
 await mkdir(assets, { recursive: true });
@@ -19,7 +25,7 @@ await Promise.all([
     target:'chrome120',outfile:resolve(assets,'studio.js')}),
   build({entryPoints:['src/studio/pdf-export.ts'],bundle:true,platform:'browser',format:'esm',
     target:'chrome120',outfile:resolve(assets,'pdf-export.js')}),
-  build({ entryPoints: ['src/workspace/host.ts'], bundle: true, platform: 'node', format: 'cjs',
+  build({ entryPoints: ['src/workspace/host.ts'], bundle: true, platform: 'node', format: 'cjs',define:{coachBuild:JSON.stringify(buildId)},
     target: 'node22', outfile: resolve(assets, 'host.cjs'), external: ['ws'] }),
   build({ entryPoints: ['src/workspace/pdf-engine.ts'], bundle: true, format: 'esm',
     target: 'chrome130', outfile: resolve(assets, 'pdf.js') }),

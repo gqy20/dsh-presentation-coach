@@ -72,6 +72,10 @@
   .draft-pop {position:absolute;top:calc(100% + 6px);left:0;display:grid;gap:6px;width:min(268px,78cqw);max-height:calc(100cqh - 75px);
     overflow:auto;background:white;padding:6px;border:1px solid var(--stroke);box-shadow:0 8px 28px #1f383324;border-radius:var(--coach-surface)}
   .draft-pop button {border-radius:var(--coach-control)}
+  .draft-multi {padding:18px;min-width:260px;max-width:90vw;max-height:70vh;overflow:auto;border-radius:12px;border:1px solid var(--stroke);background:var(--surface,#fff);color:inherit}
+  .draft-multi::backdrop {background:#10242044}
+  .draft-multi label {display:flex;align-items:center;gap:8px;margin-block:6px}
+  .draft-multi input[type=checkbox] {width:16px;height:16px}
   .draft-picker,.draft-pop-group {display:grid;min-width:0;gap:2px}
   .draft-pop-group button {padding-left:35px}
   .draft-pop-group {border-top:1px solid var(--stroke);padding-top:5px}
@@ -172,6 +176,9 @@
   .draft-side .draft-row {justify-content:flex-start}
   .draft-body-field .draft-row {justify-content:space-between}
   .draft-body-field textarea {display:block;width:100%;margin-top:6px;font-size:14px}
+  .draft-style {flex-wrap:wrap;gap:6px}
+  .draft-style :is(input,select) {width:auto;flex:1;min-width:86px;max-width:100%;font-size:12px}
+  .draft-style input[type=color] {flex:0 0 30px;min-width:30px;padding:2px}
   .draft-spacing {display:flex;align-items:center;gap:6px;font-size:12px;font-weight:400;color:var(--subtle)}
   .draft-spacing select {width:auto;margin:0;height:26px;padding-inline:6px;font-size:12px}
   [role=alert] {border-radius:var(--coach-control);padding:9px 14px;background:#fff3ea;color:#873e1d;overflow-wrap:anywhere}

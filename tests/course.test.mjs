@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {build} from 'esbuild'
-import {renderPptx} from '../workspace-assets/studio.js'
+import {renderPptx,compile,archive} from '../workspace-assets/studio.js'
+import JSZip from 'jszip'
 
 const bundle=await build({stdin:{resolveDir:process.cwd(),contents:[
   "export * from './src/studio/model'",
@@ -20,6 +21,46 @@ const {layout,drawables,parseBackup,markdown,parseMarkdown,fromCourse,assetPath,
 const page=(body,type='reference')=>'<!-- L2-P04 S0 '+type+' | 1min | 来源: 测试 -->\n## 1.1 演示\n'+body
 const data='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGBbnRc7QAAAABJRU5ErkJggg=='
 const xmlOf=async deck=>ZipArchive.open(await renderPptx(deck)).text('ppt/slides/slide1.xml')
+
+test('增量导出保留未改页、备注与图片关系，PDF 临时文件不包含讲稿',async()=>{
+  const deck=fromCourse(page('![](a.png)','plate'),'')
+  deck.assets={'a.png':{ratio:1,data}}
+  deck.pages.push({...deck.pages[0],id:'second',link:'https://example.org/?a=1&b=2',effect:'fade'})
+  const sheets=()=>deck.pages.map((_,i)=>layout(deck,i))
+  const first=await renderPptx(deck)
+  const orig=await JSZip.loadAsync(first)
+  assert.equal(orig.file(/^ppt\/media\/image/).length,1)
+  assert.match(await orig.file('ppt/slides/_rels/slide2.xml.rels').async('string'),/image-1-1.png/)
+  deck.pages[0]={...deck.pages[0],title:'修改后',notes:'私有讲稿',effect:'appear'}
+  const result=await compile({deck,sheets:sheets(),previous:new Blob([first]),changed:[0],pdf:true})
+  const updated=await JSZip.loadAsync(result.buffer)
+  const pdf=await JSZip.loadAsync(result.pdfSource)
+  const text=(zip,path)=>zip.file('ppt/'+path+'.xml').async('string')
+  assert.equal(await text(updated,'slides/slide2'),await text(orig,'slides/slide2'))
+  assert.match(await text(updated,'slides/slide2'),/p:fade/)
+  assert.match(await text(updated,'slides/slide2'),/a:hlinkClick/)
+  assert.match(await text(updated,'slides/slide1'),/修改后/)
+  assert.match(await text(updated,'slides/slide1'),/clickEffect/)
+  assert.match(await text(updated,'notesSlides/notesSlide1'),/私有讲稿/)
+  assert.doesNotMatch(await text(pdf,'notesSlides/notesSlide1'),/私有讲稿/)
+  const files=[first,result.buffer].map(bytes=>new File([bytes],'same.pptx'))
+  const packed=await JSZip.loadAsync(await (await archive(files)).arrayBuffer())
+  assert.deepEqual(Object.keys(packed.files),['1-same.pptx','2-same.pptx'])
+})
+
+test('条形图保留原生数据表，拒绝负值，页面样式支持 Markdown 往返',async()=>{
+  const deck=fromCourse(page('<!-- _class: chart -->\n|季度|人数|\n|---|---|\n|一|8|\n|二|10|'),'')
+  Object.assign(deck.pages[0],{font:'Georgia',textSize:19,textColor:'184342',link:'https://example.org',effect:'fade'})
+  assert.deepEqual(parseMarkdown(markdown(deck)),deck)
+  const {items,errors}=layout(deck,0)
+  assert.deepEqual(errors,[])
+  assert.ok(drawables(items).some(n=>n.value==='人数'))
+  const zip=await JSZip.loadAsync(await renderPptx(deck))
+  assert.match(await zip.file('ppt/charts/chart1.xml').async('string'),/c:barChart/)
+  assert.equal(zip.file(/\.xlsx$/).length,1)
+  deck.pages[0].body=deck.pages[0].body.replace('10','-2')
+  await assert.rejects(renderPptx(deck),/非负/)
+})
 
 test('课程封面按课次、主标题、中英副标题分别设色和选字',async()=>{
   const deck=fromCourse(page('## Harness 的设计原理\n## 执行与治理','cover').replace('1.1 演示','第七课　智能体运行架构'),'')

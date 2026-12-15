@@ -2,7 +2,7 @@ import type { Deck, Page } from './model'
 
 export const courseKinds={
   cover:'课程封面',agenda:'课程大纲',divider:'章节过渡',columns:'并列图文',flow:'步骤流程',
-  cycle:'循环流程',branch:'判断分支',summary:'架构概览',table:'表格',code:'代码示例',
+  cycle:'循环流程',branch:'判断分支',summary:'架构概览',chart:'条形图',table:'表格',code:'代码示例',
   plate:'图文展示',context:'记录对照',closing:'讨论',poster:'整页海报',text:'分组正文'
 }
 const roles=['logo','background','title','icon','figure','inset'] as const
@@ -58,6 +58,7 @@ function notesById(script:string){
 }
 export function classify(body:string[],type='',classes:string[]=[],images:Reference[]=[]):Course['kind']{
   if(classes.includes('context')&&type==='comparison')return 'context'
+  if(classes.includes('chart'))return 'chart'
   if(type==='supplied')return 'poster'
   if(type==='cover'||type==='agenda'||type==='closing'||type==='divider')return type
   if(body.some(row=>row.startsWith('\x60\x60\x60')))return 'code'

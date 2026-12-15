@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Deck } from './model'
 
 export type Launch={kind:'open'}|{kind:'create';deck:Deck;media?:Record<string,string>}
-type Work=Launch|{kind:'batch';token:string}
+type Work=Launch|{kind:'batch';token:string;exporting?:boolean}
 type Pending={id:string;work:Work;claimed:boolean;finish:(error?:string,status?:string)=>void}
 
 export class Commands {
@@ -13,7 +13,7 @@ export class Commands {
     return new Promise<string>((resolve,reject)=>{
       const id=randomUUID()
       const abort=()=>finish('已中止等待，请检查右栏状态')
-      const timer=setTimeout(()=>finish('右栏未回执，请先核对项目状态，勿重复提交'),30000)
+      const timer=setTimeout(()=>finish('右栏未回执，请先核对项目状态，勿重复提交'),work.kind==='batch'&&work.exporting?180000:30000)
       const finish=(error?:string,status?:string)=>{
         clearTimeout(timer)
         signal.removeEventListener('abort',abort)

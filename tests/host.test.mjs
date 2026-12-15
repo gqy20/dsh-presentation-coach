@@ -6,7 +6,7 @@ import workspace from '../workspace-assets/host.cjs'
 const valid={text:'现场观察到混合信号',evidence:[{id:'P1',quote:'观察到混合信号'}]}
 const invalid={text:'其他解释已被排除',evidence:[{id:'R50',quote:'其他解释已被排除'}]}
 const study={page:1,question:'如何排除其他解释？',sources:[{id:'P1',text:'观察到混合信号'},{id:'R50',text:'其他解释已被排除'}]}
-function harness(t,drive){
+function harness(t,drive,metrics){
   let route, disposed=false, ids=new Set()
   const cleanup=[]
   t.after(()=>{cleanup.reverse().forEach(fn=>fn())})
@@ -30,7 +30,7 @@ function harness(t,drive){
         whenIdle:()=>drive?drive(tool,sessionId,signal,prompt):Promise.resolve(),
       },dispose:async()=>{disposed=true}}
     }}
-  })
+  },undefined,metrics)
   return {ids,disposed:()=>disposed,route:()=>route,request:async (input,path='research',peer)=>{
     const req=Object.assign(Readable.from([Buffer.from(JSON.stringify(input))]),{
       method:'POST',url:route.path+'/'+path,headers:{'x-presentation-coach':'1'}})
@@ -39,6 +39,16 @@ function harness(t,drive){
     return {status,body}
   }}
 }
+test('性能日志只接收白名单字段，项目原始 ID 不落盘',async t=>{
+  const rows=[]
+  const h=harness(t,null,{info:(cat,op,row)=>rows.push(row)})
+  const value={operation:'export.pdf',durationMs:328.41,project:'private-project',notes:'sensitive',pages:29}
+  await h.request([value,{...value,operation:'unknown'},{...value,durationMs:-1}],'performance')
+  assert.equal(rows.length,1)
+  assert.equal(rows[0].durationMs,328.41)
+  assert.match(rows[0].projectHash,/^[a-f0-9]{12}$/)
+  assert.doesNotMatch(JSON.stringify(rows),/sensitive|private-project/)
+})
 test('原生研读限定会话、只接收已读原文、独立复核并释放会话',async t=>{
   const seen=[]
   const host=harness(t,async(tool,sessionId,signal,prompt)=>{

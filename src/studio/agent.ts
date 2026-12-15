@@ -1,12 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { checkedPage, blank, heading, localEdit, sectionPattern, type Page } from './model'
+import { styleKeys,checkedPage, blank, heading, localEdit, sectionPattern, type Page } from './model'
 import { layout } from './layout'
 import { Commands } from './commands'
 import { fromWorkspace, type WorkspaceFiles } from './workspace-files'
 import { imageLimits } from './media'
 import { allowed, checkDeck, createDeck, validateBatch, type Access, type Snapshot } from './batch'
 
-export type Editable=Pick<Page,'layout'|'title'|'body'|'notes'|'seconds'>
+export type Editable=Pick<Page,typeof styleKeys[number]|'paragraphGap'|'layout'|'title'|'body'|'notes'|'seconds'>
 export type Selection={
   project:string; revision:string; pageId:string; index:number; total:number; section:string
   name:string; page:Editable; hasPicture:boolean; source:string
@@ -15,7 +15,7 @@ export type Selection={
 }
 export type Suggestion=Pick<Selection,'project'|'revision'|'pageId'|'index'> & {
   cursor:number; pages:Editable[]; reason:string; autoApply?:string
-  batch?:import('./batch').Batch; receipt?:string; access?:Access
+  format?:'pptx'|'pdf'|'both'; batch?:import('./batch').Batch; receipt?:string; access?:Access
 }
 type Focus={sessionId:string;token:string;target:Selection;expires:number}
 type Turn=Focus & {read:boolean; submitted:boolean}
@@ -42,10 +42,12 @@ export interface ConversationHost{
 }
 const expired='没有本轮有效的 PPT 引用，请在右栏重新关联页面后发送要求。'
 function editable(data:unknown):Editable {
-  const {layout,title,notes,body}=checkedPage(data,blank())
+  const {layout,title,notes,body,font,textSize,textColor,effect,link,paragraphGap}=checkedPage(data,blank())
   const seconds=(data as Page).seconds
   if(!Number.isInteger(seconds)||seconds<1||seconds>3600)throw Error('预计秒数无效')
-  return {layout,title:heading(title).title,body,notes,seconds}
+  return {layout,title:heading(title).title,body,notes,seconds,
+    ...(font&&{font}),...(textSize&&{textSize}),...(textColor&&{textColor}),...(link&&{link}),
+    ...(effect&&{effect}),...(paragraphGap!==undefined&&{paragraphGap})}
 }
 function validateTarget(t:Selection):Selection {
   if(!t || ![t.project,t.pageId,t.revision].every(v=>typeof v==='string' && /^[\w-]{1,80}$/.test(v))
@@ -141,7 +143,7 @@ export class SlideBridge {
     name:'ppt_studio',
     description: promptText.studio.toolDescription,
     parameters:{type:'object',required:['action'],additionalProperties:false,properties:{
-      ref:{type:'string'},action:{type:'string',enum:['open','create','context','outline','read','batch','edit','propose']},payload:{type:'string'}
+      ref:{type:'string'},action:{type:'string',enum:['open','create','context','outline','read','batch','export','edit','propose']},payload:{type:'string'}
     }},
     output:{schema:{type:'string'},render:(_:unknown,text:string)=>[{type:'text',text}]},
     execute:async(input:{ref?:string;action:string;payload?:string},exec:Execution)=>{
@@ -220,17 +222,20 @@ export class SlideBridge {
           autoApply:!!target.autoApply})
       }
       if(!t.read || t.submitted)throw Error('请先读取本页，每轮只能提交一次候选。')
-      if(action==='batch'){
+      if(action==='batch'||action==='export'){
         if(typeof payload!=='string'||payload.length>8*1024*1024)throw Error('批量内容过大')
-        const batch=JSON.parse(payload)
-        validateBatch(batch,access,target.total)
+        const exporting=action==='export'
+        if(exporting&&(access.scope!=='all'||!['pptx','pdf','both'].includes(payload)))throw Error('导出需要整份项目授权和 pptx、pdf 或 both 格式')
+        const batch=exporting?{}:JSON.parse(payload)
+        if(!exporting)validateBatch(batch,access,target.total)
         const {project,revision,pageId,index,autoApply}=target
-        const answer={project,revision,pageId,index,autoApply,access,batch,cursor:++this.sequence,pages:[],reason:'会话批量改稿'}
+        const answer:Suggestion={project,revision,pageId,index,autoApply,access,batch,
+          format:exporting?payload as Suggestion['format']:undefined,cursor:++this.sequence,pages:[],reason:'会话批量改稿'}
         this.answers.set(t.sessionId,answer)
         t.submitted=true
         try{
-          const result=await this.commands.request(t.sessionId,{kind:'batch',token:t.token},exec.signal)
-          this.log?.info('studio','batch acknowledged',{session:sessionTag(t.sessionId),scope:access.scope,
+          const result=await this.commands.request(t.sessionId,{kind:'batch',token:t.token,exporting},exec.signal)
+          this.log?.info('studio',exporting?'export acknowledged':'batch acknowledged',{session:sessionTag(t.sessionId),scope:access.scope,
             updates:batch.updates?.length??0,inserted:batch.insert?.length??0,removed:batch.delete?.length??0})
           return result
         }catch(error){

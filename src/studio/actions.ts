@@ -91,35 +91,96 @@ export function download(deck:Deck,content:string|Blob,ext:string) {
   document.body.append(a);a.click();a.remove()
   setTimeout(()=>URL.revokeObjectURL(a.href),60000)
 }
-async function pptxBytes(deck:Deck,sheets:Sheet[],includeNotes:boolean){
-  const path='/dsh-presentation-coach/workspace/studio.js'
-  const engine:typeof import('./export')=await import(path)
-  return engine.renderPptx(deck,sheets,includeNotes)
+export type OutputFormat='pptx'|'pdf'|'both'
+type Job=Parameters<typeof import('./export').compile>[0]
+type Result=Awaited<ReturnType<typeof import('./export').compile>>
+const path='/dsh-presentation-coach/workspace/studio.js'
+async function compile(job:Job,stats:Record<string,number|string|boolean>){
+  let worker:Worker|undefined
+  try{
+    worker=new Worker(path,{type:'module'})
+    const result=await new Promise<Result & {error?:string}>((resolve,reject)=>{
+      const timeout=setTimeout(()=>reject(Error('导出超时')),90000)
+      worker!.onmessage=e=>{clearTimeout(timeout);resolve(e.data)}
+      worker!.onerror=()=>{clearTimeout(timeout);reject(Error('Worker unavailable'))}
+      worker!.postMessage(job)
+    })
+    if(result.error)throw Error(result.error)
+    stats.worker=true
+    return result
+  }catch(e){
+    if(typeof Worker!=='undefined'&&e instanceof Error&&e.name!=='SecurityError'&&e.message!=='Worker unavailable')throw e
+    stats.worker=false
+    const engine:typeof import('./export')=await import(path)
+    return engine.compile(job)
+  }finally{worker?.terminate()}
 }
-
-async function desktopPdf(deck:Deck,sheets:Sheet[]){
-  const response=await fetch('/dsh-presentation-coach/workspace/export-pdf',{
-    method:'POST',headers:{'x-presentation-coach':'1'},body:await pptxBytes(deck,sheets,false)
-  })
-  if(!response.ok||!response.headers.get('content-type')?.startsWith('application/pdf'))return
-  const pdf=await response.blob()
-  if(await pdf.slice(0,5).text()==='%PDF-')return pdf
+type Entry={deck:Deck;sheets:Sheet[];pptx?:File;pdf?:File;imageOnly?:boolean}
+function delta(old:Deck,next:Deck,beforeSheets:Sheet[],afterSheets:Sheet[]){
+  const images=(sheet:Sheet)=>sheet.items.flatMap(node=>node.kind==='image'?[node.data]:[])
+  if(old.assets!==next.assets||old.name!==next.name||old.theme!==next.theme||old.footer!==next.footer||
+    old.pages.length!==next.pages.length)return
+  const changed:number[]=[]
+  for(const [index,page] of next.pages.entries()){
+    const before=old.pages[index]
+    if(before===page)continue
+    if(page.link||before.link||page.course?.kind==='chart'||page.section!==before.section||page.chapter!==before.chapter||page.group!==before.group)return
+    if(page.id!==before.id||page.picture!==before.picture||page.layout!==before.layout||
+      JSON.stringify(before.course)!==JSON.stringify(page.course))return
+    const a=images(beforeSheets[index]),b=images(afterSheets[index])
+    if(a.length!==b.length||a.some((value,i)=>value!==b[i]))return
+    changed.push(index)
+  }
+  if(changed.length&&changed.length<next.pages.length)return changed
 }
-
-export async function makeDeck(deck:Deck,sheets:Sheet[],format:'pptx'|'pdf') {
-  const name=filename(deck)+'.'+format
-  if(format==='pptx'){
-    const file=new File([await pptxBytes(deck,sheets,true)],name,{type:'application/vnd.openxmlformats-officedocument.presentationml.presentation'})
-    return {file,imageOnly:false}
+export class ExportCache{
+  private last?:Entry
+  async build(deck:Deck,sheets:Sheet[],format:OutputFormat,stats:Record<string,number|string|boolean>){
+    const hit=this.last?.deck===deck
+    const entry:Entry=hit?this.last!:{deck,sheets}
+    const needPdf=format!=='pptx'&&!entry.pdf
+    const desktop=needPdf&&location.protocol==='dsh-app:'
+    const name=filename(deck)
+    stats.cacheHit=!!(hit&&!needPdf&&(format==='pdf'||entry.pptx))
+    stats.images=sheets.reduce((sum,s)=>sum+s.items.filter(x=>x.kind==='image').length,0)
+    let pdfSource:ArrayBuffer|undefined
+    if((format!=='pdf'&&!entry.pptx)||desktop){
+      const start=performance.now()
+      const changed=!hit&&this.last?.pptx?delta(this.last.deck,deck,this.last.sheets,sheets):undefined
+      stats.incremental=!!changed
+      stats.changed=changed?.length??(entry.pptx?0:deck.pages.length)
+      const result=await compile({deck,sheets,pdf:desktop,changed,previous:changed?this.last?.pptx:entry.pptx},stats)
+      pdfSource=result.pdfSource
+      entry.pptx??=new File([result.buffer],name+'.pptx',{type:'application/vnd.openxmlformats-officedocument.presentationml.presentation'})
+      stats.pptxMs=performance.now()-start
+    }
+    if(needPdf){
+      const start=performance.now()
+      if(pdfSource){
+        try{
+          const res=await fetch('/dsh-presentation-coach/workspace/export-pdf',{
+            method:'POST',headers:{'x-presentation-coach':'1'},body:pdfSource})
+          stats.conversionId=res.headers.get('x-coach-request-id')??''
+          if(res.ok&&res.headers.get('content-type')?.startsWith('application/pdf')){
+            const blob=await res.blob()
+            if(await blob.slice(0,5).text()==='%PDF-')entry.pdf=new File([blob],name+'.pdf',{type:'application/pdf'})
+          }
+        }catch{/* Use the local renderer when PowerPoint is unavailable. */}
+      }
+      if(!entry.pdf){
+        const pdfPath='/dsh-presentation-coach/workspace/pdf-export.js'
+        const engine:typeof import('./pdf-export')=await import(pdfPath)
+        entry.pdf=new File([await engine.renderImagePdf(sheets)],name+'.pdf',{type:'application/pdf'})
+        entry.imageOnly=true
+      }
+      stats.pdfMs=performance.now()-start
+    }
+    this.last=entry
+    const files=format==='both'?[entry.pptx!,entry.pdf!]:[entry[format]!]
+    stats.bytes=files.reduce((sum,file)=>sum+file.size,0)
+    stats.imageOnly=format!=='pptx'&&!!entry.imageOnly
+    return files
   }
-  if(location.protocol==='dsh-app:'){
-    const pdf=await desktopPdf(deck,sheets).catch(()=>undefined)
-    if(pdf)return {file:new File([pdf],name,{type:'application/pdf'}),imageOnly:false}
-  }
-  const pdfPath='/dsh-presentation-coach/workspace/pdf-export.js'
-  const engine:typeof import('./pdf-export')=await import(pdfPath)
-  const file=new File([await engine.renderImagePdf(sheets)],name,{type:'application/pdf'})
-  return {file,imageOnly:true}
 }
 export function fromText(name:string,texts:string[],notes?:string[]):Deck {
   if(texts.length>100)throw Error('文本副本最多支持 100 页')

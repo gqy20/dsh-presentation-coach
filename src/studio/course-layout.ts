@@ -67,7 +67,7 @@ export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],er
   }
   const headline=(value:string,size=style.heading,color=accent):Line=>({value,size,bold:true,color})
   const paint={stack,rect,accent,gap:paragraphGap}
-  const body=(values:string[],size=style.body)=>values.map(value=>({value,size,color:style.bodyInk}))
+  const body=(values:string[],size=page.textSize?page.textSize/.75:style.body)=>values.map(value=>({value,size,color:style.bodyInk}))
   const groupLines=(group:Group)=>[headline(group.heading),...body(group.lines)]
   const all:Line[]=[...body(intro),...groups.flatMap(group=>[
     {...headline(group.heading),before:paragraphGap??(caption?40:24)},
@@ -128,6 +128,14 @@ export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],er
     const cols=pictures.length<=2?pictures.length:Math.ceil(Math.sqrt(pictures.length))
     const span=area.w/cols, height=area.h/Math.ceil(pictures.length/cols)
     pictures.forEach((pic,index)=>fit(pic,box(area.x+index%cols*span+6,area.y+Math.floor(index/cols)*height+6,span-12,height-12)))
+  }
+  if(kind==='chart'){
+    if(table.length<2||table.length>11||table.some((r,i)=>r.length!==2||!r[0]||!r[1]||i>0&&(!/^\d+(?:\.\d+)?$/.test(r[1])||!Number.isFinite(+r[1])))||all.length||hasCode||pictures.length){
+      errors.push('条形图需要两列表格，首行为表头，之后为 1 至 10 行名称与非负数值');return
+    }
+    const labels=table.slice(1).map(r=>r[0]),values=table.slice(1).map(r=>+r[1])
+    items.push({kind:'chart',...area,labels,values,name:table[0][1],color:accent})
+    return
   }
   if(table.length){
     if(all.length||code.length)errors.push('表格页请将补充说明标为独立结论')
@@ -216,7 +224,7 @@ export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],er
       if(!branching&&group.lines.length){
         const widest=Math.max(...group.lines.map(line=>units(line.replace(/\*\*/g,''))))
         const fitSize=Math.floor((span-2*padding)/(widest+.5))
-        if(fitSize>=style.small)for(const line of lines.slice(1))line.size=Math.min(style.body,fitSize)
+        if(!page.textSize&&fitSize>=style.small)for(const line of lines.slice(1))line.size=Math.min(style.body,fitSize)
       }
       stack(lines,box(left+padding,y+lift,span-2*padding,height-lift),center,paragraphGap??8)
       if(column<cols-1&&(kind==='flow'||branching&&!row))link('→',left+span,y+height*(image ? .25 : .48))

@@ -1,3 +1,5 @@
+import {MultiExport} from './MultiExport'
+import {startMetric,measured} from './performance'
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { LinkedSource } from './LinkedSource'
 import { chooseSource,readSource,type Source } from './source'
@@ -11,13 +13,13 @@ import { packPending, pendingKey, sameDeck, unpackPending } from '../workspace/f
 import { createProject, projects, getProject, Conflict } from './library'
 import {
   type Page, type Deck, type Project, type Binding, type Layout,
-  themes,footers,footerOf,paragraphGaps,layouts,blank,empty,bind,duration,splitPage,lines,noteSeconds,feedback,suggestions,diffDecks,mergeDecks,
+  themes,footers,footerOf,paragraphGaps,pageFonts,layouts,blank,empty,bind,duration,splitPage,lines,noteSeconds,feedback,suggestions,diffDecks,mergeDecks,
   checkedPage,heading,sectionPattern,continuation,checkpoint,changePage,markdown,maxPages,uid
 } from './model'
 import { layout, draftPlanner } from './layout'
 import { PageOutline } from './PageOutline'
 import { Preview } from './Preview'
-import { newDraft, readProject, courseFolders, attachImages, download, makeDeck, picture, DraftQueue } from './actions'
+import { newDraft, readProject, courseFolders, attachImages, download, ExportCache, type OutputFormat, picture, DraftQueue } from './actions'
 import { classify, courseKinds } from './course'
 import { ScopePicker, type Grant } from './Scope'
 import { acknowledge, useStudioPanel } from './launch'
@@ -61,6 +63,14 @@ export function Studio(props:Props){
   const [connection,connect]=useState<{id:string;source:Source}>()
   const [selected,setSelected]=useState<Project>()
   const [courses,chooseCourse]=useState<{files:File[];folders:string[]}>()
+  async function importFiles(files:File[],folder?:string){
+    const finish=startMetric('import')
+    try{
+      const deck=await readProject(files,folder)
+      const project=await create(deck)
+      finish(true,{project,pages:deck.pages.length,images:Object.keys(deck.assets??{}).length})
+    }catch(e){finish(false);throw e}
+  }
   function importCourse(files:File[],folder?:string){
     if(folder===undefined){
       const folders=courseFolders(files)
@@ -68,14 +78,14 @@ export function Studio(props:Props){
       folder=folders[0]
     }
     chooseCourse(undefined)
-    void run(async()=>create(await readProject(files,folder)),'读取课程与配图')
+    void run(()=>importFiles(files,folder),'读取课程与配图')
   }
   const [busy,setBusy]=useState(true)
   const [operation,describe]=useState('读取本机项目')
   useSessionWork(props.session,'studio',busy?operation:'')
   const [error,setError]=useState('')
   const initialized=useRef(false)
-  async function run(fn:()=>Promise<void>,name='读取本机项目'){
+  async function run(fn:()=>Promise<unknown>,name='读取本机项目'){
     describe(name)
     setError('');setBusy(true)
     try{await fn()}catch(e){setError(message(e))}finally{setBusy(false)}
@@ -102,10 +112,12 @@ export function Studio(props:Props){
     generatedId(generated?p.id:undefined)
     connect(source?{id:p.id,source}:undefined)
     setSelected(p); setList(await projects())
+    return p.id
   }
   useStudioPanel(!busy?props.session?.sessionId:undefined,async command=>{
     if(command.kind==='open')return '已打开本会话的 PPT 制作。新建整稿可继续调用 create。'
     if(blocked.current||creation||courses)throw Error('当前有未保存修改或待确认候选，请先处理')
+    const finish=startMetric('import')
     describe('正在创建汇报')
     setError('')
     setBusy(true)
@@ -119,11 +131,13 @@ export function Studio(props:Props){
       checkDeck(deck)
       if(!props.autoApply){
         stage(deck)
+        finish(true,{pages:deck.pages.length})
         return '整稿候选已送达右栏，待确认创建，尚未保存。'
       }
-      await create(deck,undefined,true)
+      const project=await create(deck,undefined,true)
+      finish(true,{project,pages:deck.pages.length})
       return '已在右栏新建并保存 '+deck.pages.length+' 页，已保留初始版本。'
-    }finally{setBusy(false)}
+    }catch(e){finish(false);throw e}finally{setBusy(false)}
   })
   const picker=<div className="draft-picker">
     {list.length>0&&<label>本机项目<select aria-label="切换项目" value={selected?.id??''} onChange={e=>{
@@ -133,9 +147,10 @@ export function Studio(props:Props){
       {!selected && <option value="" disabled>本机项目</option>}
       {list.map(it=><option key={it.id} value={it.id}>{it.id===selected?.id ? selected.draft.name : it.name}</option>)}
     </select></label>}
+    <MultiExport list={list} current={selected}/>
     <div className="draft-entry-actions">
     <button className="draft-new" onClick={()=>void run(()=>create(empty()))}><Icon name="add"/>新建项目</button>
-    <InputFile label="导入" accept=".md,.json" multiple onPick={files=>void run(async()=>create(await readProject(files)),'导入汇报')}/>
+    <InputFile label="导入" accept=".md,.json" multiple onPick={files=>void run(()=>importFiles(files),'导入汇报')}/>
     <InputFile label="导入课程目录" accept="" directory multiple onPick={files=>importCourse(files)}/>
     </div>
     <button title="打开为独立项目，制作期间自动读取文件改动" onClick={()=>void run(async()=>{
@@ -281,7 +296,9 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
     return ()=>observer.disconnect()
   },[draft,session,proposal,planner,results])
   function formatAll(){
+    const finish=startMetric('layout',p.id,draft)
     const all=planner(draft,idx,true)
+    finish(!all.errors.length)
     refresh(n=>n+1)
     setConfirmation({text:all.errors.length?'全稿检查 · '+all.errors.length+' 处待调整':'已重排 '+draft.pages.length+' 页'})
   }
@@ -314,7 +331,11 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
           answer.access?.scope!==access.scope||answer.access.scope!=='page'&&answer.access.numbers.join()!==access.numbers.join()||
           draft.pages[answer.index]?.id!==answer.pageId)
           throw Error('项目、版本或授权范围已变化，请重新发送')
-        const {deck,followId}=applyBatch(draft,answer.batch!,access.scope==='page'?{scope:'page',numbers:[answer.index+1]}:access)
+        if(answer.format){
+          if(access.scope!=='all')throw Error('需要整份项目授权')
+          return output(answer.format,true)
+        }
+        const {deck,followId}=await measured('batch',async()=>applyBatch(draft,answer.batch!,access.scope==='page'?{scope:'page',numbers:[answer.index+1]}:access),p.id,draft)
         const allPages=draft.name!==deck.name||draft.theme!==deck.theme||draft.footer!==deck.footer||draft.pages.length!==deck.pages.length
         const batch=Array.from({length:Math.max(deck.pages.length,draft.pages.length)},(_,index)=>index)
           .filter(index=>allPages||draft.pages[index]!==deck.pages[index])
@@ -360,7 +381,7 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
     timeout.current=undefined
     status('保存中…')
     try{
-      await queue.save(value)
+      await measured('save',()=>queue.save(value),value.id,value.draft)
       await remove(pendingKey(value.id)).catch(()=>{})
       persisted.current=value
       if(current.current===value){status('已保存');fail('');resolveConflict(undefined);onSaved(value)}
@@ -446,7 +467,15 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
     await flush(merged)
   }
   function edit(diff:Partial<Deck>){change({...p,draft:{...draft,...diff}})}
+  const previewMetric=useRef<ReturnType<typeof startMetric>|undefined>(undefined)
+  useEffect(()=>{
+    const finish=previewMetric.current
+    if(!finish)return
+    previewMetric.current=undefined
+    requestAnimationFrame(()=>finish(true))
+  },[draft])
   function update(diff:Partial<Page>){
+    previewMetric.current=startMetric('preview',p.id,draft)
     edit(changePage(draft,page,[newDraft(page,diff)]))
   }
   function go(target:string){select(target)}
@@ -512,30 +541,49 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
     },'保存会话改稿')
     if(!saved)throw Error('改稿写入失败，请核对项目版本或本地存储。')
   }
-  const exported=useRef<{draft:Deck;format:'pptx'|'pdf';file:File;imageOnly:boolean}|undefined>(undefined)
-  async function output(format:'pptx'|'pdf'|'play'){
-    const play=format==='play'
+  const [cache]=useState(()=>new ExportCache())
+  const [exporting,showExport]=useState('')
+  const exportingRef=useRef(false)
+  const [exportError,setExportError]=useState('')
+  const live=useRef(true)
+  const scopeNow=useRef(grant)
+  scopeNow.current=grant
+  useEffect(()=>{live.current=true;return ()=>{live.current=false}},[])
+  async function play(){
     if(!draft.name.trim())throw Error('请填写项目名')
-    if(play && audit.errors.length)throw Error('第 '+(idx+1)+' 页 · '+audit.errors[0])
-    if(!play){
+    if(audit.errors.length)throw Error('第 '+(idx+1)+' 页 · '+audit.errors[0])
+    const next=checkpoint(p,'进入试讲')
+    if(next!==p||pendingSave){current.current=next;set(next);await flush(next)}
+    await onRehearse(next.draft,bind(next))
+  }
+  async function output(format:OutputFormat,agent=false){
+    if(exportingRef.current)throw Error('正在导出')
+    exportingRef.current=true
+    const label=format==='both'?'PPT + PDF':format.toUpperCase()
+    showExport('生成 '+label);setExportError('')
+    const finish=startMetric('export.'+format,p.id,draft)
+    const stats:Record<string,string|number|boolean>={revision:queue.base}
+    try{
+      if(!draft.name.trim())throw Error('请填写项目名')
+      const start=performance.now()
       const full=planner(draft,idx,true)
-      refresh(n=>n+1)
+      stats.layoutMs=performance.now()-start
       if(full.errors.length)throw Error(full.errors[0])
-      if(exported.current?.draft!==draft||exported.current.format!==format){
-        const result=await makeDeck(draft,full.results.map(row=>row.sheet!),format)
-        exported.current={draft,format,...result}
+      const files=await cache.build(draft,full.results.map(row=>row.sheet!),format,stats)
+      if(!live.current||current.current.draft!==draft||agent&&scopeNow.current!==grant)throw Error('项目或权限已变化，请重新导出')
+      const next=checkpoint(current.current,'导出 '+label)
+      if(next!==current.current||pendingSave){
+        current.current=next;set(next);await flush(next)
       }
-    }
-    const next=checkpoint(p,play?'进入试讲':'导出 '+format.toUpperCase())
-    if(next!==p || pendingSave){
-      current.current=next;set(next)
-      await flush(next)
-    }
-    if(play)return onRehearse(next.draft,bind(next))
-    // A repeat download may reuse only this exact immutable revision.
-    if(exported.current?.draft!==draft||exported.current.format!==format||current.current.draft!==draft)throw Error('课件已变化，请重新导出')
-    download(draft,exported.current.file,'.'+format)
-    if(exported.current.imageOnly)setConfirmation({text:'已导出图片版 PDF，文字不可复制'})
+      if(!live.current||current.current.draft!==draft||agent&&scopeNow.current!==grant)throw Error('项目或权限已变化，请重新导出')
+      for(const file of files)download(draft,file,'.'+file.name.split('.').pop())
+      const status=stats.imageOnly?'已触发下载，PDF 为图片版，文字不可复制':'已触发 '+label+' 下载'
+      if(stats.imageOnly)setConfirmation({text:status})
+      finish(true,stats)
+      return status
+    }catch(error){
+      finish(false,stats);setExportError(message(error));throw error
+    }finally{exportingRef.current=false;showExport('')}
   }
   function history(back:boolean){
     const from=back?undo:redo, target=from[0]
@@ -603,9 +651,9 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
         {session&&<ScopePicker draft={draft} grant={grant} change={setGrant}/>}
         {autoApplySwitch}
         {feedbackSwitch}
-        <ExportMenu disabled={busy} onExport={format=>void run(()=>output(format),'生成 '+format.toUpperCase())}/>
+        <ExportMenu disabled={busy||!!exporting} onExport={format=>void output(format).catch(()=>{})}/>
         <Button size="sm" className="draft-primary" aria-label="进入试讲" variant="primary" disabled={busy}
-          icon={<Icon name="play"/>} onClick={()=>void run(()=>output('play'),'准备试讲')}>试讲</Button>
+          icon={<Icon name="play"/>} onClick={()=>void run(play,'准备试讲')}>试讲</Button>
       </div>
     </header>}
     {source&&<LinkedSource source={source} draft={draft} blocked={busy||!!proposal||pendingSave||current.current!==p}
@@ -614,9 +662,9 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
         change({...prior,draft:next})
         followEdit(next,session?followId:undefined)
       }}/>}
-    <Feedback {...feedbackProps} result={confirmation?.applied?undefined:confirmation?.text}
-      error={(!conflict&&saveError)||feedbackProps.error}
-      dismiss={()=>{fail('');feedbackProps.dismiss()}}
+    <Feedback {...feedbackProps} progress={feedbackProps.progress||exporting} result={confirmation?.applied?undefined:confirmation?.text}
+      error={(!conflict&&saveError)||exportError||feedbackProps.error}
+      dismiss={()=>{fail('');setExportError('');feedbackProps.dismiss()}}
       retry={!conflict&&saveError&&saveStatus==='未保存'?()=>void run(()=>flush(p),'重试保存'):undefined}/>
     {conflict&&<section className="draft-conflict" aria-label="版本冲突">
       <div className="draft-row draft-decision"><h2>另一窗口更新了此项目</h2>
@@ -792,7 +840,7 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
           <div className="draft-body-field">
             <div className="draft-row">
               <label htmlFor={bodyId}>{page.layout==='cover'?'副标题':'正文'}</label>
-              {page.layout!=='compare'&&!(page.layout==='course'&&['table','poster','agenda','divider','summary','closing'].includes(page.course?.kind??''))&&
+              {page.layout!=='compare'&&!(page.layout==='course'&&['table','chart','poster','agenda','divider','summary','closing'].includes(page.course?.kind??''))&&
                 <label className="draft-spacing">段距<select aria-label="段距" value={page.paragraphGap??''}
                   onChange={event=>update({paragraphGap:event.target.value===''?undefined:Number(event.target.value)})}>
                   <option value="">自动</option>
@@ -802,6 +850,22 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
             <textarea id={bodyId} aria-label={page.layout==='cover'?'副标题':'正文'} rows={5} maxLength={8000} value={page.body}
               placeholder={page.layout==='course'?'### 小标题，**结论** 单独成行':page.layout==='compare'?'分两行写，例如\n观察：记录到了什么\n推断：证据支持什么':'每行一条，自动编号'}
               onChange={e=>update({body:e.target.value})}/>
+          </div>
+          {(page.layout!=='course'||['columns','flow','code','plate','text','cycle','branch','context'].includes(page.course?.kind??''))&&<div className="draft-row draft-style">
+            <select aria-label="正文字体" value={page.font??''} onChange={e=>update({font:e.target.value||undefined})}>
+              <option value="">默认字体</option>{pageFonts.map(font=><option key={font}>{font}</option>)}
+            </select>
+            {page.layout!=='cover'&&page.layout!=='compare'&&page.course?.kind!=='context'&&<select aria-label="正文字号" value={page.textSize??''} onChange={e=>update({textSize:Number(e.target.value)||undefined})}>
+              <option value="">自动字号</option>{Array.from({length:19},(_,i)=><option key={i} value={14+i}>{14+i} 磅</option>)}
+            </select>}
+            <input type="color" aria-label="正文颜色" value={'#'+(page.textColor??'263C40')} onChange={e=>update({textColor:e.target.value.slice(1)})}/>
+            {page.textColor&&<button onClick={()=>update({textColor:undefined})}>还原颜色</button>}
+          </div>}
+          <div className="draft-row draft-style">
+            <select aria-label="PPT 动画" value={page.effect??''} onChange={e=>update({effect:e.target.value as Page['effect']||undefined})}>
+              <option value="">无动画</option><option value="fade">淡入转场</option><option value="appear">末行点击出现</option>
+            </select>
+            <input placeholder="标题链接 https://" aria-label="标题链接" value={page.link??''} onChange={e=>update({link:e.target.value||undefined})}/>
           </div>
           {page.imageRef && !page.picture&&<small>原稿配图 {page.imageRef.split('/').pop()}。请用图文版式补图。</small>}
           {page.layout==='compare'&&page.body.trim()&&!page.body.includes('：')&&<small>用「标签：内容」设置栏标题。</small>}

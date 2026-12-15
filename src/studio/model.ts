@@ -3,6 +3,12 @@ import { classify, courseDraft, courseMetadata, type Course } from './course'
 
 export const layouts = { cover:'封面', points:'要点', compare:'对照', figure:'图文', course:'课程' }
 export const themes = { jade:'松石', indigo:'靛蓝' }
+export const pageFonts=['Microsoft YaHei','思源黑体 CN','Noto Serif SC','Arial','Georgia','Consolas']
+export const styleKeys=['font','textSize','textColor','effect','link'] as const
+export function validLink(value:string){
+  try{const url=new URL(value);return /^https?:$/.test(url.protocol)&&!url.username&&!url.password&&url.href.length<=1500
+    &&!/[\s"'<>]/.test(value)}catch{return false}
+}
 export const paragraphGaps=[0,6,12,18,24,30]
 export const footers = { page:'仅页码', source:'来源与页码', ruled:'横线、来源与页码', none:'无页脚' }
 export type Layout = keyof typeof layouts
@@ -12,6 +18,7 @@ export type Page = {
   picture?: Picture; imageRef?:string
   course?:Course
   paragraphGap?:number
+  font?:string;textSize?:number;textColor?:string;effect?:'fade'|'appear';link?:string
   section?:string; chapter?:true; group?:string
 }
 export type Deck = { name:string; pages:Page[]; theme:keyof typeof themes; footer?:keyof typeof footers; assets?:Record<string,Picture> }
@@ -173,7 +180,18 @@ export function checkedPage(input:unknown, base:Page):Page {
   const layout=field('layout',12)
   const title=field('title',160)
   if(!Object.hasOwn(layouts,layout) || /[\r\n]/.test(title)) throw Error('页型或标题格式不合法')
-  return {...base,layout:layout as Layout,title,body:field('body',8000),notes:field('notes',16000)}
+  const page={...base,layout:layout as Layout,title,body:field('body',8000),notes:field('notes',16000)}
+  for(const key of [...styleKeys,'paragraphGap'] as const)if(Object.hasOwn(t,key)){
+    if(t[key]==null)delete page[key]
+    else Object.assign(page,{[key]:t[key]})
+  }
+  if(page.font!==undefined&&!pageFonts.includes(page.font))throw Error('未知字体')
+  if(page.textSize!==undefined&&(!Number.isInteger(page.textSize)||page.textSize<14||page.textSize>32))throw Error('字号须为 14 至 32 磅')
+  if(page.textColor!==undefined&&(typeof page.textColor!=='string'||!/^[a-f0-9]{6}$/i.test(page.textColor)))throw Error('颜色须为六位十六进制')
+  if(page.effect!==undefined&&!['fade','appear'].includes(page.effect))throw Error('未知动画')
+  if(page.link!==undefined&&(typeof page.link!=='string'||!validLink(page.link)))throw Error('请使用有效的 HTTP 或 HTTPS 链接')
+  if(page.paragraphGap!==undefined&&!paragraphGaps.includes(page.paragraphGap))throw Error('段距无效')
+  return page
 }
 
 // Unambiguous commands stay on-device. Broader requests require an explicit model action.
@@ -259,6 +277,7 @@ export function markdown(d:Deck) {
   return '# '+d.name+'\n<!-- theme '+d.theme+' -->'+footer+'\n\n'+d.pages.map(p=>[
     '<!-- page '+p.id+' '+p.layout+' '+p.seconds+(p.chapter?' chapter':p.group?' group-'+p.group:'')+' -->','## '+(p.section?p.section+' ':'')+p.title,
     ...(p.course?['<!-- course '+encodeURIComponent(JSON.stringify(p.course))+' -->']:[]),
+    ...(styleKeys.some(k=>p[k]!==undefined)?['<!-- style '+encodeURIComponent(JSON.stringify(Object.fromEntries(styleKeys.map(k=>[k,p[k]]))))+' -->']:[]),
     ...(p.paragraphGap===undefined?[]:['<!-- paragraph-gap '+p.paragraphGap+' -->']),
     ...p.body.split('\n').map(t=>'- '+t),...p.notes.split('\n').map(t=>'> '+t),
     '来源：'+p.source
@@ -301,6 +320,10 @@ export function parseMarkdown(input:string, fallback='汇报'):Deck {
       if(meta){p.id=meta[1];p.layout=meta[2] as Layout;p.seconds=Number(meta[3]);if(meta[4]==='chapter')p.chapter=true;else if(meta[4])p.group=meta[4].slice(6);meta=undefined}
     }else if(p){
       if(row.startsWith('<!-- course ')&&row.endsWith(' -->'))p.course=courseMetadata(JSON.parse(decodeURIComponent(row.slice(12,-4))))
+      else if(row.startsWith('<!-- style ')&&row.endsWith(' -->')){
+        const style=JSON.parse(decodeURIComponent(row.slice(11,-4)))
+        for(const k of styleKeys)if(Object.hasOwn(style,k))Object.assign(p,{[k]:style[k]})
+      }
       else if(/^<!-- paragraph-gap \d+ -->$/.test(row))p.paragraphGap=Number(row.split(' ')[2])
       else if(raw&&/^<!--\s*highlight:\s*\d+\s*-->$/.test(row))p.course={kind:'code',images:[],highlight:Number(row.match(/\d+/)?.[0])}
       else if(row.startsWith('> ')) notes.push(row.slice(2))

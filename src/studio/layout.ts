@@ -1,4 +1,4 @@
-import { footerOf, numbers, sectionPattern, lines, noteSeconds, type Deck } from './model'
+import { validLink, footerOf, numbers, sectionPattern, lines, noteSeconds, type Deck } from './model'
 
 // Same 1280×720 coordinate space and academic palette as Harness Lab courses/pptx/spec.json.
 // All geometry, including wrapping, is shared by the SVG and editable PPTX painters.
@@ -23,6 +23,7 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
     rows.slice(0,limit).forEach((r,i)=>label(r,x,y+i*Math.round(size*1.38),w,size,color,bold))
     return Math.min(rows.length,limit)*Math.round(size*1.38)
   }
+  if(p.link&&!validLink(p.link))errors.push('请使用有效的 HTTP 或 HTTPS 链接')
   const body=lines(p)
   const page=String(index+1).padStart(2,'0')
   if(!sectionPattern.test(section))errors.push('请填写有效的章.节编号，如 2.3')
@@ -81,6 +82,7 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
       const options=fig?[[26,23],[25,14],[24,9]]:[[32,27],[32,16],[30,14],[28,10],[26,8],[24,6]]
       const measure=([size,defaultGap]:number[])=>{
         const gap=p.paragraphGap===undefined?defaultGap:p.paragraphGap/.75
+        if(p.textSize)size=p.textSize/.75
         const pitch=Math.round(size*1.38)
         const groups=body.map(t=>wrap(t,w-85-size*.85,size))
         return {size,pitch,groups,gap,height:groups.reduce((n,g)=>n+g.length*pitch+gap,0)-gap}
@@ -100,6 +102,12 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
         }
         y+=gap
       }
+    }
+  }
+  if(p.font||p.textColor)for(const item of items){
+    if(item.kind==='text'&&!item.bold&&(!item.font||item.font===typography.font)&&item.y>120&&!(p.course?.kind==='context'&&item.x>=552)&&!(p.course?.kind==='code'&&item.x>=552)){
+      item.font=p.font??item.font
+      item.color=p.textColor??item.color
     }
   }
   const color=p.layout==='cover'?'B7E3DF':muted

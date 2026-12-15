@@ -124,6 +124,37 @@ function host(){
     {agent:{id},signal:new AbortController().signal})
   return {base,bridge,target,send,run}
 }
+test('导出需要整稿授权和本轮读取，回执绑定当前会话',async()=>{
+  const {base,bridge,target,send,run}=host()
+  const exportFile=ref=>bridge.tool.execute({action:'export',payload:'both',ref},{agent:{id:'session'},signal:new AbortController().signal})
+  bridge.focus({...base,target})
+  let ref=await send()
+  await run('outline',null,ref)
+  await assert.rejects(exportFile(ref),/整份项目/)
+  target.scope='all'
+  target.snapshots=all.numbers.map(number=>({...pages[number-1],number,layout:'points',seconds:60,hasPicture:false}))
+  bridge.focus({...base,target})
+  ref=await send()
+  await assert.rejects(exportFile(ref),/读取/)
+  await run('outline',null,ref)
+  const pending=exportFile(ref)
+  const {answer}=bridge.focus(base)
+  assert.equal(answer.format,'both')
+  assert.equal(bridge.commands.reply('someone',answer.receipt,'','ok'),false)
+  bridge.commands.reply('session',answer.receipt,'','ok')
+  assert.equal(await pending,'ok')
+})
+
+test('批量设置字号、字体、颜色、段距与转场，拒绝非法链接',()=>{
+  const deck=createDeck({pages})
+  const style={font:'Georgia',textSize:18,textColor:'405060',paragraphGap:12,effect:'fade'}
+  const result=applyBatch(deck,{updates:[{number:1,...style}]},all)
+  for(const key in style)assert.equal(result.deck.pages[0][key],style[key])
+  for(const patch of [{font:'unknown'},{textSize:-1},{textColor:'red'},{link:'javascript:alert(1)'},{effect:'unknown'}]){
+    assert.throws(()=>applyBatch(deck,{updates:[{number:1,...patch}]},all))
+  }
+})
+
 test('未开右栏也能由用户会话打开和新建，回执不能跨会话领取或重复提交',async()=>{
   const {bridge,run,send}=host()
   await assert.rejects(run('create',{pages}))

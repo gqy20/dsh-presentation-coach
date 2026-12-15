@@ -55,6 +55,7 @@ export function createLogger({
   level = process.env.COACH_LOG_LEVEL ?? 'info',
   maxBytes = MAX_BYTES,
   retentionDays = 7,
+  performance = false,
   sweepIntervalMs = 6 * 60 * 60 * 1000,
   now = () => new Date(),
   consoleErrors = true,
@@ -69,11 +70,11 @@ export function createLogger({
   let sweepScheduled = false
 
   function dir() {
-    return join(home(), 'talk-lab', 'logs')
+    return join(home(), 'talk-lab', performance ? 'performance' : 'logs')
   }
 
   function fileFor(date = now()) {
-    return join(dir(), `host-${dateKey(date)}.jsonl`)
+    return join(dir(), `${performance?'perf':'host'}-${dateKey(date)}.jsonl`)
   }
 
   async function ensureDir() {
@@ -97,7 +98,7 @@ export function createLogger({
       const names = await readdir(dir())
       const cutoff = Date.now() - retentionDays * DAY_MS
       for (const name of names) {
-        if (!FILE_PATTERN.test(name)) continue
+        if (!(performance ? /^perf-\d{4}-\d{2}-\d{2}(?:\.\d)?\.jsonl$/ : FILE_PATTERN).test(name)) continue
         const path = join(dir(), name)
         const info = await stat(path).catch(() => undefined)
         if (info && info.mtimeMs < cutoff) await rm(path, { force: true }).catch(() => {})

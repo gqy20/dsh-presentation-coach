@@ -1,6 +1,6 @@
 import PptxGenJS from 'pptxgenjs'
 import JSZip from 'jszip'
-import type { Deck } from './model'
+import { validLink, type Deck } from './model'
 import { createPlanner,problems,type Sheet } from './layout'
 import { typography } from './geometry'
 
@@ -21,6 +21,11 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
         slide.addShape(pptx.ShapeType.rect,{...box,line:{transparency:100},fill:{color:node.color}})
       }else if(node.kind==='image'){
         slide.addImage({...box,data:node.data})
+      }else if(node.kind==='chart'){
+        slide.addChart(pptx.ChartType.bar,[{name:node.name,labels:[...node.labels].reverse(),values:[...node.values].reverse()}],
+          {...box,barDir:'bar',chartColors:[node.color],showValue:true,showLegend:false,
+            showTitle:true,title:node.name,catAxisLabelFontFace:fontFace,catAxisLabelFontSize:16,
+            dataLabelPosition:'outEnd',dataLabelFormatCode:'General',valAxisHidden:true})
       }else if(node.kind==='table'){
         const none={type:'none' as const,pt:0}
         slide.addTable(node.cells.map((row,index)=>row.map(cell=>({
@@ -44,8 +49,57 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
   // substitute a serif face for adjacent Chinese text in the same paragraph.
   const covers=sheets.flatMap((sheet,i)=>sheet.items.some(node=>
     node.kind==='text'&&node.runs?.some(run=>run.font===typography.latin))?[i+1]:[])
-  if(!covers.length)return buffer
+  const images=new Map<string,string>()
+  const aliases=new Map<number,Map<string,string>>()
+  sheets.forEach((sheet,i)=>{
+    let n=0
+    for(const node of sheet.items)if(node.kind==='image'){
+      const path='image-'+(i+1)+'-'+(++n)+'.'+(node.data.startsWith('data:image/png')?'png':'jpeg')
+      const first=images.get(node.data)
+      if(!first)images.set(node.data,path)
+      else{
+        if(!aliases.has(i))aliases.set(i,new Map())
+        aliases.get(i)!.set(path,first)
+      }
+    }
+  })
+  const enhanced=deck.pages.flatMap((page,i)=>page.link||page.effect?[i]:[])
+  if(!covers.length&&!aliases.size&&!enhanced.length)return buffer
   const zip=await JSZip.loadAsync(buffer)
+  for(const [index,refs] of aliases){
+    const path='ppt/slides/_rels/slide'+(index+1)+'.xml.rels'
+    let xml=await zip.file(path)!.async('string')
+    for(const [from,to] of refs){
+      if(!zip.file('ppt/media/'+to)||!xml.includes('../media/'+from+'"'))continue
+      xml=xml.replaceAll('../media/'+from+'"','../media/'+to+'"')
+      zip.remove('ppt/media/'+from)
+    }
+    zip.file(path,xml)
+  }
+  for(const i of enhanced){
+    const page=deck.pages[i],path='ppt/slides/slide'+(i+1)+'.xml'
+    let xml=await zip.file(path)!.async('string')
+    const objects=xml.match(/<p:sp>[\s\S]*?<\/p:sp>|<p:pic>[\s\S]*?<\/p:pic>/g)??[]
+    const texts=objects.filter(s=>s.includes('<a:t>'))
+    const title=texts.find(s=>s.includes('<a:t>'+page.title.replaceAll('&','&amp;').replaceAll('<','&lt;')))??
+      texts[0]??objects.filter(s=>s.startsWith('<p:pic>')).at(-1)
+    if(page.link){
+      if(!title||!validLink(page.link))throw Error('此页没有可链接的标题或图片，或链接无效')
+      const relPath='ppt/slides/_rels/slide'+(i+1)+'.xml.rels'
+      const rel=await zip.file(relPath)!.async('string')
+      const url=new URL(page.link).href.replaceAll('&','&amp;')
+      zip.file(relPath,rel.replace('</Relationships>',()=>'<Relationship Id="coachLink" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="'+url+'" TargetMode="External"/></Relationships>'))
+      xml=xml.replace(title,()=>title.replace(/<p:cNvPr ([^>]*?)\s*\/>|<p:cNvPr ([^>]+)>/,(_,a,b)=>
+        '<p:cNvPr '+(a??b)+'><a:hlinkClick r:id="coachLink"/>'+(a?'</p:cNvPr>':'')))
+    }
+    if(page.effect==='fade')xml=xml.replace('</p:cSld>','</p:cSld><p:transition spd="med"><p:fade/></p:transition>')
+    if(page.effect==='appear'){
+      const target=(texts.filter(s=>!/^.*<a:t>\d+<\/a:t>/.test(s)).at(-1)??title)?.match(/<p:cNvPr id="(\d+)"/)?.[1]
+      if(!target)throw Error('此页没有可应用动画的对象')
+      xml=xml.replace('</p:sld>',appear(target)+'</p:sld>')
+    }
+    zip.file(path,xml)
+  }
   for(const number of covers){
     const path='ppt/slides/slide'+number+'.xml'
     const part=zip.file(path)
@@ -54,4 +108,58 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
     zip.file(path,xml.replaceAll('<a:ea typeface="'+typography.latin+'"','<a:ea typeface="'+typography.sans+'"'))
   }
   return zip.generateAsync({type:'arraybuffer',compression:'DEFLATE'})
+}
+
+function appear(id:string){
+  const wait=(delay:string)=>'<p:stCondLst><p:cond delay="'+delay+'"/></p:stCondLst>'
+  const event=(name:string)=>'<p:'+name+'CondLst><p:cond evt="on'+name[0].toUpperCase()+name.slice(1)+'" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:'+name+'CondLst>'
+  const group=(n:number,attrs:string,body:string)=>'<p:par><p:cTn id="'+n+'" '+attrs+'>'+wait(n===3?'indefinite':'0')+'<p:childTnLst>'+body+'</p:childTnLst></p:cTn></p:par>'
+  const action='<p:set><p:cBhvr><p:cTn id="6" dur="1" fill="hold">'+wait('0')+'</p:cTn><p:tgtEl><p:spTgt spid="'+id+'"/></p:tgtEl><p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>'
+  const click=group(5,'presetID="1" presetClass="entr" presetSubtype="0" fill="hold" nodeType="clickEffect"',action)
+  return '<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst><p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>'+
+    group(3,'fill="hold"',group(4,'fill="hold"',click))+'</p:childTnLst></p:cTn>'+event('prev')+event('next')+'</p:seq></p:childTnLst></p:cTn></p:par></p:tnLst><p:bldLst><p:bldP spid="'+id+'" grpId="0"/></p:bldLst></p:timing>'
+}
+
+export async function archive(files:File[]){
+  const zip=new JSZip()
+  for(const [i,file] of files.entries())zip.file((i+1)+'-'+file.name,await file.arrayBuffer())
+  return zip.generateAsync({type:'blob',compression:'STORE'})
+}
+
+type Job={deck:Deck;sheets:Sheet[];previous?:Blob;changed?:number[];pdf:boolean}
+export async function compile(job:Job){
+  const {deck,sheets,previous,changed}=job
+  let buffer:ArrayBuffer
+  if(previous&&changed?.length){
+    // Preserve page numbers and relationship ids. Only media-stable edits qualify.
+    const subset=sheets.map((sheet,i)=>changed.includes(i)?sheet:{items:[],warnings:[],errors:[]})
+    const partial={...deck,pages:deck.pages.map((p,i)=>changed.includes(i)?p:{...p,link:undefined,effect:undefined,notes:''})}
+    const delta=await JSZip.loadAsync(await renderPptx(partial,subset))
+    const base=await JSZip.loadAsync(await previous.arrayBuffer())
+    for(const i of changed){
+      for(const key of ['slides/slide','notesSlides/notesSlide']){
+        const name='ppt/'+key+(i+1)+'.xml'
+        base.file(name,await delta.file(name)!.async('uint8array'))
+      }
+    }
+    buffer=await base.generateAsync({type:'arraybuffer',compression:'DEFLATE'})
+  }else buffer=previous&&!changed?await previous.arrayBuffer():await renderPptx(deck,sheets)
+  let pdfSource:ArrayBuffer|undefined
+  if(job.pdf){
+    const zip=await JSZip.loadAsync(buffer)
+    for(const part of zip.file(/^ppt\/notesSlides\/notesSlide\d+\.xml$/)){
+      const xml=await part.async('string')
+      zip.file(part.name,xml.replace(/<a:t>[^<]*<\/a:t>/g,'<a:t/>'))
+    }
+    pdfSource=await zip.generateAsync({type:'arraybuffer',compression:'DEFLATE'})
+  }
+  return {buffer,pdfSource}
+}
+if(typeof document==='undefined'&&typeof self!=='undefined'){
+  self.onmessage=async({data}:MessageEvent<Job>)=>{
+    try{
+      const result=await compile(data)
+      self.postMessage(result,{transfer:result.pdfSource?[result.buffer,result.pdfSource]:[result.buffer]})
+    }catch(e){self.postMessage({error:e instanceof Error?e.message:'无法生成演示文稿'})}
+  }
 }

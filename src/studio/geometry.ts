@@ -2,13 +2,30 @@ export type Element =
   | {kind:'text';x:number;y:number;w:number;h:number;value:string;size:number;color:string;bold:boolean;align?:'center'|'right';font?:string;tracking?:number;runs?:Run[]}
   | {kind:'rect';x:number;y:number;w:number;h:number;color:string}
   | {kind:'image';x:number;y:number;w:number;h:number;data:string}
+  | {kind:'chart';x:number;y:number;w:number;h:number;name:string;values:number[];labels:string[];color:string}
   | {kind:'table';x:number;y:number;w:number;h:number;widths:number[];heights:number[];cells:Cell[][];line:string}
 export type Cell={lines:string[];size:number;bold:boolean;color:string;align?:'center'}
 export type Run={text:string;bold:boolean;font?:string;color?:string;size?:number;tracking?:number}
-export type Drawable=Exclude<Element,{kind:'table'}>
+export type Drawable=Exclude<Element,{kind:'table'|'chart'}>
 export function drawables(items:Element[]):Drawable[]{
   const result:Drawable[]=[]
   for(const node of items){
+    if(node.kind==='chart'){
+      const {x,y,w,h,labels,values,color}=node
+      const pitch=(h-48)/labels.length,max=Math.max(...values)||1
+      const text=(value:string,left:number,top:number,width:number)=>{
+        const size=Math.min(24,width/Math.max(units(value),1))
+        result.push({kind:'text',x:left,y:top,w:width,h:34,value,size,color:typography.ink,bold:false})
+      }
+      text(node.name,x,y,w)
+      labels.forEach((label,i)=>{
+        const top=y+48+pitch*(i+.5),length=(w-380)*values[i]/max
+        text(label,x,top-16,245)
+        result.push({kind:'rect',x:x+265,y:top-14,w:length,h:28,color})
+        text(String(values[i]),x+280+length,top-16,98)
+      })
+      continue
+    }
     if(node.kind!=='table'){result.push(node);continue}
     let top=node.y
     for(const [index,row] of node.cells.entries()){

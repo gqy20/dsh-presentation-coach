@@ -9,14 +9,15 @@ import { applyDefinitions } from './host/definitions.mjs'
 import { applyHost } from './host/render.mjs'
 import { applyReports } from './host/reports.mjs'
 import { applyFeedback } from './host/feedback.mjs'
-import { log } from './host/log.mjs'
+import { log, createLogger } from './host/log.mjs'
 
 const { version } = createRequire(import.meta.url)('./package.json')
 export const inject = ['webServer', 'credentials', 'agents', 'tools', 'agentDefaultModel']
 
 export function apply(ctx) {
   log.info('plugin', 'started', { version, pid: process.pid })
-  const { bridge } = workspace.apply(ctx, log)
+  const metrics = createLogger({performance:true, level:'info', retentionDays:90})
+  const { bridge } = workspace.apply(ctx, log, metrics.child({pluginVersion:version}))
   ctx.inject?.(['fs','workingDirectory'], scope => {
     scope.effect(() => {
       bridge.workspace = scope
@@ -32,6 +33,7 @@ export function apply(ctx) {
   }, log), 'dsh-presentation-coach: feedback')
   ctx.effect(() => () => {
     log.info('plugin', 'stopped', { pid: process.pid })
+    void metrics.close()
     void log.flush()
   }, 'dsh-presentation-coach: log flush')
 }

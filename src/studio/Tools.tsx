@@ -39,10 +39,11 @@ type MenuProps={disabled:boolean;children:ReactNode}
 export function FileMenu(props:MenuProps){
   return <ToolbarMenu {...props} label="文件" tip="文件与项目"/>
 }
-export function ExportMenu({disabled,onExport}:{disabled:boolean;onExport:(format:'pptx'|'pdf')=>void}){
+export function ExportMenu({disabled,onExport}:{disabled:boolean;onExport:(format:'pptx'|'pdf'|'both')=>void}){
   return <ToolbarMenu disabled={disabled} label="导出" tip="导出" exporting>
     <button type="button" onClick={()=>onExport('pptx')}>PPT</button>
     <button type="button" onClick={()=>onExport('pdf')}>PDF</button>
+    <button type="button" onClick={()=>onExport('both')}>PPT + PDF</button>
   </ToolbarMenu>
 }
 function ToolbarMenu({disabled,children,label,tip,exporting}:MenuProps&{label:string;tip:string;exporting?:boolean}){

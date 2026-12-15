@@ -18,5 +18,7 @@ tool:
     batch 按原页码提交整批，示例 {"updates":[{"number":2,"title":"新标题","notes":"新讲稿"}]}，只填变化字段，图文页用 imageFrom 引用授权页已有图。
     课程页用 variant 切换 columns、flow、table、code、plate、summary、branch、cycle 等版式，正文用 ### 分组、独立一行 **结论**，保留表格和代码围栏。
     整份项目权限还可用 delete:[3]、order:[2,1]（删除后所有保留原页码）、insert:[{after:2,title:"新增",body:"内容"}]（0 表示开头）、theme:jade/indigo、footer:page/source/ruled/none、name。
+    batch 的 updates 或新页可用 font（Microsoft YaHei、思源黑体 CN、Noto Serif SC、Arial、Georgia、Consolas）、textSize（14 至 32 磅整数，用于要点与分组正文）、textColor（六位十六进制）、paragraphGap（0 至 30 的 6 倍数）、effect（fade 转场或 appear 点击出现）、link（HTTP 或 HTTPS）。条形图用 variant:chart 加两列表格，首行为表头，1 至 10 行非负数据。
+    用户明确要求导出时，整份项目权限下先读取再用 export，payload 直接传 pptx、pdf 或 both。回执只表示已触发下载，不保证已写入磁盘。
     edit 传“标题改为 新标题”等指令，propose 传一到两页的完整数组。字段为 title、body、notes、layout、seconds。
     layout 可用 cover、points、compare（正文两行）、figure、course（保留 Markdown 结构，不拆页）。不改原片号、节号或来源。等待回执，校验失败修正后重提，待确认不能说已保存。

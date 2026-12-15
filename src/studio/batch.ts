@@ -1,4 +1,4 @@
-import {blank, checkedPage, footers, fromCourse, heading, maxPages, normalizePage, parseBackup,
+import {styleKeys,blank, checkedPage, footers, fromCourse, heading, maxPages, normalizePage, parseBackup,
   parseMarkdown, themes, type Deck, type Page} from './model'
 import {classify, courseMetadata, type Course} from './course'
 import {layout} from './layout'
@@ -6,7 +6,7 @@ import {layout} from './layout'
 export type Scope='page'|'selected'|'all'
 export type Access={scope:Scope;numbers:number[]}
 export type Snapshot={number:number;section:string;title:string;layout:Page['layout'];body:string;notes:string;seconds:number;source:string;hasPicture:boolean}
-type Fields=Partial<Pick<Page,'layout'|'title'|'body'|'notes'|'seconds'>>
+type Fields=Partial<Pick<Page,typeof styleKeys[number]|'paragraphGap'|'layout'|'title'|'body'|'notes'|'seconds'>>
 type NewPage=Fields&{source?:string;section?:string;picture?:Page['picture'];course?:Page['course'];image?:string}
 type Settings={theme?:Deck['theme'];footer?:Deck['footer'];name?:string}
 export type Batch=Settings&{
@@ -40,7 +40,7 @@ function settings(input:Settings){
   if(name!==undefined&&(typeof name!=='string'||!name.trim()||name.length>120))throw Error('请检查项目名')
   return {...(name&&{name}),...(theme&&{theme}),...(footer&&{footer})}
 }
-const editable=['layout','title','body','notes','seconds']
+const editable=[...styleKeys,'paragraphGap','layout','title','body','notes','seconds']
 const newFields=[...editable,'source','section','picture','course']
 function newPage({image,...input}:NewPage,index:number){
   fields(input,newFields)
@@ -143,7 +143,7 @@ export function applyBatch(deck:Deck,input:Batch,access:Access){
       if(!picture||page.layout!=='figure')throw Error('图文页需要可用的原稿配图')
       page.picture=picture
     }
-    if(page.layout===original.layout&&page.title===original.title&&page.body===original.body&&
+    if(page.paragraphGap===original.paragraphGap&&styleKeys.every(k=>page[k]===original[k])&&page.layout===original.layout&&page.title===original.title&&page.body===original.body&&
       page.notes===original.notes&&page.seconds===original.seconds&&page.picture===original.picture&&
       page.course?.kind===original.course?.kind)continue
     pages[number-1]=page

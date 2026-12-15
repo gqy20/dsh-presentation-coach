@@ -51,6 +51,11 @@
     "check": "pnpm run prompts:check && pnpm run typecheck && pnpm test",
     "feedback:triage": "node scripts/feedback-triage.mjs",
     "feedback:check": "node scripts/feedback-triage.mjs --strict",
+    "perf:show": "node scripts/perf.mjs show",
+    "perf:summary": "node scripts/perf.mjs summary",
+    "perf:bench": "pnpm run build:client && node scripts/perf.mjs bench",
+    "perf:compare": "node scripts/perf.mjs compare",
+    "perf:check": "node scripts/perf.mjs check",
     "logs:show": "node scripts/logs.mjs",
     "logs:tail": "node scripts/logs.mjs --follow",
     "pack:check": "pnpm run check && pnpm pack --pack-destination .pack"
