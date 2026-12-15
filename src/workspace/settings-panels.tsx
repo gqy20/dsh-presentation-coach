@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react'
-import {Button} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {Button,IconClockOutlineRegular} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {footerOf,footers,pageFonts,paragraphGaps,themes,type Deck} from '../studio/model'
 import {renderer} from '../studio/renderer'
 import {homepage} from '../../package.json'
@@ -67,19 +67,31 @@ export function StorageSettings({clearCache,disabled}:ProjectControls){
 }
 
 type EventRow={at:string;level:string;category:string;action?:string;operation?:string;durationMs?:number;success?:boolean;requestId?:string}
-type Snapshot={level:string;events:EventRow[];metrics:EventRow[];platform:string;node:string}
+type Snapshot={level:string;events:EventRow[];metrics:EventRow[];platform:string;arch?:string;node:string}
+const platforms:Record<string,string>={win32:'Windows',darwin:'macOS',linux:'Linux'}
+const levels:Record<string,string>={info:'信息',warn:'警告',error:'错误',debug:'调试'}
+const views={
+  perf:['性能记录','预览或导出后，这里会显示操作耗时。'],
+  host:['运行日志','本次启动后还没有运行日志。'],
+  feedback:['反馈记录','最近的运行日志中没有反馈。'],
+} as const
 const names:Record<string,string>={recorded:'已记录',rejected:'已拒绝','rate limited':'已限流',started:'启动',stopped:'停止',completed:'完成',failed:'失败',ready:'就绪',finished:'结束',forbidden:'禁止访问',import:'导入',preview:'预览',save:'保存',batch:'批量修改',layout:'排版',formula:'公式',
+  studio:'制作','creation acknowledged':'项目已创建','export acknowledged':'导出已确认','batch acknowledged':'批改已确认',
+  'candidate submitted':'已提交修改','turn linked':'已关联会话','tool rejected':'操作被拒绝','tool failed':'操作失败',
+  'context read':'已读取上下文','pre-step skipped':'已跳过预处理','selection image unavailable':'选区图像不可用',focus:'更新关联范围',
   'export.pptx':'导出 PPT','export.pdf':'导出 PDF','export.both':'联合导出','export.multi':'批量导出',speech:'语音识别',feedback:'运行反馈',question:'现场分析',research:'深入研读',plugin:'插件',route:'请求'}
 export function Diagnostics({about}:{about:boolean}){
   const [snapshot,setSnapshot]=useState<Snapshot>()
   const [failed,setFailed]=useState(false)
   const [refresh,reload]=useState(0)
-  const [filter,setFilter]=useState('perf')
+  const [loading,setLoading]=useState(true)
+  const [filter,setFilter]=useState<keyof typeof views>('perf')
   const metrics=filter==='perf'
   useEffect(()=>{
     let active=true
     setFailed(false)
-    api('diagnostics').then(data=>{if(active)setSnapshot(data)}).catch(()=>{if(active)setFailed(true)})
+    setLoading(true)
+    api('diagnostics').then(data=>{if(active)setSnapshot(data)}).catch(()=>{if(active)setFailed(true)}).finally(()=>{if(active)setLoading(false)})
     return ()=>{active=false}
   },[refresh])
   const rows=metrics?snapshot?.metrics:filter==='feedback'?snapshot?.events.filter(row=>row.category==='feedback'):snapshot?.events
@@ -87,22 +99,35 @@ export function Diagnostics({about}:{about:boolean}){
     {about?<>
       <div className="coach-setting-row">PPT 演讲搭子<strong>v{renderer.version}</strong></div>
       <div className="coach-setting-row">构建<small>{renderer.build}</small></div>
-      {snapshot&&<div className="coach-setting-row">宿主环境<small>{snapshot.platform} · Node {snapshot.node}</small></div>}
+      {snapshot&&<div className="coach-setting-row">宿主环境<small>{platforms[snapshot.platform]??snapshot.platform} {snapshot.arch} · Node {snapshot.node}</small></div>}
       <div className="coach-setting-row">项目地址<a href={homepage} target="_blank" rel="noreferrer">GitHub ↗</a></div>
     </>:<>
-      <div className="coach-setting-row">
-        <select aria-label="诊断类型" value={filter} onChange={event=>setFilter(event.target.value)}>
-          <option value="perf">性能记录</option><option value="host">运行日志</option><option value="feedback">反馈记录</option>
-        </select><Button onClick={()=>reload(value=>value+1)}>刷新</Button>
+      <div className="coach-log-tools">
+        <div className="coach-rule-tabs" role="group" aria-label="诊断类型">
+          {(Object.keys(views) as (keyof typeof views)[]).map(key=><button key={key} type="button" aria-pressed={filter===key} onClick={()=>setFilter(key)}>{views[key][0]}</button>)}
+        </div>
+        <button type="button" aria-label="刷新" title="刷新" disabled={loading} onClick={()=>reload(value=>value+1)}>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 5v6h-6M20 11a8 8 0 1 0-1.6 6"/></svg>
+        </button>
       </div>
-      <small>本次宿主运行 · 最近 40 条{!metrics&&snapshot?' · '+snapshot.level:''}</small>
-      {rows&&!rows.length&&<p>暂无记录</p>}
-      {rows?.map((row,index)=><div key={index} className="coach-setting-row" title={row.requestId}>
-        <time>{new Date(row.at).toLocaleTimeString('zh-CN',{hour12:false})}</time>
-        <span>{names[row.operation??row.category]??row.operation??row.category}{row.action&&' · '+names[row.action]}</span>
-        <small>{row.durationMs!==undefined?row.durationMs+' ms · ':''}{row.success===undefined?row.level:row.success?'成功':'失败'}</small>
-      </div>)}
+      {!failed&&<div className="coach-log-content" aria-busy={loading}>
+        {rows?.length?<>
+          <div className="coach-log-meta" role="status">本次运行 · 最近 {rows.length} 条{filter==='host'&&snapshot&&` · 日志级别：${levels[snapshot.level]??snapshot.level}`}</div>
+          <ul>{rows.map((row,index)=>{
+            const operation=row.operation??row.category
+            const status=row.success===undefined?row.level:row.success?'success':'error'
+            const action=row.action&&names[row.action]
+            const result=row.success===undefined?(levels[row.level]??row.level):row.success?'成功':'失败'
+            return <li key={index} title={row.requestId}>
+              <time dateTime={row.at}>{new Date(row.at).toLocaleTimeString('zh-CN',{hour12:false})}</time>
+              <span>{names[operation]??operation}{action&&action!==result&&' · '+action}</span>
+              <span className="coach-log-duration">{row.durationMs!==undefined&&(row.durationMs>=1000?(row.durationMs/1000).toFixed(2)+' s':Math.round(row.durationMs)+' ms')}</span>
+              <span data-status={status}>{result}</span>
+            </li>
+          })}</ul>
+        </>:<div className="coach-log-empty" role="status"><IconClockOutlineRegular/>{loading?'正在读取…':views[filter][1]}</div>}
+      </div>}
     </>}
-    {failed&&<p role="alert">无法读取宿主诊断信息</p>}
+    {failed&&<p role="alert">无法读取宿主诊断信息。{about&&<Button onClick={()=>reload(value=>value+1)}>重试</Button>}</p>}
   </section>
 }

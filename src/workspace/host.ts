@@ -273,7 +273,7 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
         json({ error: '需要从插件工作区操作' }, 403); return
       }
       if(op==='diagnostics'){
-        json({level:log.level?.(),events:log.recent?.()??[],metrics:metrics.recent?.()??[],node:process.version,platform:process.platform});return
+        json({level:log.level?.(),events:log.recent?.()??[],metrics:metrics.recent?.()??[],node:process.version,platform:process.platform,arch:process.arch});return
       }
       if(op==='performance'){
         const events=JSON.parse((await body(req,32768)).toString())

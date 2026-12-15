@@ -164,7 +164,9 @@ export function createLogger({
     recent.unshift({
       at: entry.at, level: entry.level, category: entry.category,
       operation: performance ? entry.operation : undefined,
-      action: ['recorded','rejected','rate limited','started','stopped','completed','failed','ready','finished','forbidden'].includes(entry.message) ? entry.message : undefined,
+      action: ['recorded','rejected','rate limited','started','stopped','completed','failed','ready','finished','forbidden',
+        'creation acknowledged','export acknowledged','batch acknowledged','candidate submitted','turn linked','tool rejected',
+        'tool failed','context read','pre-step skipped','selection image unavailable','focus'].includes(entry.message) ? entry.message : undefined,
       durationMs: Number.isFinite(entry.durationMs) ? entry.durationMs : undefined,
       success: entry.success === true ? true : entry.success === false ? false : undefined,
       requestId: entry.requestId,

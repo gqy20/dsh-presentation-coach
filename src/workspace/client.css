@@ -329,6 +329,26 @@
 .coach-setting-row select:disabled {cursor:default;color:#57655e}
 .coach-rule-tabs {display:flex;gap:5px;flex-wrap:wrap;margin:0 0 18px}
 .coach-rule-tabs button[aria-pressed=true] {color:#17523e;background:#dceee5;font-weight:600}
+.coach-log-tools {position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;gap:6px;background:white;padding:4px 0 12px;border-bottom:1px solid #e6ebe8}
+.coach-log-tools .coach-rule-tabs {margin:0;gap:2px;padding:3px;border-radius:9px;background:#f1f5f3}
+.coach-log-tools .coach-rule-tabs button {padding:5px 9px;border-radius:6px;color:#52635b;background:transparent}
+.coach-log-tools .coach-rule-tabs button[aria-pressed=true] {background:white;color:#17523e;box-shadow:0 1px 3px #23382a22}
+.coach-log-tools>button {display:grid;place-items:center;width:32px;height:32px;flex:none;color:#486056;cursor:pointer;border:none;background:transparent;border-radius:7px}
+.coach-log-tools button:hover:enabled {background:#e6efe9}
+.coach-log-tools button:disabled {opacity:.45}
+.coach-log-empty {display:grid;justify-items:center;gap:12px;padding:clamp(36px,12vh,104px) 8px;text-align:center;color:#617069;font-size:13px}
+.coach-log-empty svg {width:26px;height:26px;color:#749285}
+.coach-log-content {font-size:13px;font-variant-numeric:tabular-nums}
+.coach-log-meta {padding:12px 0 6px;color:#617069;font-size:12px}
+.coach-log-content ul {list-style:none;margin:0;padding:0}
+.coach-log-content li {display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr) auto auto;gap:clamp(6px,1vw,14px);padding:9px 0;border-bottom:1px solid #edf1ef;overflow-wrap:anywhere}
+.coach-log-content li:hover {background:#f7f9f8}
+.coach-log-content time,.coach-log-duration {color:#617069;font-size:12px}
+.coach-log-content [data-status] {font-size:12px;padding:1px 7px;border-radius:6px;color:#506158;background:#eff3f1}
+.coach-log-content [data-status=success] {color:#176348;background:#e6f5ed}
+.coach-log-content [data-status=warn] {color:#885208;background:#fff2da}
+.coach-log-content [data-status=error] {color:#a33328;background:#ffede9}
+@media(max-width:420px){.coach-log-tools .coach-rule-tabs button {padding:5px;font-size:12px}}
   .coach-settings-modal .draft-preference {display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;padding:8px 6px;border-radius:6px;white-space:normal}
   .draft-preference:hover {background:#f3f6f5}
   .draft-preference small {display:block;font-size:12px;font-weight:400;color:#617069;margin-top:2px}
