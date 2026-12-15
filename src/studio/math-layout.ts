@@ -36,7 +36,7 @@ export function mathFlow(rows:Part[][],width:number,size:number,spacing:number|u
         if(wide+2*padding+(number?2*(units(number)+2)*numberSize:0)>width)errors.push('公式过宽，请分行或减小字号')
         if(used+wide+2*padding>width)flush()
         above=Math.max(above,shape.ascent*scale);below=Math.max(below,tall-shape.ascent*scale)
-        line.push({kind:'image',x:used+padding,y:-shape.ascent*scale,w:wide,h:tall,data:dataUri(shape.svg,wide,tall,color)})
+        line.push({kind:'image',tex:part.text,x:used+padding,y:-shape.ascent*scale,w:wide,h:tall,data:dataUri(shape.svg,wide,tall,color)})
         used+=wide+2*padding
         continue
       }

@@ -1,6 +1,6 @@
 import {useMemo,useRef,useState,type RefObject} from 'react'
 import type {Report} from '../workspace/storage'
-import {useConversation,textOf,type Session} from './Conversation'
+import {useConversation,textOf,type Quotes,type Session} from './Conversation'
 import {acknowledge} from './launch'
 import {applyBatch,type Access} from './batch'
 import {picture,type OutputFormat} from './actions'
@@ -14,6 +14,7 @@ import {message,type DraftState} from './useProjectDraft'
 
 export type Proposal={deck:Deck;index:number;count:number;reason:string;detail?:string;native?:boolean;batch?:number[];followId?:string}
 type AgentOptions={
+  quotes:Quotes
   session?:Session;report?:Report;autoApply?:string;feedbackEnabled?:boolean;busy:boolean;tab:string
   idx:number;sections:string[];grant:Grant;scopeNow:RefObject<Grant>;proposal?:Proposal
   preview:(proposal:Proposal)=>void;output:(format:OutputFormat,agent:boolean)=>Promise<string>
@@ -36,7 +37,7 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
   const active=draft.pages[selectedIndex]
   const access:Access={scope:grant.scope,numbers:snapshots?.map(row=>row.number)??[selectedIndex+1]}
   const binding=useConversation(session,{
-    scope:grant.scope,snapshots,theme:draft.theme,footer:footerOf(draft),
+    references:options.quotes.references,scope:grant.scope,snapshots,theme:draft.theme,footer:footerOf(draft),
     project:p.id,revision,pageId:active.id,index:selectedIndex,total:draft.pages.length,section:sections[selectedIndex],
     name:draft.name,page:textOf(active),clip:active.clip,course:active.course,hasPicture:!!active.picture||!!active.course?.images.some(item=>item.role==='figure'),source:active.source,autoApply,feedback:feedbackEnabled,
     candidate:proposal?.native?proposal.deck.pages.slice(proposal.index,proposal.index+proposal.count).map(textOf):undefined,
@@ -101,6 +102,6 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
         preview(result)
       }
     }catch(e){fail(message(e))}
-  })
+  },options.quotes)
   return {binding,compare,setCompare,reset}
 }

@@ -1,4 +1,6 @@
 import {renderer} from './renderer'
+import {loadElements,type Adjustment,type Placement} from './elements'
+import {sourceOf,vectorPrefix,vector} from './vectors'
 import {clipType,clipData} from './clips'
 import { classify, courseDraft, courseMetadata, paperKinds, type Course } from './course'
 
@@ -18,6 +20,7 @@ export type Page = {
   id:string; layout:Layout; title:string; body:string; notes:string; source:string; seconds:number
   picture?: Picture; imageRef?:string; clip?:string
   course?:Course
+  adjustments?:Record<string,Adjustment>;vectors?:Placement[]
   paragraphGap?:number
   font?:string;textSize?:number;textColor?:string;effect?:'fade'|'appear';link?:string
   section?:string; chapter?:true; group?:string
@@ -217,6 +220,7 @@ export function localEdit(p:Page, input:string):Page[]|undefined {
 }
 
 function checkedPicture(pic:Picture){
+  if(typeof pic?.data==='string'&&pic.data.startsWith(vectorPrefix)&&pic.data.length<2100000)return vector(sourceOf(pic.data)).picture
   if(!pic||typeof pic.data!=='string' || pic.data.length>6e6 || !/^data:image\/(jpeg|png);base64,[a-zA-Z0-9+/]+=*$/.test(pic.data)
     || !Number.isFinite(pic.ratio) || pic.ratio<=0) throw Error('仅支持内嵌 PNG / JPEG')
   return {data:pic.data,ratio:pic.ratio}
@@ -231,6 +235,7 @@ export function parseBackup(text:string):Deck {
   const ids=new Set<string>()
   const pages=data.pages.map((val:Page)=>{
     const page=checkedPage(val,blank())
+    loadElements(page,val)
     if(typeof val.id!=='string' || !/^[\w-]{1,80}$/.test(val.id)||ids.has(val.id)) throw Error('片号无效或重复')
     ids.add(val.id)
     if(!Number.isInteger(val.seconds)||val.seconds<1||val.seconds>3600||typeof val.source!=='string'||val.source.length>500)
@@ -256,7 +261,7 @@ export function parseBackup(text:string):Deck {
   if(data.assets){
     const assets:Record<string,Picture>=Object.create(null)
     let bytes=0
-    for(const page of deck.pages)for(const {ref} of page.course?.images??[]){
+    for(const page of deck.pages)for(const {ref} of [...page.course?.images??[],...page.vectors??[]]){
       if(!Object.hasOwn(data.assets,ref)||assets[ref])continue
       assets[ref]=checkedPicture(data.assets[ref])
       bytes+=assets[ref].data.length
@@ -280,6 +285,7 @@ export function markdown(d:Deck) {
   return '# '+d.name+'\n<!-- theme '+d.theme+' -->'+footer+'\n\n'+d.pages.map(p=>[
     '<!-- page '+p.id+' '+p.layout+' '+p.seconds+(p.chapter?' chapter':p.group?' group-'+p.group:'')+' -->','## '+(p.section?p.section+' ':'')+p.title,
     ...(p.clip?['<!-- media: '+p.clip+' -->']:[]),
+    ...(p.adjustments||p.vectors?['<!-- elements '+encodeURIComponent(JSON.stringify({adjustments:p.adjustments,vectors:p.vectors}))+' -->']:[]),
     ...(p.imageRef?['<!-- picture '+encodeURIComponent(p.imageRef)+' -->']:[]),
     ...(p.course&&Object.hasOwn(paperKinds,p.course.kind)?[
       '<!-- layout: '+p.course.kind+' -->',...p.course.images.map(image=>'<!-- image: '+JSON.stringify(image).replaceAll('-->', '--\\u003e')+' -->')
@@ -341,6 +347,7 @@ export function parseMarkdown(input:string, fallback='汇报'):Deck {
         p.course??={kind:'figure-top',images:[]}
         p.course.images.push({role:'figure',ref:image[2],caption:image[1]})
       }else if(row.startsWith('<!-- course ')&&row.endsWith(' -->'))p.course=courseMetadata(JSON.parse(decodeURIComponent(row.slice(12,-4))))
+      else if(row.startsWith('<!-- elements ')&&row.endsWith(' -->'))loadElements(p,JSON.parse(decodeURIComponent(row.slice(14,-4))))
       else if(row.startsWith('<!-- picture ')&&row.endsWith(' -->'))p.imageRef=decodeURIComponent(row.slice(13,-4))
       else if(row.startsWith('<!-- style ')&&row.endsWith(' -->')){
         const style=JSON.parse(decodeURIComponent(row.slice(11,-4)))

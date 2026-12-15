@@ -18,6 +18,12 @@ export function apply(ctx) {
   log.info('plugin', 'started', { version, pid: process.pid })
   const metrics = createLogger({performance:true, level:'info', retentionDays:90})
   const { bridge } = workspace.apply(ctx, log, metrics.child({pluginVersion:version}))
+  ctx.inject?.(['llm','attachments'], scope => {
+    scope.effect(() => {
+      bridge.vision = scope
+      return () => { if (bridge.vision === scope) bridge.vision = undefined }
+    }, 'dsh-presentation-coach: selection images')
+  })
   ctx.inject?.(['fs','workingDirectory'], scope => {
     scope.effect(() => {
       bridge.workspace = scope

@@ -22,6 +22,7 @@ export function imageLimits(deck:Deck){
     limits.set(ref,Math.max(limit,limits.get(ref)??0))
   }
   for(const page of deck.pages)if(page.imageRef?.startsWith('assets/')&&!page.picture)limits.set(page.imageRef,2000)
+  for(const page of deck.pages)for(const placement of page.vectors??[])limits.set(placement.ref,2000)
   for(const page of deck.pages)if(page.clip)limits.set(page.clip,0)
   return limits
 }

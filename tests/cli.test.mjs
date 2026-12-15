@@ -37,6 +37,7 @@ test('CLI 只读检查、导出多页与共享 SVG，不覆盖已有文件',asyn
   const zip=await JSZip.loadAsync(await readFile(output))
   assert.equal(zip.file(/^ppt\/slides\/slide\d+\.xml$/).length,2)
   assert.ok(zip.file(/^ppt\/media\/.*\.png$/).length)
+  assert.ok(zip.file(/^ppt\/media\/.*\.svg$/).length)
   assert.match(run(root,1,'build',...args).errors[0],/EEXIST/)
 })
 

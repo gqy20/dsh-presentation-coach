@@ -4,6 +4,7 @@ import {mathPages,hasMath,withFallbacks} from './formula'
 import type { Sheet } from './layout'
 import { storeProject } from './library'
 import {readClip} from './clips'
+import {vector,vectorPrefix} from './vectors'
 import {assetPath,loadAssets,validateSvg} from './media'
 export {assetPath} from './media'
 
@@ -55,10 +56,11 @@ export async function picture(file:File,limit=2000):Promise<Picture>{
   if(!file.type&&/\.(png|jpe?g)$/i.test(file.name))file=new File([file],file.name,{type:/\.png$/i.test(file.name)?'image/png':'image/jpeg'})
   const svg=/\.svg$/i.test(file.name)
   if((!svg&&!['image/jpeg','image/png'].includes(file.type))||file.size>12*1024*1024)throw Error('请选择 12 MiB 以内的 PNG、JPEG 或 SVG')
-  const img=svg?await svgImage(file):await createImageBitmap(file)
+  if(svg)return vector(await file.text()).picture
+  const img=await createImageBitmap(file)
   try{
     if(!img.width||!img.height)throw Error('图片尺寸无效')
-    if(!svg&&file.size<=4400000&&Math.max(img.width,img.height)<=limit){
+    if(file.size<=4400000&&Math.max(img.width,img.height)<=limit){
       const signature=new Uint8Array(await file.slice(0,8).arrayBuffer())
       const magic=file.type==='image/png'?[137,80,78,71,13,10,26,10]:[255,216,255]
       if(!magic.every((byte,index)=>signature[index]===byte))throw Error('图片内容与格式不符')
@@ -71,10 +73,10 @@ export async function picture(file:File,limit=2000):Promise<Picture>{
       return {data,ratio:img.width/img.height}
     }
     const canvas=document.createElement('canvas')
-    const scale=Math.min(svg?2:1,limit/Math.max(img.width,img.height))
+    const scale=Math.min(1,limit/Math.max(img.width,img.height))
     canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale))
     const ctx=canvas.getContext('2d')!
-    const png=svg||limit<=700
+    const png=limit<=700
     if(!png){ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height)}
     ctx.drawImage(img,0,0,canvas.width,canvas.height)
     const data=png?canvas.toDataURL():canvas.toDataURL('image/jpeg',.93)
@@ -123,6 +125,7 @@ async function compile(job:Job,stats:Record<string,number|string|boolean>){
 }
 type Entry={deck:Deck;sheets:Sheet[];pptx?:File;pdf?:File;imageOnly?:boolean}
 function delta(old:Deck,next:Deck,beforeSheets:Sheet[],afterSheets:Sheet[]){
+  if([beforeSheets,afterSheets].some(sheets=>sheets.some(sheet=>sheet.items.some(item=>item.kind==='image'&&item.data.startsWith(vectorPrefix)))))return
   if(mathPages(old).some(hasMath)||mathPages(next).some(hasMath))return
   const images=(sheet:Sheet)=>sheet.items.flatMap(node=>node.kind==='image'?[node.data]:[])
   if(old.assets!==next.assets||old.name!==next.name||old.theme!==next.theme||old.footer!==next.footer||

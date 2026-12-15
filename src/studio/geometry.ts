@@ -1,10 +1,10 @@
 import theme from './theme.json'
-export type Element =
+export type Element = {id?:string;asset?:string;tex?:string;origin?:{field:'title'|'body'|'source';offset:number}} & (
   | {kind:'text';x:number;y:number;w:number;h:number;value:string;size:number;color:string;bold:boolean;align?:'center'|'right';font?:string;tracking?:number;runs?:Run[]}
   | {kind:'rect';x:number;y:number;w:number;h:number;color:string}
   | {kind:'image';x:number;y:number;w:number;h:number;data:string;svg?:string;crop?:{x:number;y:number;size:number;sizeY:number}}
   | {kind:'chart';x:number;y:number;w:number;h:number;name:string;values:number[];labels:string[];color:string}
-  | {kind:'table';x:number;y:number;w:number;h:number;widths:number[];heights:number[];cells:Cell[][];line:string}
+  | {kind:'table';x:number;y:number;w:number;h:number;widths:number[];heights:number[];cells:Cell[][];line:string})
 export type Cell={lines:string[];size:number;bold:boolean;color:string;align?:'center'}
 export type Run={text:string;bold:boolean;font?:string;color?:string;size?:number;tracking?:number}
 export type Drawable=Exclude<Element,{kind:'table'|'chart'}>

@@ -2,7 +2,7 @@ import {mkdir,readFile,realpath,stat,writeFile} from 'node:fs/promises'
 import {basename,dirname,extname,isAbsolute,join,relative,resolve,sep} from 'node:path'
 import {parseArgs} from 'node:util'
 import sharp from 'sharp'
-import {assetPath,clipData,createPlanner,prepareMath,withFallbacks,loadAssets,parseBackup,parseSource,renderPptx,validateSvg} from '../workspace-assets/studio.js'
+import {assetPath,clipData,createPlanner,prepareMath,withFallbacks,loadAssets,parseBackup,parseSource,renderPptx,vector} from '../workspace-assets/studio.js'
 
 const usage='ppt-coach check|build <目录|稿件.md|备份.json> [--root 素材根目录] [--json] [--out 文件.pptx]'
 
@@ -17,21 +17,16 @@ async function boundedFile(root,path,limit){
 
 async function picture(bytes,ref,limit){
   const svg=/\.svg$/i.test(ref)
-  if(svg){
-    const text=bytes.toString('utf8')
-    validateSvg(text)
-    if(process.platform==='win32')bytes=Buffer.from(text.replace(
-      /(font-family\s*=\s*["'])PingFang SC,\s*(?:Hiragino Sans GB,\s*)?Microsoft YaHei/gi,'$1Microsoft YaHei'))
-  }
+  if(svg)return vector(bytes.toString('utf8')).picture
   const image=sharp(bytes,{limitInputPixels:48000000})
   const {width,height,format}=await image.metadata()
-  if(!width||!height||format!==(svg?'svg':/\.png$/i.test(ref)?'png':'jpeg'))throw Error('图片内容与格式不符')
+  if(!width||!height||format!==(/\.png$/i.test(ref)?'png':'jpeg'))throw Error('图片内容与格式不符')
   const longest=Math.max(width,height)
   let data=bytes,type=format
-  if(svg||longest>limit||bytes.length>4400000){
-    const size=Math.min(svg?2*longest:longest,limit)
+  if(longest>limit||bytes.length>4400000){
+    const size=Math.min(longest,limit)
     image.resize(size,size,{fit:'inside'})
-    type=svg||limit<=700?'png':'jpeg'
+    type=limit<=700?'png':'jpeg'
     data=await (type==='png'?image.png():image.flatten({background:'#fff'}).jpeg({quality:93})).toBuffer()
   }
   if(data.length>4499900)throw Error('图片过大，请先缩小')

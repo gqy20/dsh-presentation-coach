@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { styleKeys,checkedPage, blank, heading, localEdit, sectionPattern, type Page } from './model'
+import {checkBox,type Reference} from './elements'
+import {palettes} from './geometry'
 import { layout } from './layout'
 import { Commands } from './commands'
 import { batchMedia,fromWorkspace, type WorkspaceFiles } from './workspace-files'
@@ -9,6 +11,7 @@ import { batchRefs,allowed, checkDeck, createDeck, validateBatch, type Access, t
 
 export type Editable=Pick<Page,typeof styleKeys[number]|'paragraphGap'|'layout'|'title'|'body'|'notes'|'seconds'>
 export type Selection={
+  references?:Reference[]
   project:string; revision:string; pageId:string; index:number; total:number; section:string
   name:string; page:Editable; hasPicture:boolean; source:string
   remarks?:string; candidate?:Editable[]; autoApply?:string; feedback?:boolean
@@ -18,7 +21,7 @@ export type Suggestion=Pick<Selection,'project'|'revision'|'pageId'|'index'> & {
   cursor:number; media?:Record<string,string>; pages:Editable[]; reason:string; autoApply?:string
   format?:'pptx'|'pdf'|'both'; batch?:import('./batch').Batch; receipt?:string; access?:Access
 }
-type Focus={sessionId:string;token:string;target:Selection;expires:number}
+type Focus={consumed?:string[];sessionId:string;token:string;target:Selection;expires:number}
 type Turn=Focus & {read:boolean; submitted:boolean}
 type Message={id:string; source:{kind:string;principal?:unknown};content:unknown[]}
 import { sessionOf, type AgentIdentity as Agent } from '../workspace/session-id'
@@ -68,7 +71,16 @@ function validateTarget(t:Selection):Selection {
       return {...editable(row),clip:row.clip,...(row.course&&{course:courseMetadata(row.course)}),number:row.number,section:row.section,source:row.source,hasPicture:!!row.hasPicture}
     })
   }
-  return {project:t.project,revision:t.revision,pageId:t.pageId,index:t.index,total:t.total,scope,snapshots,theme:t.theme,footer:t.footer,
+  if(t.references!==undefined){
+    if(!Array.isArray(t.references)||t.references.length>8||JSON.stringify(t.references).length>4000000)throw Error('引用过多')
+    for(const reference of t.references){
+      if(reference.key!==undefined&&(typeof reference.key!=='string'||!/^[a-f0-9-]{36}$/.test(reference.key)))throw Error('引用编号无效')
+      checkBox(reference.box)
+      if(!Number.isInteger(reference.number)||reference.number<1||reference.number>t.total||!Array.isArray(reference.elements)||
+        reference.shot!==undefined&&(typeof reference.shot!=='string'||!/^iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(reference.shot)))throw Error('选区无效')
+    }
+  }
+  return {references:t.references,project:t.project,revision:t.revision,pageId:t.pageId,index:t.index,total:t.total,scope,snapshots,theme:t.theme,footer:t.footer,
     clip:t.clip,name:t.name.slice(0,120),section:t.section,page:editable(t.page),...(t.course&&{course:courseMetadata(t.course)}),source:t.source.slice(0,500),
     hasPicture:!!t.hasPicture,remarks:typeof t.remarks==='string'?t.remarks.slice(0,5000):undefined,
     candidate:t.candidate?.slice(0,2).map(editable),
@@ -77,6 +89,7 @@ function validateTarget(t:Selection):Selection {
 }
 
 export class SlideBridge {
+  vision?:{llm:{resolveModelInfo:(provider:string,model:string)=>Promise<{inputModalities?:string[]}>};attachments:{saveImages:(images:{data:Uint8Array;mediaType:string;name:string}[])=>Promise<unknown[]>}}
   workspace?:WorkspaceFiles
   readonly commands=new Commands()
   private launchTurns=new Map<string,{expires:number;created:boolean}>()
@@ -118,14 +131,16 @@ export class SlideBridge {
       if(active && (active.token!==token||active.target.project!==selection.project||active.target.revision!==selection.revision||
         active.target.scope!==selection.scope||active.target.snapshots?.map(row=>row.number).join()!==selection.snapshots?.map(row=>row.number).join()))
         this.detach(sessionId,active.token)
-      this.active.set(sessionId,{sessionId,token,target:selection,expires:Date.now()+60000})
+      const consumed=active?.token===token?active.consumed:undefined
+      if(consumed)selection.references=selection.references?.filter(ref=>!ref.key||!consumed.includes(ref.key))
+      this.active.set(sessionId,{sessionId,token,target:selection,consumed,expires:Date.now()+60000})
     }else if(active?.token!==token)return {linked:false,reason:active?'other':'missing'}
     else active.expires=Date.now()+60000
     const answer=this.answers.get(sessionId)
     const request=this.commands.take(sessionId,token)
     if(request?.kind==='batch'&&answer?.batch)return {linked:true,answer:{...answer,receipt:request.id}}
     if(answer?.batch)return {linked:true}
-    return {linked:true,answer:answer && answer.cursor>(cursor??0)?answer:undefined}
+    return {linked:true,consumed:this.active.get(sessionId)?.consumed,answer:answer && answer.cursor>(cursor??0)?answer:undefined}
   }
   private resolve(session:string|undefined,ref:unknown){
     if(!session||typeof ref!=='string')return
@@ -219,7 +234,7 @@ export class SlideBridge {
         this.log?.debug('studio','context read',{
           ref:sessionTag(ref),session:sessionTag(t.sessionId),page:index+1,autoApply:!!target.autoApply,
         })
-        return JSON.stringify({number:index+1,section,name,total,page,course:target.course,clip:target.clip,source,hasPicture,remarks,candidate,access,
+        return JSON.stringify({references:target.references?.map(({shot:_,...ref})=>ref),canvas:[1280,720],theme:target.theme,palette:palettes[target.theme as keyof typeof palettes],number:index+1,section,name,total,page,course:target.course,clip:target.clip,source,hasPicture,remarks,candidate,access,
           autoApply:!!target.autoApply})
       }
       if(!t.read || t.submitted)throw Error('请先读取本页，每轮只能提交一次候选。')
@@ -304,7 +319,13 @@ export class SlideBridge {
       const id=sessionOf(agent)
       if(!id)return
       const f=this.active.get(id)
-      if(f)this.queue.set(JSON.stringify([id,message.id]),{...f,expires:Date.now()+300000})
+      if(!f)return
+      this.queue.set(JSON.stringify([id,message.id]),{...f,expires:Date.now()+300000})
+      if(f.target.references?.length){
+        const keys=f.target.references.flatMap(ref=>ref.key?[ref.key]:[])
+        f.consumed=[...f.consumed??[],...keys].slice(-32)
+        f.target={...f.target,references:[]}
+      }
     })
     ctx.on('agent/inbox/discarded',({agent,message})=>{
       const id=sessionOf(agent)
@@ -344,7 +365,20 @@ export class SlideBridge {
       const text=fill(prompt.linked!)+'。'+(item.target.autoApply?prompt.autoApplyOn!:prompt.autoApplyOff!)+
         '。'+(item.target.snapshots?prompt.batchScope!.replace('{{range}}',item.target.scope==='all'?'整份项目':item.target.snapshots.map(row=>row.number).join(',')):prompt.pageScope!)+
         '。'+fill(prompt.toolGate!)+'。'+prompt.safety!
-      return {...decision,messages:[...decision.messages,{role:'user',id:randomUUID(),source:{kind:'ppt-studio'},content:[{type:'text',text}]}]}
+      const references=item.target.references??[]
+      const content:unknown[]=[{type:'text',text:text+(references.length?'。用户引用了 '+references.length+' 个选区，先 context 读取；引用不扩大修改授权。':'')}]
+      const vision=this.vision,shots=references.filter(ref=>ref.shot)
+      if(vision&&shots.length){
+        try{
+          const route=(agent as Agent&{model?:{current:()=>{provider:string;model:string}|undefined}}).model?.current()
+          if(route&&(await vision.llm.resolveModelInfo(route.provider,route.model)).inputModalities?.includes('image')){
+            const images=await vision.attachments.saveImages(shots.map(ref=>({data:Buffer.from(ref.shot!,'base64'),mediaType:'image/png',name:'slide-'+ref.number+'.png'})))
+            images.forEach((attachment,index)=>content.push({type:'text',text:'选区 '+(references.indexOf(shots[index])+1)},{type:'image',attachment}))
+          }
+        }catch{this.log?.warn('studio','selection image unavailable',{count:shots.length})}
+        if(this.active.get(id)?.token!==item.token)return decision
+      }
+      return {...decision,messages:[...decision.messages,{role:'user',id:randomUUID(),source:{kind:'ppt-studio'},content}]}
     })
   }
 }

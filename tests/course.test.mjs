@@ -278,7 +278,7 @@ test('课程图像按引用加载，缓存随素材变化，JSON 保存图片而
   assert.deepEqual(parseMarkdown(markdown(deck)).pages,deck.pages)
   assert.doesNotMatch(markdown(deck),/base64/)
   deck.assets['assets/b.svg'].data='data:image/svg+xml;base64,AA=='
-  assert.throws(()=>parseBackup(JSON.stringify(deck)),/PNG/)
+  assert.throws(()=>parseBackup(JSON.stringify(deck)),/SVG/)
 })
 
 test('一般 Markdown 的围栏保留代码和分页符，代码字体与表格生效',async()=>{

@@ -1,0 +1,113 @@
+import {useEffect,useMemo,useRef,useState,type PointerEvent} from 'react'
+import {describe,type Box,type Reference,type ElementPatch} from './elements'
+import {capture,clamp,distribute,pick,snap,union} from './selection'
+import {sourceOf,vector,vectorPrefix} from './vectors'
+import type {Element} from './geometry'
+
+type Props={items:Element[];number:number;linked:boolean;highlight?:Reference;quote:(ref:Reference)=>void;apply:(changes:ElementPatch[])=>void;fail:(text:string)=>void}
+type Gesture={x:number;y:number;mode:'select'|'move'|'resize';initial?:Box;hit?:Element;shift:boolean}
+type Region={box:Box;ids:string[];horizontal?:number;vertical?:number}
+const names={text:'文字',image:'图片',chart:'图表',rect:'色块',table:'表格'}
+export function SelectionLayer({items,number,linked,highlight,quote,apply,fail}:Props){
+  const root=useRef<SVGSVGElement>(null),drag=useRef<Gesture|undefined>(undefined)
+  const [region,set]=useState<Region>(),[hover,over]=useState<Element>(),[moving,move]=useState(false)
+  const [node,choose]=useState(0),[excerpt,select]=useState(''),[startOffset,offset]=useState(0),[textMode,edit]=useState(false)
+  const [sending,send]=useState(false)
+  const current=items.filter(item=>region?.ids.includes(item.id!)),single=current.length===1?current[0]:undefined
+  const vectorData=single?.kind==='image'&&single.asset&&single.data.startsWith(vectorPrefix)?single.data:undefined
+  const nodes=useMemo(()=>vectorData?vector(sourceOf(vectorData)).nodes:[],[vectorData])
+  const selectedNode=nodes[node]
+  const title=excerpt?'选文':node?'SVG · '+selectedNode?.tagName:single?single.tex?'公式':vectorData?'SVG':names[single.kind]:current.length?current.length+' 项':'区域'
+  useEffect(()=>{set(highlight?{box:highlight.box,ids:highlight.elements.map(item=>item.id)}:undefined);choose(highlight?.node??0);select('');edit(false)},[items,highlight])
+  function point(event:PointerEvent<SVGSVGElement>){
+    const rect=event.currentTarget.getBoundingClientRect()
+    return {x:clamp((event.clientX-rect.left)*1280/rect.width,1280),y:clamp((event.clientY-rect.top)*720/rect.height,720)}
+  }
+  function hitAt(x:number,y:number){
+    const hits=pick(items,{x,y,w:1,h:1}).reverse()
+    return hits.find(item=>item.kind!=='rect')??hits[0]
+  }
+  function start(event:PointerEvent<SVGSVGElement>){
+    if(event.button!==0||drag.current)return
+    event.preventDefault();event.currentTarget.focus({preventScroll:true});event.currentTarget.setPointerCapture(event.pointerId)
+    const {x,y}=point(event),hit=hitAt(x,y),handle=(event.target as SVGElement).dataset.handle
+    const mode=handle==='resize'?'resize':!event.shiftKey&&!event.altKey&&hit&&region?.ids.includes(hit.id!)?'move':'select'
+    drag.current={x,y,mode,initial:region?.box,hit,shift:event.shiftKey};over(undefined);choose(0);select('');edit(false)
+  }
+  function track(event:PointerEvent<SVGSVGElement>){
+    const {x,y}=point(event),gesture=drag.current
+    if(!gesture){over(hitAt(x,y));return}
+    const dx=x-gesture.x,dy=y-gesture.y,base=gesture.initial
+    if(Math.hypot(dx,dy)<5&&!moving)return
+    move(true)
+    if(gesture.mode==='move'&&base&&region){
+      set({...snap({...base,x:base.x+dx,y:base.y+dy},items.filter(item=>!current.includes(item)),event.altKey?0:7),ids:region.ids})
+    }else if(gesture.mode==='resize'&&base&&region){
+      const w=clamp(base.w+dx,1280-base.x,8),h=clamp(base.h+dy,720-base.y,8)
+      set({box:{...base,w,h},ids:region.ids})
+    }else{
+      const box={x:Math.min(gesture.x,x),y:Math.min(gesture.y,y),w:Math.abs(dx),h:Math.abs(dy)}
+      set({box,ids:pick(items,box).map(item=>item.id!)})
+    }
+  }
+  function finish(){
+    const gesture=drag.current
+    if(!gesture)return
+    drag.current=undefined;move(false)
+    const {hit,shift,initial,mode,x,y}=gesture
+    if(!moving){
+      const list=hit?shift?current.includes(hit)?current.filter(item=>item!==hit):[...current,hit]:[hit]:[]
+      set(list.length?{box:union(list),ids:list.map(item=>item.id!)}:hit?undefined:{box:{x:clamp(x-12,1256),y:clamp(y-12,696),w:24,h:24},ids:[]})
+    }else if(region&&initial&&mode!=='select'){
+      const {box}=region
+      if(mode==='move')apply(current.map(item=>({id:item.id!,x:item.x+box.x-initial.x,y:item.y+box.y-initial.y})))
+      else if(single)apply([{id:single.id!,w:box.w,h:box.h,...(single.kind==='text'&&{size:clamp(Math.round(single.size*box.h/initial.h),180,8)})}])
+      set(undefined)
+    }else if(region&&(region.box.w<2||region.box.h<2))set(undefined)
+  }
+  async function reference(){
+    const canvas=root.current?.parentElement?.querySelector<SVGSVGElement>('svg.draft-canvas')
+    if(!region||!canvas||!linked||sending)return
+    send(true)
+    try{
+      const shot=await capture(canvas,region.box).catch(()=>undefined)
+      if(!canvas.isConnected||!root.current)return
+      const elements=current.map(describe)
+      quote({key:crypto.randomUUID(),number,box:region.box,elements,label:title,...(excerpt&&{excerpt,start:startOffset,end:startOffset+excerpt.length}),node:node||undefined,shot:shot&&shot.length<1800000?shot:undefined})
+      set(undefined)
+    }catch(error){fail((error as Error).message)}finally{send(false)}
+  }
+  const outline=(box:Box,color:string,fill='none')=><rect x={box.x} y={box.y} width={box.w} height={box.h} fill={fill} stroke={color} strokeWidth={1.5} vectorEffect="non-scaling-stroke" pointerEvents="none"/>
+  return <>
+    <svg ref={root} className="draft-select" viewBox="0 0 1280 720" tabIndex={0} aria-label="选择幻灯片元素" onPointerDown={start} onPointerMove={track} onPointerUp={finish}
+      onPointerCancel={()=>{drag.current=undefined;move(false);set(undefined)}} onPointerLeave={()=>over(undefined)}
+      onKeyDown={event=>{if(event.key==='Escape'){set(undefined);over(undefined)}else if(event.key==='Enter'&&region){event.preventDefault();void reference()}}}>
+      {hover&&!moving&&outline(hover,'#2a886c')}
+      {region&&<>{outline(region.box,'#146c54','#15836112')}
+        {!moving&&current.length>1&&current.map(item=><g key={item.id}>{outline(item,'#308971')}</g>)}
+        {region.vertical!==undefined&&<path d={'M'+region.vertical+' 0v720'} stroke="#d55283" strokeWidth={3}/>}
+        {region.horizontal!==undefined&&<path d={'M0 '+region.horizontal+'h1280'} stroke="#d55283" strokeWidth={3}/>}
+        {single&&!moving&&<circle data-handle="resize" cx={region.box.x+region.box.w} cy={region.box.y+region.box.h} r={13} stroke="white" strokeWidth={3} fill="#146c54" style={{cursor:'nwse-resize'}}/>}
+      </>}
+    </svg>
+    {region&&!moving&&<div className="element-tools" style={region.box.y>350?{top:6}:{bottom:6}} onKeyDown={event=>{if(event.key==='Escape')set(undefined)}}>
+      <button disabled={!linked||sending} onClick={()=>void reference()} title="引用到对话 · Enter">引用{title}</button>
+      {single?.kind==='text'&&<>
+        <button onClick={()=>edit(!textMode)}>选词</button>
+        <input type="number" aria-label="元素字号" min={8} max={180} defaultValue={Math.round(single.size)} key={single.id} onBlur={event=>{const size=event.target.valueAsNumber;if(size!==Math.round(single.size))apply([{id:single.id!,size}])}} onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur()}}/>
+        <button aria-label="元素加粗" aria-pressed={single.bold} onClick={()=>apply([{id:single.id!,bold:!single.bold}])}><b>B</b></button>
+      </>}
+      {single&&'color' in single&&<input aria-label="元素颜色" type="color" defaultValue={'#'+single.color} key={'color'+single.id} onBlur={event=>{const color=event.target.value.slice(1);if(color.toLowerCase()!==single.color.toLowerCase())apply([{id:single.id!,color}])}}/>}
+      {!!nodes.length&&<select aria-label="SVG 节点" value={node} onChange={event=>choose(+event.target.value)}>{nodes.map((item,index)=><option key={index} value={index}>{index?index+' '+item.tagName+' '+(item.getAttribute('id')??item.textContent?.slice(0,12)??''):'整张 SVG'}</option>)}</select>}
+      {node>0&&selectedNode&&<>
+        {['text','tspan'].includes(selectedNode.tagName)&&<input key={node} aria-label="节点文字" defaultValue={selectedNode.textContent??''} onKeyDown={event=>{if(event.key==='Enter')apply([{id:single!.id!,nodeEdit:{node,text:event.currentTarget.value}}])}}/>}
+        <input type="color" aria-label="节点填色" defaultValue={selectedNode.getAttribute('fill')??'#000000'} key={'fill'+node} onBlur={event=>{if(event.target.value!==(selectedNode.getAttribute('fill')??'#000000'))apply([{id:single!.id!,nodeEdit:{node,fill:event.target.value}}])}}/>
+      </>}
+      {current.length>1&&<button onClick={()=>apply(current.map(item=>({id:item.id!,y:region.box.y})))}>顶对齐</button>}
+      {current.length>2&&(['x','y'] as const).map(axis=><button key={axis} onClick={()=>{try{apply(distribute(current,axis))}catch(error){fail((error as Error).message)}}}>{axis==='x'?'横':'纵'}向等距</button>)}
+      {!!current.length&&<button onClick={()=>apply(current.map(item=>({id:item.id!,reset:true})))}>还原</button>}
+      <button aria-label="取消选区" onClick={()=>set(undefined)}>×</button>
+      {textMode&&single?.kind==='text'&&<input className="excerpt" readOnly aria-label="选取引用文字" value={single.value} onSelect={event=>{const input=event.currentTarget;offset(input.selectionStart!);select(input.value.slice(input.selectionStart!,input.selectionEnd!))}}/>}
+    </div>}
+  </>
+}

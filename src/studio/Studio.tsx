@@ -33,7 +33,9 @@ import {assetId} from './assets'
 import { ScopePicker, type Grant } from './Scope'
 import { useStudioPanel } from './launch'
 import {mathPages,hasMath} from './formula'
-import { checkDeck } from './batch'
+import {SelectionLayer} from './SelectionLayer'
+import type {Reference as ElementReference} from './elements'
+import { applyBatch,checkDeck } from './batch'
 
 type Props={
   projectId?:string
@@ -314,7 +316,14 @@ function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedba
   const scopeNow=useRef(grant)
   scopeNow.current=grant
   const {cache,exporting,exportError,setExportError,output}=useStudioExport(state,planner,idx,grant,scopeNow)
+  const [selection,setSelection]=useState<{deck:Deck;refs:ElementReference[];highlight?:ElementReference}>({deck:draft,refs:[]})
+  const references=selection.deck===draft?selection.refs:[]
+  useEffect(()=>setSelection({deck:draft,refs:[]}),[draft,session?.sessionId])
   const {binding,compare,setCompare,reset}=useStudioAgent(state,{
+    quotes:{references,consume:keys=>setSelection(previous=>({...previous,refs:previous.refs.filter(ref=>!ref.key||!keys.includes(ref.key))})),
+      clear:()=>setSelection({deck:draft,refs:[]}),
+      remove:ref=>setSelection({deck:draft,refs:references.filter(item=>item!==ref)}),
+      locate:ref=>{go(draft.pages[ref.number-1].id);setSelection({deck:draft,refs:references,highlight:{...ref}})}},
     session,report,autoApply,feedbackEnabled,busy,tab,idx,sections,grant,scopeNow,proposal,preview,output,saveNative
   })
   const {adopt,disconnect,saveAsFolder}=useFolderSync(state,!!(busy||proposal||exporting),followEdit)
@@ -334,7 +343,7 @@ function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedba
   function chooseKind(kind:keyof typeof courseKinds){
     const course={...page.course,kind,images:page.course?.images??[]}
     if(!kind.startsWith('figure-')||!page.picture||figures.length)return update({layout:'course',course})
-    const ref='assets/'+crypto.randomUUID()+(page.picture.data.startsWith('data:image/png')?'.png':'.jpg')
+    const ref='assets/'+crypto.randomUUID()+(page.picture.data.startsWith('data:image/svg')?'.svg':page.picture.data.startsWith('data:image/png')?'.png':'.jpg')
     const assets={...draft.assets,[ref]:page.picture}
     const next=newDraft(page,{layout:'course',picture:undefined,course:{...course,images:[...course.images,{role:'figure',ref}]}})
     edit({...changePage(draft,page,[next]),assets})
@@ -344,8 +353,7 @@ function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedba
     if(page.course.images.filter(item=>item.role!=='figure').length+images.length>32)throw Error('页面素材超过上限')
     const course={...page.course,images:[...page.course.images.filter(item=>item.role!=='figure'),...images]}
     const next=changePage(draft,page,[{...page,course,picture:undefined}])
-    const used=new Set(next.pages.flatMap(item=>[...(item.course?.images.map(image=>image.ref)??[]),item.clip,item.imageRef]))
-    const kept=assets===draft.assets&&Object.keys(assets??{}).every(ref=>used.has(ref))?assets:assets&&Object.fromEntries(Object.entries(assets).filter(([ref])=>used.has(ref)))
+    const kept=prune({...next,assets}).assets
     if(Object.values(kept??{}).reduce((sum,pic)=>sum+pic.data.length,0)>35e6)throw Error('图片合计过大，请缩小后重试')
     edit({...next,assets:kept})
   }
@@ -354,7 +362,7 @@ function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedba
     if(files.length+images.length-(replace===undefined?0:1)>6)throw Error('每组最多六张图')
     for(const file of files){
       const pic=await picture(file,2400)
-      const ref='assets/'+await assetId(pic)+(pic.data.startsWith('data:image/png')?'.png':'.jpg')
+      const ref='assets/'+await assetId(pic)+(pic.data.startsWith('data:image/svg')?'.svg':pic.data.startsWith('data:image/png')?'.png':'.jpg')
       assets[ref]=pic
       if(replace===undefined)images.push({role:'figure',ref})
       else images[replace]={...images[replace],ref}
@@ -620,6 +628,17 @@ function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedba
           role={session?'region':undefined} aria-label={session?'幻灯片预览':undefined}
           aria-keyshortcuts={session?'ArrowLeft ArrowUp ArrowRight ArrowDown':undefined}>
           <Preview playable deck={draft} index={idx} sheet={audit}/>
+          {!busy&&!proposal&&!incoming&&!page.clip&&<SelectionLayer key={page.id} items={audit.items} number={idx+1} linked={!!session&&binding.linked} fail={fail}
+            highlight={selection.deck===draft&&selection.highlight?.number===idx+1?selection.highlight:undefined}
+            quote={ref=>{
+              if(current.current!==p)return fail('页面已变化，请重新引用')
+              const refs=[...references,ref]
+              if(refs.length>8||JSON.stringify(refs).length>4000000)return fail('引用过多，请减少选区或分次发送')
+              setSelection({deck:draft,refs})
+            }} apply={elements=>{
+              try{edit(applyBatch(draft,{updates:[{number:idx+1,elements}]},{scope:'page',numbers:[idx+1]}).deck)}
+              catch(error){fail(message(error))}
+            }}/>}
         </div>
         <div className="draft-pagebar">
           {session?<button className="draft-expand" aria-label={expanded?'收起编辑':'编辑与版本'} title={expanded?'收起编辑':'编辑、试讲反馈与版本'}

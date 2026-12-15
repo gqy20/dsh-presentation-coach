@@ -14,7 +14,9 @@ pnpm run logs:show -- --home <DSH_HOME> --level debug --last 200
 
 ### 隔离 DSH 桌面
 
-Windows 安装 DSH 后运行 `pnpm run check:desktop`。脚本在 `.build-tmp/desktop-*` 中生成安装包，使用独立配置和 Electron 数据目录，离线试装本仓库包，模拟模型只监听随机回环端口。需要本地 pnpm 缓存已有依赖。检查记录会输出实际 DSH 版本。用合成讲稿验证右栏关联、批改、跟页和下载的 PPTX 文件内容，不测试真实服务与写盘对话框。
+Windows 安装 DSH 后运行 `pnpm run check:desktop`。脚本在 `.build-tmp/desktop-*` 中生成安装包，使用独立配置和 Electron 数据目录，离线试装本仓库包，模拟模型只监听随机回环端口。需要本地 pnpm 缓存已有依赖。检查记录会输出实际 DSH 版本。用合成讲稿验证右栏关联、批改、跟页和下载的 PPTX 文件内容，另检查点选文字、定位并移除引用、框选插入静态 SVG、节点改字及导出的矢量资源。不测试真实服务与写盘对话框。
+
+真模型复核使用独立 DSH 配置和合成课件，沿用本机默认渠道，凭据只由宿主从环境读取。让模型直接建稿，框选后发送只依赖选区的指令，核对实际落稿、引用消费和撤销。区分结构化上下文与截图识别：只有能识别未出现在文本或 SVG 源码中的图像信息，才可判定视觉链路通过。
 
 本地验收不要直接 `_electron.launch` 后把第一个窗口当主界面。DSH 0.3 在全新的 Electron profile 上会打开独立的 `welcome.html` 欢迎/登录窗口；直接点“继续”或 Escape 只是把窗口留在后台，下一次启动仍会弹。使用 `scripts/desktop-harness.mjs`：
 

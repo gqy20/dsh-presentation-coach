@@ -6,6 +6,7 @@ export const ignores='/dist/\n/.cache/\n'
 export function referenced(deck:Deck){
   const refs=new Set<string>()
   for(const page of deck.pages){
+    for(const item of page.vectors??[])refs.add(item.ref)
     if(page.clip)refs.add(page.clip)
     if(page.imageRef)refs.add(page.imageRef)
     for(const item of page.course?.images??[])refs.add(item.ref)
@@ -24,7 +25,7 @@ export async function projectFiles(deck:Deck){
   const files=new Map<string,string>()
   async function include(pic?:Picture){
     if(!pic)throw Error('缺少源稿素材，请补齐后再保存')
-    const ext=pic.data.startsWith('data:video/')?'mp4':pic.data.startsWith('data:audio/')?'mp3':pic.data.startsWith('data:image/png')?'png':'jpg'
+    const ext=pic.data.startsWith('data:image/svg+xml')?'svg':pic.data.startsWith('data:video/')?'mp4':pic.data.startsWith('data:audio/')?'mp3':pic.data.startsWith('data:image/png')?'png':'jpg'
     const path='assets/'+await assetId(pic)+'.'+ext
     files.set(path,pic.data)
     return path
@@ -34,7 +35,8 @@ export async function projectFiles(deck:Deck){
     const clip=page.clip&&await include(deck.assets?.[page.clip])
     const imageRef=page.picture?await include(page.picture):page.imageRef
     if(imageRef&&!page.picture)throw Error('请补齐原稿配图')
-    return {...page,course,clip,imageRef}
+    const vectors=page.vectors&&await Promise.all(page.vectors.map(async item=>({...item,ref:await include(deck.assets?.[item.ref])})))
+    return {...page,course,clip,imageRef,vectors}
   }))
   const text=marker+JSON.stringify(renderer)+' -->\n'+markdown({...deck,pages})+'\n'
   if(new TextEncoder().encode(text).length>2e6||[...files.values()].reduce((sum,data)=>sum+data.length,0)>35e6)throw Error('源稿超过 2 MB 或素材合计超过限制')

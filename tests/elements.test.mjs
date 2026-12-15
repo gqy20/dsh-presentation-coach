@@ -1,0 +1,73 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {build} from 'esbuild'
+const {outputFiles}=await build({stdin:{contents:['elements','selection','layout','model','project-files','batch','vectors','agent'].map(name=>"export * from './src/studio/"+name+"'").join('\n'),resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',write:false})
+const {vector,sourceOf,createDeck,layout,applyBatch,describe,projectFiles,parseBackup,parseMarkdown,markdown,pick,distribute,snap,SlideBridge}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
+const svg='<svg viewBox="0 0 300 100"><text x="20" y="50">示意文字</text></svg>'
+const make=()=>createDeck({name:'测试',pages:[{title:'第一标题',body:'新的观点'},{title:'二',body:'其他'}]})
+const access={scope:'page',numbers:[1]}
+const patch=(deck,...elements)=>applyBatch(deck,{updates:[{number:1,elements}]},access).deck
+const lookup=deck=>layout(deck,0).items.find(item=>item.value===deck.pages[0].title)
+test('选区：移动、字号、局部替换、还原与版本隔离',()=>{
+  const deck=make(),original=lookup(deck),id=original.id
+  const result=patch(deck,{id,size:27,x:200,color:'ff0000',bold:false,replace:'新',start:0,end:2})
+  assert.equal(result.pages[0].title,'新标题')
+  assert.equal(lookup(result).size,27)
+  assert.equal(lookup(result).x,200)
+  assert.equal(lookup(result).color,'ff0000')
+  assert.equal(lookup(patch(result,{id,reset:true})).size,original.size)
+  assert.equal(lookup(deck).value,'第一标题')
+  assert.deepEqual(lookup(parseMarkdown(markdown(result))),lookup(result))
+  for(const change of [{id,x:2000},{id,size:500},{id:'invalid',size:30},{id,color:'abc'},{id,replace:'x',end:800}])assert.throws(()=>patch(deck,change))
+  assert.throws(()=>applyBatch(deck,{updates:[{number:2,elements:[{id,size:25}]}]},access),/授权/)
+})
+test('SVG 生成、节点编辑、备份及源稿素材分离',async()=>{
+  const deck=patch(make(),{id:'new',svg,x:300,y:340,w:600,h:200})
+  const item=layout(deck,0).items.at(-1)
+  assert.match(describe(item).svg,/示意文字/)
+  const edited=patch(deck,{id:item.id,nodeEdit:{node:1,text:'新内容',fill:'#222222'}})
+  const restored=parseBackup(JSON.stringify(edited))
+  assert.match(sourceOf(layout(restored,0).items.at(-1).data),/新内容/)
+  assert.equal(Object.keys(restored.assets).length,1)
+  assert.match(sourceOf(item.data),/示意文字/)
+  const {files,text}=await projectFiles(edited)
+  assert.match([...files.keys()][0],/\.svg$/)
+  assert.doesNotMatch(text,/base64/)
+  assert.equal(parseMarkdown(text).pages[0].vectors[0].id,item.id)
+  assert.equal(createDeck({pages:[{title:'配图',svg}]}).pages[0].picture.ratio,3)
+})
+test('禁止脚本、外部引用、非法节点和无效尺寸',()=>{
+  for(const body of ['<script/>','<foreignObject/>','<rect onload="do()"/>','<rect fill="url(&#104;ttps://bad)"/>','<image href="file:///"/>','<style/>','<animate/>'])assert.throws(()=>vector('<svg viewBox="0 0 10 10">'+body+'</svg>'))
+  assert.throws(()=>vector('<svg viewBox="0 0 -1 5"/>'))
+  assert.throws(()=>vector(svg,{node:2,text:'不存在'}))
+})
+test('吸附、等距、碰撞框选排除整页底色',()=>{
+  const items=[0,50,80].map(x=>({x,y:10,w:10,h:10,id:String(x),kind:'rect'}))
+  assert.equal(snap({...items[0],x:42},items.slice(1),4).box.x,40)
+  assert.deepEqual(distribute(items,'x').map(change=>change.x),[0,40,80])
+  assert.equal(pick([...items,{kind:'rect',x:0,y:0,w:1280,h:720}],{x:8,y:6,w:60,h:10}).length,2)
+})
+test('发送时冻结跨页引用，视觉仅在模型明确支持时附加，失败降级',async()=>{
+  const bridge=new SlideBridge(),hooks={},deck=make(),base={token:crypto.randomUUID(),sessionId:'test'}
+  bridge.install({on:(name,fn)=>hooks[name]=fn,tools:{register(){},guard(){}}})
+  const agent={id:'test',model:{current:()=>({provider:'test',model:'test'})}}
+  const selection={number:2,box:{x:10,y:20,w:90,h:50},label:'区域',elements:[],shot:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGBbnRc7QAAAABJRU5ErkJggg=='}
+  const target={project:'test',revision:'v1',index:0,total:2,pageId:deck.pages[0].id,page:deck.pages[0],name:'测试',source:'',section:'1.1',references:[selection]}
+  for(const mode of ['text','image','failed']){
+    bridge.vision={llm:{resolveModelInfo:async()=>({inputModalities:[mode==='text'?'text':'image']})},attachments:{saveImages:async()=>{if(mode==='failed')throw Error();return [{id:'photo'}]}}}
+    selection.key=crypto.randomUUID()
+    bridge.focus({...base,target})
+    const message={id:crypto.randomUUID(),source:{kind:'user'}}
+    hooks['agent/inbox/inserted']({agent,message})
+    assert.ok(bridge.focus({...base,target}).consumed.includes(selection.key))
+    assert.equal(bridge.active.get('test').target.references.length,0)
+    const {messages}=await hooks['agent/pre-step']({agent,messages:[message]},async()=>({kind:'enter',messages:[message]}))
+    const content=messages.at(-1).content,ref=content[0].text.match(/ref=([a-f0-9-]+)/)[1]
+    assert.equal(content.some(part=>part.type==='image'),mode==='image')
+    const exec={agent,signal:new AbortController().signal}
+    const context=JSON.parse(await bridge.tool.execute({ref,action:'context'},exec))
+    assert.equal(context.references[0].number,2)
+    assert.equal(context.references[0].shot,undefined)
+    await assert.rejects(bridge.tool.execute({ref,action:'read',payload:'[2]'},exec),/授权/)
+  }
+})

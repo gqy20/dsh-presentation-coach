@@ -1,4 +1,6 @@
 import {prune} from './project-files'
+import {applyElements,type ElementPatch} from './elements'
+import {vector} from './vectors'
 import {clipType} from './clips'
 import {styleKeys,blank, checkedPage, footers, parseSource, heading, maxPages, normalizePage, parseBackup,
   themes, type Deck, type Page} from './model'
@@ -9,11 +11,11 @@ export type Scope='page'|'selected'|'all'
 export type Access={scope:Scope;numbers:number[]}
 export type Snapshot={clip?:string;number:number;section:string;title:string;layout:Page['layout'];body:string;notes:string;seconds:number;source:string;hasPicture:boolean;course?:Course}
 type Fields=Partial<Pick<Page,typeof styleKeys[number]|'paragraphGap'|'layout'|'title'|'body'|'notes'|'seconds'>>
-type NewPage=Fields&{clip?:string;source?:string;section?:string;picture?:Page['picture'];course?:Page['course'];image?:string}
+type NewPage=Fields&{svg?:string;clip?:string;source?:string;section?:string;picture?:Page['picture'];course?:Page['course'];image?:string}
 type Settings={theme?:Deck['theme'];footer?:Deck['footer'];name?:string}
 export type Batch=Settings&{
   directory?:string
-  updates?:(Fields&{source?:string;clip?:string|null;number:number;imageFrom?:number;variant?:Course['kind'];images?:Reference[]})[]
+  updates?:(Fields&{elements?:ElementPatch[];source?:string;clip?:string|null;number:number;imageFrom?:number;variant?:Course['kind'];images?:Reference[]})[]
   insert?:(NewPage&{after:number})[]
   delete?:number[]
   order?:number[]
@@ -45,7 +47,8 @@ function settings(input:Settings){
 }
 const editable=[...styleKeys,'paragraphGap','layout','title','body','notes','seconds']
 const newFields=[...editable,'source','clip','section','picture','course']
-function newPage({image,...input}:NewPage,index:number){
+function newPage({image,svg,...input}:NewPage,index:number){
+  if(svg!==undefined)input.picture=vector(svg).picture
   fields(input,newFields)
   const value={...blank(),...input}
   if(image!==undefined){
@@ -96,8 +99,9 @@ export function validateBatch(input:Batch,access:Access,total:number){
   }
   const seen=new Set<number>()
   for(const update of input.updates??[]){
-    fields(update,[...editable,'source','clip','number','imageFrom','variant','images'])
+    fields(update,[...editable,'elements','source','clip','number','imageFrom','variant','images'])
     allowed(update.number,access)
+    if(update.elements!==undefined&&Object.keys(update).length!==2)throw Error('元素修改不能与同页其他字段混用')
     if(update.source!==undefined&&(typeof update.source!=='string'||update.source.length>500||/[\r\n]/.test(update.source)))throw Error('来源须为 500 字以内的单行文字')
     if(update.clip!=null)clipType(update.clip)
     if(update.images!==undefined)courseMetadata({kind:update.variant??'figure-top',images:update.images})
@@ -116,7 +120,7 @@ export function validateBatch(input:Batch,access:Access,total:number){
       input.order.some(number=>!access.numbers.includes(number)||removed.has(number)))throw Error('重排须列出所有保留的原页码各一次')
   }
   for(const addition of input.insert??[]){
-    fields(addition,['after',...newFields])
+    fields(addition,['after','svg',...newFields])
     if(addition.after!==0)allowed(addition.after,access)
     if(removed.has(addition.after))throw Error('插入位置不能是已删页')
   }
@@ -143,7 +147,7 @@ export function applyBatch(deck:Deck,input:Batch,access:Access,imported?:Deck['a
   let followId:string|undefined
   const refs=new Set(access.numbers.flatMap(number=>deck.pages[number-1].course?.images.map(item=>item.ref)??[]))
   for(const number of access.numbers){const clip=deck.pages[number-1].clip;if(clip)refs.add(clip)}
-  const assets=imported?{...deck.assets}:deck.assets
+  const assets=imported||input.updates?.some(update=>update.elements)?{...deck.assets}:deck.assets
   if(imported&&assets){
     for(const [ref,picture] of Object.entries(imported)){
       if(Object.hasOwn(assets,ref)&&assets[ref].data!==picture.data)throw Error('素材同名，请改用新的文件名')
@@ -152,8 +156,14 @@ export function applyBatch(deck:Deck,input:Batch,access:Access,imported?:Deck['a
     }
     if(Object.values(assets).reduce((sum,pic)=>sum+pic.data.length,0)>35e6)throw Error('图片合计过大')
   }
-  for(const {number,imageFrom,variant,images,clip,...patch} of input.updates??[]){
+  for(const {number,imageFrom,variant,images,clip,elements,...patch} of input.updates??[]){
     const original=deck.pages[number-1]
+    if(elements!==undefined){
+      const updated=applyElements(original,layout(deck,number-1).items,elements,assets!)
+      pages[number-1]=checkedPage(updated,updated)
+      changed.add(original.id);followId=original.id
+      continue
+    }
     const value={...original,...patch}
     if(variant&&!patch.layout&&Object.hasOwn(paperKinds,variant))value.layout='course'
     if(images!==undefined){
@@ -201,6 +211,7 @@ export function applyBatch(deck:Deck,input:Batch,access:Access,imported?:Deck['a
     result.push(...(additions.get(number)??[]))
   }
   const next=prune({...deck,...settings(input),pages:result,...(assets&&{assets})})
+  if(Object.values(next.assets??{}).reduce((sum,pic)=>sum+pic.data.length,0)>35e6)throw Error('素材合计过大')
   const indices=result.flatMap((page,index)=>changed.has(page.id)?[index]:[])
   checkDeck(next,access.scope==='all'?undefined:indices)
   return {deck:next,followId}

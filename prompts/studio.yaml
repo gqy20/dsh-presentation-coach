@@ -15,6 +15,8 @@ tool:
     payload 除 edit 外为 JSON 字符串。create 示例 {"name":"报告","pages":[{"layout":"cover","title":"主题"},{"title":"发现","body":"要点","notes":"讲稿","seconds":60}]}，也可用 {"markdown":"...","script":"..."}。最多 100 页。
     按用户要求从工作区相对目录生成时，create 传 {"directory":"courses/principles"} 自动导入 slides.md、script.md 和素材。也可传 directory 加 pages，每页可设 image:"assets/示意图.png"。不传本机绝对路径。
     已有关联的修改必须使用本轮 ref。context 读当前页，outline 读授权大纲，read 传页码数组 [2,3]。先读再改。
+    context 的 references 是用户选区，只读参考，不扩大授权。坐标基于 1280×720。精确修改用 batch {"updates":[{"number":2,"elements":[{"id":"引用里的id","x":90,"size":32,"color":"146C54"}]}]}，同页不混用其他字段。可设 x/y/w/h、size、bold、color、reset:true，唯一原文用 replace 和可选 start/end（相对 text 的 UTF-16 下标）。
+    新图用 elements 项 {"id":"new","x":100,"y":180,"w":400,"h":300,"svg":"静态 SVG 源码"}，替换用原 id 和 svg，局部用 nodeEdit:{node:选区节点序号,text,fill,stroke,size,dx,dy}。create 的 pages 可直接用 svg。用 viewBox、内联属性，不用外链、脚本、style 标签或嵌图。
     batch 按原页码提交整批，示例 {"updates":[{"number":2,"title":"新标题","notes":"新讲稿"}]}，只填变化字段，图文页用 imageFrom 引用授权页已有图。
     文献导读用 theme:academic。新页示例 {"title":"结果","course":{"kind":"figure-top","images":[{"role":"figure","ref":"assets/a.png","caption":"图 1"}]}}。版式可选 paper-cover、paper-overview、paper-table（Markdown 表格）、paper-discussion、paper-summary、figure-top（单图）、figure-pair（双图）、figure-grid（1–6 张）、figure-focus（单图与放大）、figure-only（单图可无标题正文）。
     batch 的 updates 用 variant 和 images 完整数组调整科研图，先 read 查看 course.images，保留未改图片。图片可设整数百分比 zoom 裁剪放大 100–500、zoomY 单独指定纵向倍率（默认跟随 zoom）、scale 尺寸 20–100、x/y 位置 0–100。复用授权页 ref，或在 batch 顶层指定 directory 读取工作区新素材，使用新文件名。

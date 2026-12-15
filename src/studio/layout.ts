@@ -3,6 +3,7 @@ import { validLink, footerOf, numbers, sectionPattern, lines, noteSeconds, type 
 // Same 1280×720 coordinate space and academic palette as Harness Lab courses/pptx/spec.json.
 // All geometry, including wrapping, is shared by the SVG and editable PPTX painters.
 import { palettes, standard, typography, units, wrap, type Element } from './geometry'
+import {compose} from './elements'
 import {hasMath,mathPages} from './formula'
 import {mathFlow} from './math-layout'
 import {drawAcademic} from './academic'
@@ -72,7 +73,7 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
     const numberWidth=Math.ceil(units(section)*standard.title)+20
     label(section,100,55,numberWidth,standard.title,accent,true)
     block(p.title||'填写页面标题',100+numberWidth,55,1110-numberWidth,standard.title,2,ink,true)
-    if(!body.length && p.layout!=='figure')errors.push('请填写正文')
+    if(!body.length && !p.vectors?.length && p.layout!=='figure')errors.push('请填写正文')
     if(p.layout==='compare'){
       if(body.length!==2)errors.push('对照版式需要两行正文，分别对应左右栏')
       for(let i=0;i<2;i++){
@@ -146,6 +147,7 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
   if(footer==='page'&&!(p.layout==='course'&&['cover','poster'].includes(p.course?.kind??'')))
     label(String(index+1),1170,656,66,typography.page,color)
   if(footer==='ruled'||footer==='source')label(page+' / '+String(deck.pages.length).padStart(2,'0'),1118,656,98,19,color,true)
+  compose(deck,index,items,errors,warnings)
   return {items,...(math?.pending?{mathPending:true}:{}),errors:[...new Set(errors)],warnings}
 }
 export type Sheet=ReturnType<typeof layout>
