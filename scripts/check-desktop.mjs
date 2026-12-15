@@ -389,7 +389,7 @@ try{
       orig.call(this)
     }
   })
-  await send('导出为PPT',[['status'],['export','pptx']])
+  await send('导出为PPT',[['export','pptx']])
   await page.waitForFunction(()=>window.testDownload,null,{timeout:30000})
   const bytes=await page.evaluate(async()=>Array.from(new Uint8Array(await (await fetch(window.testDownload)).arrayBuffer())))
   const zip=await JSZip.loadAsync(Uint8Array.from(bytes))

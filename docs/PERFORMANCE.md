@@ -13,6 +13,7 @@ pnpm run perf:session -- session-<新UUID> --compare session-<旧UUID> --json
 
 - `input`、`cache`、`output`、`total` 来自整场会话各轮模型用量，不是插件独占费用。`resumeInput` 是恢复请求的输入子集，不另加。`missingUsage` 表示未含用量的消息数，`pendingTools` 表示未匹配到结果的调用数。
 - `ppt`、`errors`、`expired` 仅统计 PPT 工具。`savedBatches` 只数明确的整批保存回执；`repeatedBatches` 按相同 payload 计数，不一定是误操作。`bundleReads` 按检索参数中的 `workspace-assets` 粗略识别，`bundleChars` 和 `resultChars` 是字符量，不是 Token。
+- `createAttempts` 统计建稿调用，`savedCreates` 只统计明确保存的回执（兼容旧文本）。保存后同一轮中，`postCreateCalls` 为后续 PPT 工具调用数，`postCreateRequests` 为产生这些调用的模型请求数，`postCreateTokens` 为这些请求的总用量。同一步多次调用仅累计一次请求和用量，不含纯文字收尾或下一轮。包含缓存、其他工具和必要操作，不代表可节省的用量。
 - `errorsByCode` 汇总 PPT 失败，旧版无法识别的归入 `UNKNOWN`。`failedTurnTokens` 是发生过 PPT 错误的整轮 token 合计，每轮只计一次，含缓存及其他任务，不能解释为插件浪费或可节省的 token。
 - `retryBatches` 只计显式 `retry:true` 调用，`recoveredBatches` 只计其中收到已保存回执的调用。`recoveryPercent` 是二者比值，无重提时为 `null`，待确认不计为已保存。
 - `delta` 为新会话减旧会话。比较时使用相同模型、课件和操作，优先看未缓存输入、输出、引用失败和重复调用，再核对实际保存与导出结果。

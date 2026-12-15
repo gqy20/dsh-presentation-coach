@@ -8,7 +8,7 @@ const {outputFiles}=await build({stdin:{contents:[
   "export * from './src/studio/model'",
   "export * from './src/studio/agent'"
 ].join('\n'),resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',write:false})
-const {createDeck,applyBatch,checkDeck,pageRange,fromWorkspace,SlideBridge,checkpoint,project}=
+const {createDeck,creationReceipt,applyBatch,checkDeck,pageRange,fromWorkspace,SlideBridge,checkpoint,project}=
   await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
 const pages=Array.from({length:20},(_,index)=>({title:'标题'+(index+1),body:'正文',source:'来源',notes:'讲稿',section:'1.'+(index+1)}))
 const all={scope:'all',numbers:pageRange('1-20',20)}
@@ -176,9 +176,23 @@ test('批量返回多页字段约束，追踪号不授予回执或跨会话反�
   await assert.rejects(run('batch',{updates},ref),/ALREADY_SUBMITTED/)
 })
 
+test('建稿回执区分候选与保存，课程简写不覆盖冲突字段',()=>{
+  const content={title:'示例',body:'### 甲\n内容一\n### 乙\n内容二'}
+  const deck=createDeck({pages:[{...content,variant:'columns',notes:'保密'},{...content,layout:'columns'}]})
+  checkDeck(deck)
+  for(const page of deck.pages)assert.equal(page.course.kind,'columns')
+  assert.deepEqual(JSON.parse(creationReceipt(deck,'saved')),{state:'saved',total:2,notes:1,theme:'jade',layoutErrors:0,initialVersion:true,next:'done'})
+  assert.deepEqual(JSON.parse(creationReceipt(deck,'pending')),{state:'pending',total:2,notes:1,theme:'jade',layoutErrors:0,initialVersion:false,next:'wait_user'})
+  for(const conflict of [{layout:'compare',variant:'columns'},{variant:'unknown'},{layout:'flow',course:{kind:'columns',images:[]}}])
+    assert.throws(()=>createDeck({pages:[{...content,...conflict}]}),/新页/)
+})
+
 test('按需帮助与摘要不返回讲稿，字段读取限定授权页',async()=>{
   const {base,bridge,target,send,run,agent}=host()
   assert.ok(bridge.tool.description.length<800)
+  const help=payload=>bridge.tool.execute({action:'help',payload},{agent,signal:AbortSignal.timeout(1000)})
+  assert.equal(await help('create，layout create'),await help('create')+'\n'+await help('layout'))
+  assert.ok(JSON.parse(await help('__proto__')).topics.includes('create'))
   assert.match(await bridge.tool.execute({action:'help',payload:'footer'},{agent,signal:AbortSignal.timeout(1000)}),/01 \/ 07/)
   bridge.focus({...base,target})
   const ref=await send()
@@ -261,7 +275,7 @@ test('范围样式不可越权，明确失败后仅重传修正页，保留其�
   await assert.rejects(run('batch',{retry:true,updates:[{number:6,textSize:18}]},ref),/只能提交一次/)
 })
 
-test('导出需要整稿授权和本轮读取，回执绑定当前会话',async()=>{
+test('整稿授权可直接导出，改稿仍需读取，回执绑定当前会话',async()=>{
   const {base,bridge,target,send,run}=host()
   const exportFile=ref=>bridge.tool.execute({action:'export',payload:'both',ref},{agent:{id:'session'},signal:new AbortController().signal})
   bridge.focus({...base,target})
@@ -272,8 +286,8 @@ test('导出需要整稿授权和本轮读取，回执绑定当前会话',async(
   target.snapshots=all.numbers.map(number=>({...pages[number-1],number,layout:'points',seconds:60,hasPicture:false}))
   bridge.focus({...base,target})
   ref=await send()
-  await assert.rejects(exportFile(ref),/读取/)
-  await run('outline',null,ref)
+  await assert.rejects(run('batch',{updates},ref),/读取/)
+  await assert.rejects(exportFile('invalid'),/REF_EXPIRED/)
   const pending=exportFile(ref)
   const {answer}=bridge.focus(base)
   assert.equal(answer.format,'both')

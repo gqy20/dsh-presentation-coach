@@ -1,23 +1,32 @@
-import {blocks,richLines,tableNode} from './course-blocks'
+import {blocks,listEntry,richLines,tableNode} from './course-blocks'
 import {palettes,paperStyle,units,wrap,type Element} from './geometry'
 import {footerOf,lines,type Deck,type Page} from './model'
 import type {MathPage} from './formula'
 import {mathFlow} from './math-layout'
 import type {Frame} from './course'
 
+export function academicTitle(value:string,cover=false){
+  const {margin,ink}=paperStyle,width=1280-2*margin
+  const size=cover?paperStyle.coverTitle:paperStyle.title
+  const rows=wrap(value.trim(),width-20,size)
+  return {height:rows.length*size*1.32,overflow:rows.length>(cover?3:2)||rows.some(row=>units(row)*size>width),
+    draw(items:Element[],start=24){
+      rows.forEach((value,index)=>items.push({kind:'text',value,x:margin,y:start+index*size*1.32,w:width,h:size*1.32,size,color:ink,bold:true}))
+    }}
+}
+
 export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[],warnings:string[],math?:MathPage){
   const kind=page.layout==='course'?page.course!.kind:page.layout==='cover'?'paper-cover':page.layout==='figure'?'figure-top':'paper-discussion'
   const accent=palettes[deck.theme][0],ink=paperStyle.ink,left=paperStyle.margin,width=1280-2*left
   const overview=kind==='paper-overview',cover=kind==='paper-cover',only=kind==='figure-only',summary=kind==='paper-summary'
   const bottom=footerOf(deck)==='none'?692:623
-  const titleSize=cover?paperStyle.coverTitle:paperStyle.title
-  const title=wrap(page.title.trim(),width-20,titleSize)
-  if(title.length>(cover?3:2))errors.push('标题过长，请精简')
+  const title=academicTitle(page.title,cover)
+  if(title.overflow)errors.push('标题过长，请精简')
   function text(value:string,x:number,y:number,w:number,size:number,color:string,bold=false,center=false){
     if(units(value)*size>w)errors.push('单行文字过长，请分行或精简')
     items.push({kind:'text',value,x,y,w,h:size*1.32,size,color,bold,align:center?'center':undefined})
   }
-  let top=title.length?46+title.length*titleSize*1.32:26
+  let top=title.height?46+title.height:26
   const table=kind==='paper-table'
   const body=lines(page).filter(line=>!table||!/^\|.*\|$/.test(line))
   const refs=page.layout==='course'?page.course!.images.filter(item=>item.role==='figure'):[]
@@ -44,10 +53,11 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
   const indent=cover?0:44
   if(math&&table&&math.rows.some(row=>row[0]?.text.startsWith('|')&&row.some(part=>part.key)))errors.push('表格内公式请移到正文')
   const flow=math&&mathFlow(math.rows.filter(row=>!table||!row[0]?.text.startsWith('|')),width,size,gap*.75,page.textColor??ink,page.font)
-  const groups=flow?[]:body.map(line=>richLines(line.replace(/^### /,''),width-indent-16,size))
+  const entries=body.map(line=>cover?{text:line,marker:undefined}:listEntry(line))
+  const groups=flow?[]:entries.map(entry=>richLines(entry.text.replace(/^### /,''),width-indent-16,size))
   const height=flow?.height??groups.reduce((sum,group)=>sum+group.length*pitch,0)+Math.max(0,body.length-1)*gap
   const start=cover?Math.max(30,(bottom-top-height)/2):24
-  title.forEach((line,index)=>text(line,left,start+index*titleSize*1.32,width,titleSize,ink,true))
+  title.draw(items,start)
   const bodyTop=max||table?bottom-height:cover?start+top:top+24
   if(bodyTop+height>bottom+1||bodyTop<top)errors.push('正文超出版面，请缩小字号或拆页')
   if(flow){
@@ -56,7 +66,7 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
   }
   let cursor=bodyTop
   groups.forEach((group,index)=>{
-    if(!cover)text(summary?String(index+1):'◆',left,cursor+size*.12,42,size*.72,accent,true)
+    if(!cover)text(entries[index].marker??(summary?String(index+1):'◆'),left,cursor+size*.12,42,Math.min(size*.72,23),accent,true)
     for(const row of group){
       if(cursor+pitch<=bottom+1){
         text(row.value,left+indent,cursor,width-indent,size,page.textColor??ink,body[index].startsWith('### '))

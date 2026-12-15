@@ -22,13 +22,15 @@ function* events(buffer){
   if(pending.length)yield JSON.parse(pending.toString())
 }
 
-const counters=()=>({requests:0,input:0,cache:0,output:0,total:0,calls:0,ppt:0,errors:0,expired:0,bundleReads:0,bundleChars:0,repeatedBatches:0,savedBatches:0,retryBatches:0,recoveredBatches:0})
+const counters=()=>({requests:0,input:0,cache:0,output:0,total:0,calls:0,ppt:0,errors:0,expired:0,bundleReads:0,bundleChars:0,
+  repeatedBatches:0,savedBatches:0,retryBatches:0,recoveredBatches:0,createAttempts:0,savedCreates:0,postCreateCalls:0,postCreateRequests:0,postCreateTokens:0})
 const actions=new Set(['open','create','help','status','read','context','outline','edit','propose','batch','export'])
 function parse(value){try{return JSON.parse(value)}catch{return null}}
 
 export function analyze(buffer,id){
   const turns=new Map(),tools=new Map(),calls=new Map(),batches=new Set()
   const errorsByCode={}
+  const afterSave=new Map()
   let verified=false,resumed=false,missingUsage=0,pendingResumeInput=0
   for(const {type,data,id:header,version} of events(buffer)){
     if(type==='session'){
@@ -43,6 +45,7 @@ export function analyze(buffer,id){
     if(type==='assistant/message'){
       row.requests++
       const usage=data.usage
+      if(row.savedCreates)afterSave.set(data.turn,{step:data.step,tokens:usage?.totalTokens??0,counted:false})
       if(!usage)missingUsage++
       else{
         const {inputTokens,cacheReadTokens=0,outputTokens,totalTokens}=usage
@@ -61,6 +64,16 @@ export function analyze(buffer,id){
       const tool=tools.get(name)
       tool.calls++
       if(ppt)row.ppt++
+      if(name==='ppt.create')row.createAttempts++
+      const request=afterSave.get(data.turn)
+      if(ppt&&request&&request.step===data.step){
+        row.postCreateCalls++
+        if(!request.counted){
+          row.postCreateRequests++
+          row.postCreateTokens+=request.tokens
+          request.counted=true
+        }
+      }
       const bundle=['read','grep','glob'].includes(name)&&/workspace-assets/i.test(data.arguments)
       if(bundle)row.bundleReads++
       if(name==='ppt.batch'&&typeof args.payload==='string'){
@@ -88,6 +101,8 @@ export function analyze(buffer,id){
           errorsByCode[code]=(errorsByCode[code]??0)+1
           if(code==='REF_EXPIRED')call.row.expired++
         }
+      }else if(call.name==='ppt.create'&&(/^已在右栏新建并保存/.test(text)||result?.state==='saved')){
+        call.row.savedCreates++
       }else if(call.name==='ppt.batch'&&(/^整批已保存/.test(text)||result?.state==='saved')){
         call.row.savedBatches++
         if(call.retry)call.row.recoveredBatches++

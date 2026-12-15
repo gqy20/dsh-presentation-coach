@@ -20,6 +20,26 @@ function example(){
 }
 
 
+test('学术对照页标题与正文页对齐，保留局部强调与代码，不重复列表标记',()=>{
+  const deck=example()
+  const texts=()=>layout(deck,1).items.filter(item=>item.kind==='text')
+  assert.ok(texts().some(item=>item.value==='1.2'))
+  deck.theme='academic'
+  const page=deck.pages[1]
+  page.body='**清晨**　使用 `A`\n**午后：**发现 **差异**'
+  const compare=texts()
+  assert.ok(!compare.some(item=>/1\.2|\*\*|`/.test(item.value)))
+  assert.ok(compare.some(item=>item.runs?.some(run=>run.text==='差异'&&run.bold)))
+  assert.ok(compare.some(item=>item.runs?.some(run=>run.text==='A'&&run.font)))
+  page.layout='points'
+  page.body='- **发现**\n02 观察\n3. 结论\n10 mg\n-5 度'
+  const points=texts()
+  assert.deepEqual(points[0],compare[0])
+  assert.deepEqual(points.slice(1,11).map(item=>item.value),['◆','发现','02','观察','3','结论','◆','10 mg','◆','-5 度'])
+  deck.theme='jade'
+  assert.ok(texts().some(item=>item.value==='发现'&&item.runs[0].bold))
+})
+
 test('项目字体与段距随源稿和版本保留，单页覆盖优先',()=>{
   const draft=model.empty()
   draft.pages=[{...model.blank('正文','points'),body:'第一段\n第二段'}]

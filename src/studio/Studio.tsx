@@ -39,7 +39,7 @@ import { useStudioPanel } from './launch'
 import {mathPages,hasMath} from './formula'
 import {SelectionLayer} from './SelectionLayer'
 import type {Reference as ElementReference} from './elements'
-import { applyBatch,checkDeck } from './batch'
+import { applyBatch,checkDeck,creationReceipt } from './batch'
 
 type Props={
   projectId?:string
@@ -170,11 +170,11 @@ export function Studio(props:Props){
       if(!props.autoApply){
         stage(deck)
         finish(true,{traceId:command.traceId,pages:deck.pages.length})
-        return '整稿候选已送达右栏，待确认创建，尚未保存。'
+        return creationReceipt(deck,'pending')
       }
       const project=await create(deck,undefined,true)
       finish(true,{traceId:command.traceId,project,pages:deck.pages.length})
-      return '已在右栏新建并保存 '+deck.pages.length+' 页，已保留初始版本。'
+      return creationReceipt(deck,'saved')
     }catch(e){finish(false,{traceId:command.traceId});throw e}finally{setBusy(false)}
   })
   const [dragging,setDragging]=useState(false)

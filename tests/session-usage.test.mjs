@@ -3,6 +3,24 @@ import assert from 'node:assert/strict'
 import {zstdCompressSync} from 'node:zlib'
 import {analyze} from '../scripts/session-usage.mjs'
 
+test('建稿后仅统计同轮包含 PPT 调用的请求，多次调用不重复计费',()=>{
+  for(const text of ['已在右栏新建并保存 2 页','{"state":"saved"}','{"state":"pending"}']){
+    const rows=[{type:'session',version:4,id:'demo'}]
+    const add=(type,data)=>rows.push({type,data:{turn:1,...data}})
+    const message=turn=>add('assistant/message',{turn,usage:{inputTokens:10,outputTokens:5,totalTokens:15}})
+    const tool=(turn,action)=>add('tool/call',{turn,callId:rows.length,name:'ppt_studio',arguments:JSON.stringify({action})})
+    message(1);tool(1,'create');add('tool/result',{message:{toolCallId:2,content:[{text}]}})
+    message(1);tool(1,'status');tool(1,'open');message(1);message(2);tool(2,'read')
+    const {totals}=analyze(zstdCompressSync(Buffer.from(rows.map(row=>JSON.stringify(row)).join('\n'))),'demo')
+    const saved=text.includes('pending')?0:1
+    assert.equal(totals.createAttempts,1)
+    assert.equal(totals.savedCreates,saved)
+    assert.equal(totals.postCreateCalls,2*saved)
+    assert.equal(totals.postCreateRequests,saved)
+    assert.equal(totals.postCreateTokens,15*saved)
+  }
+})
+
 test('跨压缩帧分析会话，区分缓存、重复提交、错误和成功，不输出原文',()=>{
   const id='test-session'
   const event=(type,data)=>({type,data:{turn:1,...data}})

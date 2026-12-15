@@ -35,6 +35,12 @@ export function blocks(input:string,context=false){
   return {groups,intro,table,keyword,conclusion,caption,code,hasCode,fenced}
 }
 
+export function listEntry(line:string){
+  const text=line.replace(/^[-*+•◆]\s+(?=\S)/,'')
+  const numbered=text.match(/^(?:(\d{1,3})[.)、．]\s*|(0\d)\s+)(?=[^\d\s])/)
+  return numbered?{marker:numbered[1]??numbered[2],text:text.slice(numbered[0].length)}:{marker:undefined,text}
+}
+
 export function richLines(value:string,width:number,size:number){
   const runs:Run[]=value.split(/(\x60[^\x60]+\x60|\*\*[^*]+\*\*)/g).filter(Boolean).map(text=>{
     if(text.startsWith('\x60')&&text.endsWith('\x60')&&text.length>2)

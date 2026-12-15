@@ -2,11 +2,12 @@ import { validLink, footerOf, numbers, sectionPattern, lines, noteSeconds, type 
 
 // Same 1280×720 coordinate space and academic palette as Harness Lab courses/pptx/spec.json.
 // All geometry, including wrapping, is shared by the SVG and editable PPTX painters.
-import { palettes, standard, typography, units, wrap, type Element } from './geometry'
+import { palettes, paperStyle, standard, typography, units, wrap, type Element, type Run } from './geometry'
+import {listEntry,richLines} from './course-blocks'
 import {compose} from './elements'
 import {hasMath,mathPages} from './formula'
 import {mathFlow} from './math-layout'
-import {drawAcademic} from './academic'
+import {academicTitle,drawAcademic} from './academic'
 import {paperKinds} from './course'
 import { drawCourse } from './course-layout'
 export type {Element} from './geometry'
@@ -22,10 +23,10 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
   function rect(x:number,y:number,w:number,h:number,color:string) {
     items.push({kind:'rect',x,y,w,h,color})
   }
-  function label(value:string,x:number,y:number,w:number,size:number,color=ink,bold=false) {
+  function label(value:string,x:number,y:number,w:number,size:number,color=ink,bold=false,runs?:Run[]) {
     if(!value)return
     if(units(value)*size>w+size*.8)invalid('单行文字过长，请分行或精简','TEXT_OVERFLOW',value===p.title?'title':undefined)
-    items.push({kind:'text',value,x,y,w,h:Math.round(size*1.32),size,color,bold})
+    items.push({kind:'text',value,x,y,w,h:Math.round(size*1.32),size,color,bold,runs})
   }
   function block(value:string,x:number,y:number,w:number,size:number,limit:number,color=ink,bold=false){
     const rows=wrap(value,w-size*.85,size)
@@ -74,10 +75,16 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
       y+=block(text,76,y,1100,30,Math.max(1,Math.floor((601-y)/41)),'E1EBEA')+(p.paragraphGap??standard.coverGap)/.75
     }
   }else{
-    rect(68,59,9,50,accent)
-    const numberWidth=Math.ceil(units(section)*standard.title)+20
-    label(section,100,55,numberWidth,standard.title,accent,true)
-    block(p.title||'填写页面标题',100+numberWidth,55,1110-numberWidth,standard.title,2,ink,true)
+    if(deck.theme==='academic'){
+      const title=academicTitle(p.title)
+      if(title.overflow)invalid('标题过长，请精简','TEXT_OVERFLOW','title')
+      title.draw(items)
+    }else{
+      rect(68,59,9,50,accent)
+      const numberWidth=Math.ceil(units(section)*standard.title)+20
+      label(section,100,55,numberWidth,standard.title,accent,true)
+      block(p.title||'填写页面标题',100+numberWidth,55,1110-numberWidth,standard.title,2,ink,true)
+    }
     if(!body.length && !p.vectors?.length && p.layout!=='figure')invalid('请填写正文','REQUIRED_FIELD','body')
     if(p.layout==='compare'){
       if(body.length!==2)invalid('对照版式需要两行正文，分别对应左右栏','COMPARE_ROWS','body')
@@ -85,11 +92,15 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
         const x=68+i*584
         rect(x,194,560,382,i?wash:'F3F7F6')
         rect(x,194,560,6,i?accent:light)
-        const val=body[i]??''
-        const cut=val.search(/[：:]/)
-        const hasLabel=cut>0 && cut<20
-        block(hasLabel?val.slice(0,cut):'0'+(i+1),x+37,232,484,27,1,accent,true)
-        block(hasLabel?val.slice(cut+1):val,x+37,315,484,34,5,ink,true)
+        const val=(body[i]??'').replace(/^[-*+]\s+/,'')
+        const pair=val.match(/^\*\*([^*]{1,19}?)(?:[:：]\*\*|\*\*[\s：:]+)(.+)$/)
+          ??val.match(/^([^*`：:]{1,19})[:：](?!\/\/)(.+)$/)
+        block(pair?pair[1].trim():'0'+(i+1),x+37,232,484,27,1,accent,true)
+        const size=p.textSize?p.textSize/.75:30,pitch=Math.round(size*1.38)
+        const rows=richLines((pair?.[2]??val).trim(),484-size*.85,size)
+        const limit=Math.floor(250/pitch)
+        if(rows.length>limit)invalid('对照栏文字超出版面，请精简或拆页','TEXT_OVERFLOW','body')
+        rows.slice(0,limit).forEach((row,index)=>label(row.value,x+37,302+index*pitch,484,size,deck.theme==='academic'?paperStyle.ink:ink,false,row.runs))
       }
     }else{
       const fig=p.layout==='figure'
@@ -112,11 +123,12 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
         for(const item of flow.items)items.push({...item,x:item.x+x,y:item.y+184+Math.max(0,(426-flow.height)/2)})
       }else{
         const options=fig?standard.figure:standard.points
+        const entries=body.map(listEntry)
         const measure=([size,defaultGap]:number[])=>{
           const gap=p.paragraphGap===undefined?defaultGap:p.paragraphGap/.75
           if(p.textSize)size=p.textSize/.75
           const pitch=Math.round(size*1.38)
-          const groups=body.map(t=>wrap(t,w-85-size*.85,size))
+          const groups=entries.map(entry=>richLines(entry.text,w-85-size*.85,size))
           return {size,pitch,groups,gap,height:groups.reduce((n,g)=>n+g.length*pitch+gap,0)-gap}
         }
         let choice=measure(options[0])
@@ -127,9 +139,9 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
         let y=184+Math.max(0,(426-height)/2)
         for(const [i,g] of groups.entries()){
           if(y>580)break
-          label(String(i+1).padStart(2,'0'),x,y+Math.max(0,(size-23)/2),60,Math.min(23,size-2),accent,true)
+          label(entries[i].marker??String(i+1).padStart(2,'0'),x,y+Math.max(0,(size-23)/2),60,Math.min(23,size-2),accent,true)
           for(const row of g){
-            if(y<=580) label(row,x+70,y,w-70,size,ink)
+            if(y<=580) label(row.value,x+70,y,w-70,size,ink,false,row.runs)
             y+=pitch
           }
           y+=gap

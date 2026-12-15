@@ -4,7 +4,7 @@ import {vector} from './vectors'
 import {clipType} from './clips'
 import {styleKeys,blank, checkedPage, footers, parseSource, heading, maxPages, normalizePage, parseBackup,
   themes, type Deck, type Page} from './model'
-import {classify, courseMetadata, paperKinds, type Course, type Reference} from './course'
+import {classify, courseKinds, courseMetadata, paperKinds, type Course, type Reference} from './course'
 import {layout} from './layout'
 import {CoachError,pageIssue,validation,type Detail} from '../issues'
 
@@ -21,7 +21,8 @@ export type Batch=Settings&{
   delete?:number[]
   order?:number[]
 }
-export type Creation=Settings&{pages?:NewPage[];markdown?:string;script?:string;assets?:Deck['assets']}
+type CreationPage=Omit<NewPage,'layout'>&{layout?:Page['layout']|Course['kind'];variant?:Course['kind']}
+export type Creation=Settings&{pages?:CreationPage[];markdown?:string;script?:string;assets?:Deck['assets']}
 
 export function pageRange(text:string,total:number){
   const pages=new Set<number>()
@@ -48,7 +49,17 @@ function settings(input:Settings){
 }
 const editable=[...styleKeys,'paragraphGap','layout','title','body','notes','seconds']
 const newFields=[...editable,'source','clip','section','picture','course']
-function newPage({image,svg,...input}:NewPage,index:number){
+function newPage({image,svg,variant,layout:layoutName,...fieldsIn}:CreationPage,index:number){
+  const input:NewPage={...fieldsIn,...(layoutName!==undefined&&{layout:layoutName as Page['layout']})}
+  const shorthand=layoutName&&layoutName!=='cover'&&Object.hasOwn(courseKinds,layoutName)?layoutName as Course['kind']:undefined
+  if(variant!==undefined||shorthand){
+    const kind=variant===undefined?shorthand:variant
+    if(typeof kind!=='string'||!Object.hasOwn(courseKinds,kind)||input.course||image!==undefined||svg!==undefined||input.picture||
+      (layoutName!==undefined&&layoutName!=='course'&&layoutName!==kind))
+      throw new CoachError('INVALID_LAYOUT','新页请用 course:{kind:"columns",images:[]}，不要混用其他版式或单图字段',{field:'course',help:'layout'})
+    input.layout='course'
+    input.course={kind,images:[]}
+  }
   if(svg!==undefined)input.picture=vector(svg).picture
   fields(input,newFields)
   const value={...blank(),...input}
@@ -87,6 +98,10 @@ export function createDeck(input:Creation){
     deck={name:input.name??'新汇报',theme:'jade',pages}
   }
   return parseBackup(JSON.stringify({footer:'page',...deck,...settings(input),assets:input.assets}))
+}
+export function creationReceipt(deck:Deck,state:'saved'|'pending'){
+  return JSON.stringify({state,total:deck.pages.length,notes:deck.pages.filter(page=>page.notes.trim()).length,
+    theme:deck.theme,layoutErrors:0,initialVersion:state==='saved',next:state==='saved'?'done':'wait_user'})
 }
 export function checkDeck(deck:Deck,indices?:number[]){
   const errors:Detail[]=[]

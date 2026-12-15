@@ -239,7 +239,9 @@ export class SlideBridge {
       this.prune()
       if(action==='help'){
         const topics=promptText.studio.help!
-        return Object.hasOwn(topics,payload)?topics[payload]:JSON.stringify({topics:Object.keys(topics)})
+        const keys=typeof payload==='string'&&payload.length<=128?[...new Set(payload.trim().split(/[,，、\s]+/))]:[]
+        if(!keys.length||keys.length>4||keys.some(key=>!Object.hasOwn(topics,key)))return JSON.stringify({topics:Object.keys(topics),max:4})
+        return keys.map(key=>topics[key]).join('\n')
       }
       if(action==='status'&&!ref){
         if(!session||!this.launchTurns.has(session))throw Error('请在当前用户会话中查询')
@@ -314,7 +316,7 @@ export class SlideBridge {
           autoApply:!!target.autoApply})
       }
       if(t.submitted)throw new CoachError('ALREADY_SUBMITTED','每轮只能提交一次候选。',{next:'check_status'})
-      if(!t.read)throw new CoachError('READ_REQUIRED','请先读取本页。',{next:'read'})
+      if(!t.read&&action!=='export')throw new CoachError('READ_REQUIRED','请先读取本页。',{next:'read'})
       if(action==='batch'||action==='export'){
         if(typeof payload!=='string'||payload.length>8*1024*1024)throw new CoachError('PAYLOAD_TOO_LARGE','批量内容过大',{field:'payload',allowed:[0,8*1024*1024]})
         const exporting=action==='export'
