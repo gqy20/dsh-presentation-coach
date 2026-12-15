@@ -6,7 +6,7 @@ import {parseArgs} from 'node:util'
 import {zstdDecompressSync} from 'node:zlib'
 import {createHash} from 'node:crypto'
 
-function* events(buffer){
+export function* events(buffer){
   let pending=Buffer.alloc(0)
   while(buffer.length){
     const {buffer:chunk,engine}=zstdDecompressSync(buffer,{info:true,maxOutputLength:64*1024*1024})
@@ -21,6 +21,7 @@ function* events(buffer){
   }
   if(pending.length)yield JSON.parse(pending.toString())
 }
+export const readEvents=(buffer)=>[...events(buffer)]
 
 const counters=()=>({requests:0,input:0,cache:0,output:0,total:0,calls:0,ppt:0,errors:0,expired:0,bundleReads:0,bundleChars:0,
   repeatedBatches:0,savedBatches:0,retryBatches:0,recoveredBatches:0,createAttempts:0,savedCreates:0,postCreateCalls:0,postCreateRequests:0,postCreateTokens:0})

@@ -1,6 +1,6 @@
 {
   "name": "@gqy20/dsh-presentation-coach",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "type": "module",
   "description": "DeepSeek Harness 桌面端的 PPT 制作与演讲助手，支持整稿生成、批量改稿、PPTX 与 PDF 导出、试讲回听和引文核查。",
   "exports": {
@@ -50,6 +50,8 @@
     "test": "pnpm run build:prompts && pnpm run build:client && node --test tests/*.test.mjs",
     "check": "pnpm run prompts:check && pnpm run typecheck && pnpm test",
     "check:desktop": "pnpm run build && node scripts/check-desktop.mjs",
+    "test:live": "node scripts/check-live.mjs",
+    "test:live:report": "node scripts/live-report.mjs",
     "feedback:triage": "node scripts/feedback-triage.mjs",
     "feedback:check": "node scripts/feedback-triage.mjs --strict",
     "perf:show": "node scripts/perf.mjs show",

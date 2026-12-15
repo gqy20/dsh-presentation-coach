@@ -11,7 +11,7 @@ DeepSeek Harness 桌面端插件：从大纲或 Markdown 制作演示文稿，�
 - **npm** 选择官方源，输入 `@gqy20/dsh-presentation-coach`。
 - **本地包** 从 [GitHub Releases](https://github.com/gqy20/dsh-presentation-coach/releases/latest) 下载 `.tgz`，填入文件的本地绝对路径。
 
-升级到 0.4.0 前，建议从「导出 → 项目」另存 JSON。旧项目在下次保存时迁移。录音、历史版本和文献原件不在 JSON 中，请保留原 DSH 配置。
+升级到 0.4.1 前，建议从「导出 → 项目」另存 JSON。旧项目在下次保存时迁移。录音、历史版本和文献原件不在 JSON 中，请保留原 DSH 配置。
 
 ## 从哪里开始
 
@@ -138,6 +138,17 @@ pnpm run ppt-coach build ./lesson --out ./dist/lesson.pptx
 ```
 
 输入可以是 Markdown、项目 JSON 或含 `slides.md` 的目录。课程稿可配同目录的 `script.md`。使用 `../assets/` 等共享素材时，显式加 `--root ./courses` 指向源稿目录的父目录。仅解析受支持的本地素材，缺图或校验失败返回非零退出码。`check` 不写文件，提醒不阻止生成；`build` 默认写到当前目录的 `dist/`，不会覆盖同名文件。PDF 仍从右栏导出。
+
+## 真实模型测试
+
+需要验证提示词、工具协议或排版改动对真实模型的影响时，运行无头 DSH Web 测试。它使用独立的 `coach-live` 配置和真实模型，按 YAML 场景完成建稿、改稿、导出，并统计 Token、缓存、请求、错误和断言结果。
+
+```sh
+pnpm run test:live -- --scenario seminar --repeat 3
+pnpm run test:live:report -- --out .build-tmp/live/<目录> --baseline <旧测试目录>
+```
+
+真实模型调用会产生费用，不加入 `pnpm run check`。场景格式、预算、产物和排障见 [docs/LIVE-TESTING.md](docs/LIVE-TESTING.md)。
 
 ## 排障日志
 

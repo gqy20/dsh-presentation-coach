@@ -1,0 +1,33 @@
+id: seminar
+version: 1
+title: 研究生组会汇报
+
+steps:
+  - id: create
+    prompt: >-
+      仅使用 ppt_studio（不要用 shell、读文件、联网或操作其他项目），打开右栏并新建一份独立的 5 页 PPT《让组会结论经得起追问》，面向研究生。第1页封面，第2页一个假设案例：样地甲连续三年未见某植物，第3页用对照版式区分未检出与灭绝，第4页列出需要补查的证据，第5页结论。每页都写简短讲稿，简洁学术风。只创建，确认结果，暂不导出。
+    expect:
+      saved: true
+      pages: 5
+      notes: 5
+
+  - id: batch
+    prompt: >-
+      只用 ppt_studio 一次 batch 修改当前项目：第2页标题改为「三年未见，能说明什么？」且第4页时长设为45秒。其余不变，拿到保存回执即结束，无需再查询。
+    expect:
+      title: {page: 2, equals: "三年未见，能说明什么？"}
+      seconds: {page: 4, equals: 45}
+
+  - id: compare
+    prompt: |-
+      仅用 ppt_studio 一次 batch 把第3页正文换成以下两行纯文本（不要星号），保留 compare 和讲稿，其他不变，保存后结束：
+      未检出：既定调查条件下未见目标植物，仍可能漏检。
+      灭绝：最后一个个体已经死亡，不能只凭一个样地的记录判断。
+    expect:
+      layout: {page: 3, equals: compare}
+
+  - id: export
+    prompt: >-
+      只用 ppt_studio 导出当前项目 PPTX 一次，无需其他操作或搜索磁盘。收到回执就结束。
+    expect:
+      export: {format: pptx, slides: 5, notes: 5}

@@ -171,6 +171,7 @@ SelectionLayer 生成选区，Conversation 在输入框旁显示引用。宿主�
 ## 测试与验证布局
 
 - `tests/*.test.mjs`：`node --test` 运行。治理与 studio 测试用 esbuild 即时编译 TS 源码后在 data URL 中执行；宿主测试直接 import `index.js` 与 `workspace-assets/host.cjs`（因此必须先构建）；`prompts.test.mjs` 校验生成文件与 YAML 一致，`feedback.test.mjs` 覆盖反馈去重、脱敏、schema 校验和分诊，`logging.test.mjs` 覆盖级别、脱敏、轮转、请求 ID 和日志脚本过滤。
+- `tests/live/scenarios/*.yaml` 与 `scripts/check-live.mjs`：无头 DSH Web 真实模型测试。`tests/live.test.mjs` 校验场景、汇总和报告的纯函数；真实运行需要模型凭据，不加入默认检查。详见 [docs/LIVE-TESTING.md](LIVE-TESTING.md)。
 - `tests/workspace.mjs` `desktop.mjs` `outline.mjs`：playwright-core 驱动的真实界面检查，需要运行中的 DSH，不在 CI 默认执行。
 - `scripts/check-install.mjs`：对解包后的 tgz 校验必需资源、入口可加载、样式一致与文件白名单（清单见 `scripts/package-files.mjs`）。
 - CI（`.github/workflows/release.yml`）：`pnpm run check` + 从根 `CHANGELOG.md` 生成发布说明 + 打包试装 + 哈希；发布前按标签重新生成说明并逐字节比对。
