@@ -24,8 +24,12 @@
 
 @scope ([data-presentation-coach]) {
   * { box-sizing: border-box; }
+}
+
+@scope (:is([data-presentation-coach],.coach-settings-modal)) {
+  .coach-feedback-anchor {position:relative;flex:none;height:0;min-height:0;overflow:visible}
   .coach-feedback {
-    position:absolute; z-index:2; inset-inline:0; bottom:14px; margin:0 auto;
+    position:absolute; z-index:2; inset:auto 0 12px; margin:0 auto; box-sizing:border-box;
     display:flex; align-items:center; gap:9px; width:fit-content; max-width:min(480px,calc(100% - 24px));
     padding:7px 13px; border-radius:var(--coach-group); color:white; background:#203d35;
     box-shadow:0 3px 14px #122b2526; font-size:13px; line-height:1.5; overflow-wrap:anywhere;
@@ -46,6 +50,9 @@
   }
   .coach-feedback[role=alert] button:enabled:hover { background:#f6e4d4 }
   .coach-feedback[role=alert] button[aria-label] { font-size:18px }
+}
+
+@scope ([data-presentation-coach]) {
   main { max-width: 1440px; margin: auto; padding: 0 clamp(16px, 3cqw, 42px) 32px; }
   .presenting {
     --coach-footer: clamp(144px, 25cqh, 236px);
@@ -391,7 +398,6 @@
 
 .coach-settings-modal .coach-speech p { font-size: 13px; }
 .coach-settings-modal .coach-speech input { box-sizing: border-box; width: 100%; font:inherit; padding: 9px 12px; border: 1px solid #c8cecb; border-radius: 8px; background: white; color: #24312c; }
-.coach-speech .speech-notice { color:#28614e; }
 .coach-key-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .coach-settings-modal .coach-key-line label { font-size: 15px; font-weight: 600; }
 .coach-settings-modal .coach-key-line p { margin: 0; font-size: 12px; color: #555e58; }

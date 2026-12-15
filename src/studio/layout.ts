@@ -3,6 +3,8 @@ import { validLink, footerOf, numbers, sectionPattern, lines, noteSeconds, type 
 // Same 1280×720 coordinate space and academic palette as Harness Lab courses/pptx/spec.json.
 // All geometry, including wrapping, is shared by the SVG and editable PPTX painters.
 import { palettes, standard, typography, units, wrap, type Element } from './geometry'
+import {hasMath,mathPages} from './formula'
+import {mathFlow} from './math-layout'
 import {drawAcademic} from './academic'
 import {paperKinds} from './course'
 import { drawCourse } from './course-layout'
@@ -26,11 +28,18 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
     return Math.min(rows.length,limit)*Math.round(size*1.38)
   }
   if(p.link&&!validLink(p.link))errors.push('请使用有效的 HTTP 或 HTTPS 链接')
+  const paper=p.layout==='course'&&!!p.course&&Object.hasOwn(paperKinds,p.course.kind)
+  const academic=paper||deck.theme==='academic'&&['cover','points','figure'].includes(p.layout)
+  const parsed=mathPages(deck)[index]
+  const math=hasMath(parsed)?parsed:undefined
+  if(math){
+    errors.push(...math.errors)
+    if(p.clip||!academic&&!['figure','points'].includes(p.layout)&&!(p.layout==='course'&&p.course?.kind==='text'&&!p.course.images.some(image=>image.role==='figure')))
+      errors.push('公式请使用要点、图文或学术正文版式')
+  }
   const body=lines(p)
   const page=String(index+1).padStart(2,'0')
   if(!sectionPattern.test(section))errors.push('请填写有效的章.节编号，如 2.3')
-  const paper=p.layout==='course'&&!!p.course&&Object.hasOwn(paperKinds,p.course.kind)
-  const academic=paper||deck.theme==='academic'&&['cover','points','figure'].includes(p.layout)
   if(!p.title.trim()&&!(paper&&p.course?.kind==='figure-only'||p.layout==='figure'&&p.picture&&!body.length))errors.push('请填写标题')
   if(!Number.isInteger(p.seconds)||p.seconds<1||p.seconds>3600)errors.push('预计时长应在 1 至 3600 秒之间')
   if(p.notes.trim() && noteSeconds(p)>p.seconds)warnings.push('讲稿预计超时 '+(noteSeconds(p)-p.seconds)+' 秒')
@@ -44,8 +53,8 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
     label(/\.mp4$/i.test(p.clip)?'▶  视频':'▶  音频',576,314,240,28,accent,true)
     block(body.join(' · '),68,592,1144,22,1)
   }else if(academic){
-    drawAcademic(deck,p,items,errors,warnings)
-  }else if(p.layout==='course'){
+    drawAcademic(deck,p,items,errors,warnings,math)
+  }else if(p.layout==='course'&&!math){
     drawCourse(deck,p,section,items,errors,warnings)
   }else if(p.layout==='cover'){
     rect(0,0,1280,720,dark)
@@ -90,30 +99,35 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
         }
       }
       const x=fig?752:76, w=fig?457:1128
-      // First reduce the vertical gaps, then use a smaller body size for dense source pages.
-      // If no readable option fits we reject the export, without shortening the source.
-      const options=fig?standard.figure:standard.points
-      const measure=([size,defaultGap]:number[])=>{
-        const gap=p.paragraphGap===undefined?defaultGap:p.paragraphGap/.75
-        if(p.textSize)size=p.textSize/.75
-        const pitch=Math.round(size*1.38)
-        const groups=body.map(t=>wrap(t,w-85-size*.85,size))
-        return {size,pitch,groups,gap,height:groups.reduce((n,g)=>n+g.length*pitch+gap,0)-gap}
-      }
-      let choice=measure(options[0])
-      for(let n=1;choice.height>426 && n<options.length;n++)choice=measure(options[n])
-      const {size,pitch,groups,gap,height}=choice
-      if(height>426)errors.push('正文过长，建议拆成两页')
-      if(size<26)warnings.push('本页内容较密，建议拆页')
-      let y=184+Math.max(0,(426-height)/2)
-      for(const [i,g] of groups.entries()){
-        if(y>580)break
-        label(String(i+1).padStart(2,'0'),x,y+Math.max(0,(size-23)/2),60,Math.min(23,size-2),accent,true)
-        for(const row of g){
-          if(y<=580) label(row,x+70,y,w-70,size,ink)
-          y+=pitch
+      if(math){
+        const flow=mathFlow(math.rows,w,p.textSize?p.textSize/.75:fig?26:30,p.paragraphGap,p.textColor??ink,p.font)
+        errors.push(...flow.errors)
+        if(flow.height>426)errors.push('公式与正文超出版面，请缩小字号或拆页')
+        for(const item of flow.items)items.push({...item,x:item.x+x,y:item.y+184+Math.max(0,(426-flow.height)/2)})
+      }else{
+        const options=fig?standard.figure:standard.points
+        const measure=([size,defaultGap]:number[])=>{
+          const gap=p.paragraphGap===undefined?defaultGap:p.paragraphGap/.75
+          if(p.textSize)size=p.textSize/.75
+          const pitch=Math.round(size*1.38)
+          const groups=body.map(t=>wrap(t,w-85-size*.85,size))
+          return {size,pitch,groups,gap,height:groups.reduce((n,g)=>n+g.length*pitch+gap,0)-gap}
         }
-        y+=gap
+        let choice=measure(options[0])
+        for(let n=1;choice.height>426 && n<options.length;n++)choice=measure(options[n])
+        const {size,pitch,groups,gap,height}=choice
+        if(height>426)errors.push('正文过长，建议拆成两页')
+        if(size<26)warnings.push('本页内容较密，建议拆页')
+        let y=184+Math.max(0,(426-height)/2)
+        for(const [i,g] of groups.entries()){
+          if(y>580)break
+          label(String(i+1).padStart(2,'0'),x,y+Math.max(0,(size-23)/2),60,Math.min(23,size-2),accent,true)
+          for(const row of g){
+            if(y<=580) label(row,x+70,y,w-70,size,ink)
+            y+=pitch
+          }
+          y+=gap
+        }
       }
     }
   }
@@ -132,12 +146,14 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
   if(footer==='page'&&!(p.layout==='course'&&['cover','poster'].includes(p.course?.kind??'')))
     label(String(index+1),1170,656,66,typography.page,color)
   if(footer==='ruled'||footer==='source')label(page+' / '+String(deck.pages.length).padStart(2,'0'),1118,656,98,19,color,true)
-  return {items,errors:[...new Set(errors)],warnings}
+  return {items,...(math?.pending?{mathPending:true}:{}),errors:[...new Set(errors)],warnings}
 }
 export type Sheet=ReturnType<typeof layout>
 
 function layoutKey(deck:Deck,index:number,section:string){
-  return [index,deck.pages.length,section,deck.theme,footerOf(deck),deck.name].join('/')
+  const math=mathPages(deck)[index]
+  const state=hasMath(math)?JSON.stringify([math.pending,math.errors,math.rows.flat().filter(part=>part.key).map(part=>[part.key,part.number,part.text])]):''
+  return [state,index,deck.pages.length,section,deck.theme,footerOf(deck),deck.name].join('/')
 }
 
 // Keep a single editor's immutable page results. Off-screen pages do not
@@ -183,5 +199,8 @@ export function createPlanner(){
 export function problems(deck:Deck,sheets?:Sheet[]) {
   if(!deck.name.trim())return ['请填写项目名']
   if(!deck.pages.length)return ['至少保留一页']
-  return deck.pages.flatMap((_,i)=>(sheets?.[i]??layout(deck,i)).errors.map(msg=>'第 '+(i+1)+' 页 · '+msg))
+  return deck.pages.flatMap((_,index)=>{
+    const sheet=sheets?.[index]??layout(deck,index)
+    return (sheet.mathPending?['公式尚未渲染']:sheet.errors).map(msg=>'第 '+(index+1)+' 页 · '+msg)
+  })
 }

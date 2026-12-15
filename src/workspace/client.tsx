@@ -500,7 +500,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
         setRules(value)
         void save('followup-rule', value).catch(warn)
       }}
-      materialName={materialName} materialError={materialError} reading={readingMaterial} onMaterial={loadMaterial}
+      materialName={materialName} materialError={materialError} dismissMaterialError={()=>setMaterialError('')} reading={readingMaterial} onMaterial={loadMaterial}
       sample={sample} onSample={setSample} locked={locked} canPlay={!!pdf && !locked && !readingMaterial}
       onPlay={() => { setPane(null); void begin(sample) }}/>
     <div className="presenter" data-dragging={dragging} hidden={pane === 'history'}>

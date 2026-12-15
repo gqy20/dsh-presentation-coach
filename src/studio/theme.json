@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "math": {"displayScale": 1.18, "gap": 14, "numberSize": 20},
   "palettes": {
     "academic": [
       "204A77",

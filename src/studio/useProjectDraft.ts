@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
+import {useConfirmation} from '../workspace/progress'
 import {read,remove,save} from '../workspace/storage'
 import {packPending,pendingKey,sameDeck,unpackPending} from '../workspace/formats'
 import {DraftQueue} from './actions'
@@ -25,7 +26,7 @@ export function useProjectDraft(initial:Project,folder:Directory|undefined,onSav
   const [saveError,fail]=useState('')
   const [conflict,resolveConflict]=useState<{saved:Project;local:Project;base:Deck}>()
   const [choices,pick]=useState<Record<string,'local'|'saved'>>({})
-  const [confirmation,setConfirmation]=useState<{text:string;applied?:boolean}>()
+  const [confirmation,setConfirmation]=useConfirmation()
   const applied=confirmation?.applied?confirmation.text:''
 
   const [undo,remember]=useState<Deck[]>([])

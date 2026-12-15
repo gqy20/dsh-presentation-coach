@@ -7,6 +7,20 @@ export function useSessionWork(session:Session|undefined, key:string, text:strin
     if(session&&text)return session.publish(key,status,text)
   },[session,key,status,text])
 }
+const progressDelay=400
+const resultDuration=2800
+
+type Confirmation={text:string;applied?:boolean}
+export function useConfirmation(){
+  const [confirmation,setConfirmation]=useState<Confirmation>()
+  useEffect(()=>{
+    if(!confirmation)return
+    const timer=setTimeout(()=>setConfirmation(undefined),resultDuration)
+    return ()=>clearTimeout(timer)
+  },[confirmation])
+  return [confirmation,setConfirmation] as const
+}
+
 export type FeedbackProps={
   progress:string
   error:string
@@ -19,18 +33,15 @@ export function Feedback({progress,error,dismiss,retry,result}:FeedbackProps){
   const [running,show]=useState('')
   useEffect(()=>{
     if(!progress){show('');return}
-    const timer=setTimeout(()=>show(progress),400)
+    const timer=setTimeout(()=>show(progress),progressDelay)
     return ()=>clearTimeout(timer)
   },[progress])
-  if(error)return <div className="coach-feedback" role="alert">
-    <span>{error}</span>
-    {retry?<button type="button" disabled={!!progress} onClick={retry}>重试保存</button>:
-      <button type="button" aria-label="关闭提示" onClick={dismiss}>×</button>}
-  </div>
-  const text=progress?(running===progress?progress:''):result
+  const text=error||(progress?(running===progress?progress:''):result)
   if(!text)return null
-  return <div className="coach-feedback" role="status">
-    {progress&&<i aria-hidden="true"/>}
+  return <div className="coach-feedback" role={error?'alert':'status'} aria-atomic="true">
+    {!error&&progress&&<i aria-hidden="true"/>}
     <span>{text}</span>
+    {error&&(retry?<button type="button" disabled={!!progress} onClick={retry}>重试保存</button>:
+      <button type="button" aria-label="关闭提示" onClick={dismiss}>×</button>)}
   </div>
 }

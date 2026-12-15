@@ -2,7 +2,7 @@ import {mkdir,readFile,realpath,stat,writeFile} from 'node:fs/promises'
 import {basename,dirname,extname,isAbsolute,join,relative,resolve,sep} from 'node:path'
 import {parseArgs} from 'node:util'
 import sharp from 'sharp'
-import {assetPath,clipData,createPlanner,loadAssets,parseBackup,parseSource,renderPptx,validateSvg} from '../workspace-assets/studio.js'
+import {assetPath,clipData,createPlanner,prepareMath,withFallbacks,loadAssets,parseBackup,parseSource,renderPptx,validateSvg} from '../workspace-assets/studio.js'
 
 const usage='ppt-coach check|build <目录|稿件.md|备份.json> [--root 素材根目录] [--json] [--out 文件.pptx]'
 
@@ -71,14 +71,19 @@ async function run(){
   const [command,input]=positionals
   if(positionals.length!==2||!['check','build'].includes(command)||command==='check'&&values.out!==undefined)throw Error(usage)
   const deck=await load(input,values.root)
+  const math=await prepareMath(deck,async(tex,display)=>(await import('../workspace-assets/math.js')).renderFormula(tex,display))
   const {sheets,errors}=createPlanner()(deck)
   const warnings=sheets.flatMap((sheet,index)=>sheet.warnings.map(text=>'第 '+(index+1)+' 页 · '+text))
-  const result={pages:sheets.length,errors,warnings}
+  const result={pages:sheets.length,errors,warnings,...(math.formulas?{math}:{})}
   if(command==='build'&&!errors.length){
     const source=resolve(input)
     const target=resolve(values.out??join('dist',basename(source,extname(source))+'.pptx'))
     if(!/\.pptx$/i.test(target))throw Error('输出文件须为 .pptx')
-    const bytes=await renderPptx(deck,sheets)
+    const prepared=await withFallbacks(sheets,async svg=>{
+      const png=await sharp(Buffer.from(svg.split(',')[1],'base64')).png().toBuffer()
+      return 'data:image/png;base64,'+png.toString('base64')
+    })
+    const bytes=await renderPptx(deck,prepared)
     await mkdir(dirname(target),{recursive:true})
     await writeFile(target,new Uint8Array(bytes),{flag:'wx'})
     result.output=target

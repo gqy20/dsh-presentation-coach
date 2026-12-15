@@ -1,4 +1,5 @@
 import {openDirectory,pickRoot,gitHead,type Directory} from './directory'
+import {prepareFormulas,useFormulas} from './math-client'
 import {changes,prune} from './project-files'
 import {readClip} from './clips'
 import {feedback,suggestions} from './rehearsal'
@@ -31,6 +32,7 @@ import { classify, courseKinds, paperKinds, type Reference } from './course'
 import {assetId} from './assets'
 import { ScopePicker, type Grant } from './Scope'
 import { useStudioPanel } from './launch'
+import {mathPages,hasMath} from './formula'
 import { checkDeck } from './batch'
 
 type Props={
@@ -89,7 +91,6 @@ export function Studio(props:Props){
   }
   const [busy,setBusy]=useState(true)
   const [operation,describe]=useState('读取本机项目')
-  useSessionWork(props.session,'studio',busy?operation:'')
   const [error,setError]=useState('')
   const initialized=useRef(false)
   async function run(fn:()=>Promise<unknown>,name='读取本机项目'){
@@ -136,6 +137,7 @@ export function Studio(props:Props){
         const type=/\.mp4$/i.test(ref)?'video/mp4':/\.mp3$/i.test(ref)?'audio/mpeg':/\.png$/i.test(ref)?'image/png':/\.svg$/i.test(ref)?'image/svg+xml':'image/jpeg'
         return new File([Uint8Array.from(atob(bytes),char=>char.charCodeAt(0))],ref,{type})
       },true):command.deck
+      await prepareFormulas(deck)
       checkDeck(deck)
       if(!props.autoApply){
         stage(deck)
@@ -267,8 +269,11 @@ function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedba
   const original=link?.project===p.id ? p.versions.find(v=>v.id===link.version):undefined
   const total=draft.pages.reduce((sum,x)=>sum+x.seconds,0)
   const [planner]=useState(()=>draftPlanner())
+  const mathReady=useFormulas(draft)
+  const autoNow=useRef(autoApply)
+  autoNow.current=autoApply
   const [epoch,refresh]=useState(0)
-  const {sections,results,errors:allInvalid}=useMemo(()=>planner(draft,idx),[planner,draft,idx,epoch])
+  const {sections,results,errors:allInvalid}=useMemo(()=>planner(draft,idx),[planner,draft,idx,epoch,mathReady])
   const audit=results[idx].sheet!
   const invalid=allInvalid.filter(error=>!redundantNotice(error))
   const shownErrors=audit.errors.filter(error=>!redundantNotice(error))
@@ -295,23 +300,20 @@ function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedba
     }
     return ()=>observer.disconnect()
   },[draft,session,proposal,planner,results])
-  function formatAll(){
+  async function formatAll(){
+    await prepareFormulas(draft)
+    if(current.current.draft!==draft)return
     const finish=startMetric('layout',p.id,draft)
     const all=planner(draft,idx,true)
     finish(!all.errors.length)
     refresh(n=>n+1)
     setConfirmation({text:all.errors.length?'全稿检查 · '+all.errors.length+' 处待调整':'已重排 '+draft.pages.length+' 页'})
   }
-  useEffect(()=>{
-    if(!confirmation)return
-    const timer=setTimeout(()=>setConfirmation(undefined),confirmation.applied?2200:2800)
-    return ()=>clearTimeout(timer)
-  },[confirmation])
   useSessionWork(session,'candidate',proposal?proposal.reason+' · 改稿待确认':'','attention')
   blocked.current=!!incoming||!!syncError||pendingSave||!!proposal||!!conflict
   const scopeNow=useRef(grant)
   scopeNow.current=grant
-  const {cache,exporting,exportError,setExportError,output}=useStudioExport(state,session,planner,idx,grant,scopeNow)
+  const {cache,exporting,exportError,setExportError,output}=useStudioExport(state,planner,idx,grant,scopeNow)
   const {binding,compare,setCompare,reset}=useStudioAgent(state,{
     session,report,autoApply,feedbackEnabled,busy,tab,idx,sections,grant,scopeNow,proposal,preview,output,saveNative
   })
@@ -411,6 +413,12 @@ function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedba
     const next=checkpoint({...before,draft:result.deck},(automatic?'自动应用 · ':'')+result.reason)
     let saved=false
     await run(async()=>{
+      const formulaPages=mathPages(result.deck).flatMap((page,index)=>hasMath(page)?[index]:[])
+      if(formulaPages.length){
+        await prepareFormulas(result.deck)
+        checkDeck(result.deck,formulaPages)
+        if(!state.live.current||scopeNow.current!==grant||automatic&&autoNow.current!==autoApply)throw Error('项目或权限已变化，请重新发送')
+      }
       if(pendingSave||current.current!==p)throw Error('项目已变化，请重新发送')
       await queue.save(next)
       saved=true
@@ -426,6 +434,9 @@ function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedba
   }
   async function play(){
     if(!draft.name.trim())throw Error('请填写项目名')
+    await prepareFormulas(draft)
+    if(current.current!==p)throw Error('项目已变化，请重新试讲')
+    const audit=layout(draft,idx)
     if(audit.errors.length)throw Error('第 '+(idx+1)+' 页 · '+audit.errors[0])
     const next=checkpoint(p,'进入试讲')
     if(next!==p||pendingSave){current.current=next;set(next);await flush(next)}
@@ -498,7 +509,6 @@ function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedba
         data-applied={!!applied&&saveStatus==='已保存'}>
         {saveStatus==='保存中…'?<i className="draft-saving" aria-hidden="true"/>:
           saveStatus==='未保存'?<Icon name="warning"/>:<Icon name="tick" size={14}/>}
-        <span className="sr-only">{applied}</span>
       </span>
       <div className="draft-actions">
         {session&&<ScopePicker draft={draft} grant={grant} change={setGrant}/>}
@@ -509,25 +519,6 @@ function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedba
           icon={<Icon name="play"/>} onClick={()=>void run(play,'准备试讲')}>试讲</Button>
       </div>
     </header>}
-    {folderName&&<div className="draft-source" aria-label="源稿目录">
-      <span role="status">{folderName}{branch?' · '+branch:''} · {incoming?(directory.current?.deck!==draft?'目录与本地均有修改':'目录删除了页面'):syncError?'仅本机保存 · '+syncError:pendingSave?'同步中':'双向同步'}</span>
-      {incoming?<button disabled={busy||pendingSave||!!proposal} onClick={()=>void run(async()=>{
-        const latest=await openDirectory(incoming.root,incoming)
-        if(latest!==incoming||current.current!==p){reviewDirectory(latest);throw Error('内容再次变化，请核对后确认')}
-        adopt(latest)
-      })}>采用目录并保留旧稿</button>:syncError&&<button disabled={busy||pendingSave} onClick={()=>void syncDraft(draft)}>重试</button>}
-      <button disabled={busy||pendingSave} onClick={disconnect}>{incoming?'保留本地并断开':'断开'}</button>
-    </div>}
-    {source&&<LinkedSource source={source} draft={draft} blocked={busy||!!proposal||pendingSave||current.current!==p}
-      detach={detach} apply={(next,manual,followId)=>{
-        const prior=manual?checkpoint(current.current,'外部更新前'):current.current
-        change({...prior,draft:next})
-        followEdit(next,session?followId:undefined)
-      }}/>}
-    <Feedback {...feedbackProps} progress={feedbackProps.progress||exporting} result={confirmation?.applied?undefined:confirmation?.text}
-      error={(!conflict&&saveError)||exportError||feedbackProps.error}
-      dismiss={()=>{fail('');setExportError('');feedbackProps.dismiss()}}
-      retry={!conflict&&saveError&&saveStatus==='未保存'?()=>void run(()=>flush(p),'重试保存'):undefined}/>
     {conflict&&<section className="draft-conflict" aria-label="版本冲突">
       <div className="draft-row draft-decision"><h2>另一窗口更新了此项目</h2>
         <Button size="sm" variant="primary" className="draft-primary" onClick={()=>void run(()=>settle('merge'),'合并保存')}>合并保存</Button>
@@ -803,5 +794,26 @@ function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedba
         </>}
       </div>
     </fieldset>}
+    <div className="coach-feedback-anchor">
+      <Feedback {...feedbackProps} progress={feedbackProps.progress||exporting} result={confirmation?.text}
+        error={(!conflict&&saveError)||exportError||feedbackProps.error}
+        dismiss={()=>{fail('');setExportError('');feedbackProps.dismiss()}}
+        retry={!conflict&&saveError&&saveStatus==='未保存'?()=>void run(()=>flush(p),'重试保存'):undefined}/>
+    </div>
+    {folderName&&<div className="draft-source" aria-label="源稿目录">
+      <span role="status">{folderName}{branch?' · '+branch:''} · {incoming?(directory.current?.deck!==draft?'目录与本地均有修改':'目录删除了页面'):syncError?'仅本机保存 · '+syncError:pendingSave?'同步中':'双向同步'}</span>
+      {incoming?<button disabled={busy||pendingSave||!!proposal} onClick={()=>void run(async()=>{
+        const latest=await openDirectory(incoming.root,incoming)
+        if(latest!==incoming||current.current!==p){reviewDirectory(latest);throw Error('内容再次变化，请核对后确认')}
+        adopt(latest)
+      })}>采用目录并保留旧稿</button>:syncError&&<button disabled={busy||pendingSave} onClick={()=>void syncDraft(draft)}>重试</button>}
+      <button disabled={busy||pendingSave} onClick={disconnect}>{incoming?'保留本地并断开':'断开'}</button>
+    </div>}
+    {source&&<LinkedSource source={source} draft={draft} blocked={busy||!!proposal||pendingSave||current.current!==p}
+      detach={detach} apply={(next,manual,followId)=>{
+        const prior=manual?checkpoint(current.current,'外部更新前'):current.current
+        change({...prior,draft:next})
+        followEdit(next,session?followId:undefined)
+      }}/>}
   </div>
 }

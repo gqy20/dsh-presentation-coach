@@ -1,5 +1,6 @@
 import { type Deck, type Page, type Picture, type Project, normalizePage, blank, parseSource, isCourse, parseBackup, parseMarkdown } from './model'
 
+import {mathPages,hasMath,withFallbacks} from './formula'
 import type { Sheet } from './layout'
 import { storeProject } from './library'
 import {readClip} from './clips'
@@ -122,6 +123,7 @@ async function compile(job:Job,stats:Record<string,number|string|boolean>){
 }
 type Entry={deck:Deck;sheets:Sheet[];pptx?:File;pdf?:File;imageOnly?:boolean}
 function delta(old:Deck,next:Deck,beforeSheets:Sheet[],afterSheets:Sheet[]){
+  if(mathPages(old).some(hasMath)||mathPages(next).some(hasMath))return
   const images=(sheet:Sheet)=>sheet.items.flatMap(node=>node.kind==='image'?[node.data]:[])
   if(old.assets!==next.assets||old.name!==next.name||old.theme!==next.theme||old.footer!==next.footer||
     old.pages.length!==next.pages.length)return
@@ -156,7 +158,15 @@ export class ExportCache{
       const changed=!hit&&this.last?.pptx?delta(this.last.deck,deck,this.last.sheets,sheets):undefined
       stats.incremental=!!changed
       stats.changed=changed?.length??(entry.pptx?0:deck.pages.length)
-      const result=await compile({deck,sheets,pdf:desktop,changed,previous:changed?this.last?.pptx:entry.pptx},stats)
+      const prepared=await withFallbacks(sheets,async svg=>{
+        const bytes=Uint8Array.from(atob(svg.split(',')[1]),char=>char.charCodeAt(0))
+        const image=await svgImage(new File([bytes],'formula.svg',{type:'image/svg+xml'}))
+        const canvas=document.createElement('canvas')
+        canvas.width=image.naturalWidth;canvas.height=image.naturalHeight
+        canvas.getContext('2d')!.drawImage(image,0,0)
+        return canvas.toDataURL('image/png')
+      })
+      const result=await compile({deck,sheets:prepared,pdf:desktop,changed,previous:changed?this.last?.pptx:entry.pptx},stats)
       pdfSource=result.pdfSource
       entry.pptx??=new File([result.buffer],name+'.pptx',{type:'application/vnd.openxmlformats-officedocument.presentationml.presentation'})
       stats.pptxMs=performance.now()-start

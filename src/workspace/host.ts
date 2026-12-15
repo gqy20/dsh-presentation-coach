@@ -209,6 +209,7 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
   if(ctx.on && ctx.tools)bridge.install(ctx as Host & ConversationHost)
   const sessions = new Map<string, Recognition>()
   const assets: Record<string, [string, string]> = {
+    'math.js':['math.js','text/javascript'],
     'studio.js':['studio.js','text/javascript'],
     'pdf-export.js':['pdf-export.js','text/javascript'],
     'pdf.js': ['pdf.js', 'text/javascript'], 'client.css': ['client.css', 'text/css'],
@@ -273,10 +274,10 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
         const events=JSON.parse((await body(req,32768)).toString())
         if(!Array.isArray(events)||events.length>50)throw Error('性能记录格式错误')
         for(const event of events){
-          if(!event||!['import','preview','save','batch','layout','export.pptx','export.pdf','export.both','export.multi'].includes(event.operation))continue
+          if(!event||!['import','preview','save','batch','layout','formula','export.pptx','export.pdf','export.both','export.multi'].includes(event.operation))continue
           const fields:Record<string,unknown>={schemaVersion:1,requestId,build:typeof coachBuild==='string'?coachBuild:'dev',
             projectHash:sessionTag(event.project),success:event.success===true,operation:event.operation}
-          for(const field of ['pages','images','durationMs','layoutMs','pptxMs','pdfMs','bytes','changed','revision','projects']){
+          for(const field of ['pages','images','durationMs','layoutMs','pptxMs','pdfMs','bytes','changed','revision','projects','formulas','hits','misses','failed']){
             const value=event[field]
             if(Number.isFinite(value)&&value>=0&&value<=1e10)fields[field]=Math.round(value*100)/100
           }

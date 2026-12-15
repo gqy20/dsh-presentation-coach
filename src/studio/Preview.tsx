@@ -1,11 +1,13 @@
 import {memo} from 'react'
+import {useFormulas} from './math-client'
 import {layout,type Sheet} from './layout'
 import type { Deck } from './model'
 import {drawables,fontFamily} from './geometry'
 
 export function Preview({deck,index,sheet,playable}:{deck:Deck;index:number;sheet?:Sheet;playable?:boolean}){
   const page=deck.pages[index]
-  const canvas=<Canvas sheet={sheet??layout(deck,index)} title={page.title} index={index}/>
+  const ready=useFormulas(deck)
+  const canvas=<Canvas sheet={sheet&&!(ready&&sheet.mathPending)?sheet:layout(deck,index)} title={page.title} index={index}/>
   const data=playable&&page.clip&&deck.assets?.[page.clip]?.data
   if(!data)return canvas
   const Player=data.startsWith('data:video/')?'video':'audio'

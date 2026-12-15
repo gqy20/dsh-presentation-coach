@@ -11,7 +11,7 @@ const patch = await readFile(join(dir, manifest.dsh.bundle.patch), 'utf8');
 assert.ok(patch.includes('name: ' + JSON.stringify(manifest.name)));
 const host = await import(pathToFileURL(join(dir, manifest.exports['.'])));
 assert.equal(typeof host.apply, 'function');
-for (const name of ["AGENTS.md", "CHANGELOG.md", "definitions.json", "locale/zh.json", "host/export-slides.ps1", "host/feedback.mjs", "workspace-assets/studio.js", "workspace-assets/client.css", "workspace-assets/pdf.js", "workspace-assets/pdf-export.js", "workspace-assets/worker.mjs", "workspace-assets/import-powerpoint.ps1", "workspace-assets/capture.js"]) await access(join(dir, name));
+for (const name of ["AGENTS.md", "CHANGELOG.md", "definitions.json", "locale/zh.json", "host/export-slides.ps1", "host/feedback.mjs", "workspace-assets/studio.js", "workspace-assets/math.js", "workspace-assets/client.css", "workspace-assets/pdf.js", "workspace-assets/pdf-export.js", "workspace-assets/worker.mjs", "workspace-assets/import-powerpoint.ps1", "workspace-assets/capture.js"]) await access(join(dir, name));
 const unexpected = await unexpectedFiles(dir);
 assert.deepEqual(unexpected, [], '发布包中出现白名单之外的文件：' + unexpected.join(', '));
 let loaded;
@@ -29,7 +29,7 @@ try {
 } catch { process.exit(0); }
 const { createHash } = await import('node:crypto');
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
-for (const name of ['client.js', 'host.cjs', 'studio.js', 'pdf-export.js', 'pdf.js', 'client.css', 'capture.js', 'worker.mjs', 'import-powerpoint.ps1']) {
+for (const name of ['client.js', 'host.cjs', 'math.js', 'studio.js', 'pdf-export.js', 'pdf.js', 'client.css', 'capture.js', 'worker.mjs', 'import-powerpoint.ps1']) {
   const packaged = await readFile(join(dir, 'workspace-assets', name));
   const rebuilt = await readFile(join(checkout, 'workspace-assets', name));
   assert.equal(digest(packaged), digest(rebuilt), '发布产物与当前源码构建不一致：workspace-assets/' + name);

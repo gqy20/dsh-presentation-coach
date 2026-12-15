@@ -1,4 +1,6 @@
 import {useRef,useState} from 'react'
+import {Feedback} from '../workspace/progress'
+import {prepareFormulas} from './math-client'
 import {ExportCache,download} from './actions'
 import {getProject} from './library'
 import {createPlanner} from './layout'
@@ -23,6 +25,7 @@ export function MultiExport({list,current}:{list:{id:string;name:string}[];curre
           const index=cursor++,id=selected[index]
           const project=current?.id===id?current:await getProject(id)
           const {draft}=project
+          await prepareFormulas(draft)
           const sheet=createPlanner()(draft)
           if(sheet.errors.length)throw Error(draft.name+' · '+sheet.errors[0])
           const done=startMetric('export.pptx',id,draft)
@@ -48,9 +51,9 @@ export function MultiExport({list,current}:{list:{id:string;name:string}[];curre
     <button onClick={e=>{e.stopPropagation();dialog.current?.showModal()}}>批量导出 PPT</button>
     <dialog className="draft-multi" ref={dialog} aria-label="批量导出 PPT" onClick={e=>e.stopPropagation()} onChange={e=>e.stopPropagation()}>
       <strong>批量导出 PPT</strong>
-      {list.map(item=><label key={item.id}><input type="checkbox" disabled={working} checked={selected.includes(item.id)}
-        onChange={e=>pick(e.target.checked?[...selected,item.id]:selected.filter(id=>id!==item.id))}/>{item.name}</label>)}
-      {error&&<p role="alert">{error}</p>}
+      <div className="draft-multi-list">{list.map(item=><label key={item.id}><input type="checkbox" disabled={working} checked={selected.includes(item.id)}
+        onChange={e=>pick(e.target.checked?[...selected,item.id]:selected.filter(id=>id!==item.id))}/>{item.name}</label>)}</div>
+      <div className="coach-feedback-anchor"><Feedback error={error} progress={working?'正在打包 PPT':''} dismiss={()=>fail('')}/></div>
       <div className="draft-row"><button onClick={()=>dialog.current?.close()}>关闭</button>
         <button disabled={working||!selected.length} onClick={()=>void run()}>{working?'生成中…':'下载 ZIP'}</button></div>
     </dialog>

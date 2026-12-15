@@ -5,6 +5,31 @@ import { validLink, type Deck } from './model'
 import { createPlanner,problems,type Sheet } from './layout'
 import { typography } from './geometry'
 
+async function embedVectors(zip:JSZip,sheets:Sheet[]){
+  const files=new Map<string,string>()
+  for(const [index,sheet] of sheets.entries()){
+    const pictures=sheet.items.filter(item=>item.kind==='image')
+    if(!pictures.some(item=>item.svg))continue
+    const name='slide'+(index+1)+'.xml',rels='ppt/slides/_rels/'+name+'.rels',path='ppt/slides/'+name
+    let relationships=await zip.file(rels)!.async('string'),ordinal=0
+    const xml=await zip.file(path)!.async('string')
+    const updated=xml.replace(/<p:pic>[\s\S]*?<\/p:pic>/g,picture=>{
+      const svg=pictures[ordinal++]?.svg
+      if(!svg)return picture
+      const id='coachMath'+ordinal,file=files.get(svg)??'math'+files.size+'.svg'
+      if(!files.has(svg)){
+        files.set(svg,file)
+        zip.file('ppt/media/'+file,svg.split(',')[1],{base64:true})
+      }
+      relationships=relationships.replace('</Relationships>','<Relationship Id="'+id+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/'+file+'"/></Relationships>')
+      if(!picture.includes('</a:blip>'))throw Error('无法嵌入公式矢量图')
+      return picture.replace('</a:blip>','<a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}"><asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="'+id+'"/></a:ext></a:extLst></a:blip>')
+    })
+    if(ordinal!==pictures.length)throw Error('公式图形数量不匹配')
+    zip.file(path,updated);zip.file(rels,relationships)
+  }
+}
+
 export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) {
   const {errors,sheets}=prepared?{errors:problems(deck,prepared),sheets:prepared}:createPlanner()(deck)
   if(errors.length)throw Error(errors[0])
@@ -21,6 +46,7 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
       if(node.kind==='rect'){
         slide.addShape(pptx.ShapeType.rect,{...box,line:{transparency:100},fill:{color:node.color}})
       }else if(node.kind==='image'){
+        if(node.data.startsWith('data:image/svg'))throw Error('公式缺少兼容预览图')
         if(node.crop){
           const {x,y,size,sizeY}=node.crop
           const w=box.w/size,h=box.h/sizeY
@@ -73,8 +99,10 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
     }
   })
   const enhanced=deck.pages.flatMap((page,i)=>page.link||page.effect?[i]:[])
-  if(!covers.length&&!aliases.size&&!enhanced.length)return buffer
+  const vectors=sheets.some(sheet=>sheet.items.some(item=>item.kind==='image'&&item.svg))
+  if(!vectors&&!covers.length&&!aliases.size&&!enhanced.length)return buffer
   const zip=await JSZip.loadAsync(buffer)
+  if(vectors)await embedVectors(zip,sheets)
   for(const [index,refs] of aliases){
     const path='ppt/slides/_rels/slide'+(index+1)+'.xml.rels'
     let xml=await zip.file(path)!.async('string')

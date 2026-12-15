@@ -21,6 +21,8 @@ const assets = resolve(root, 'workspace-assets');
 const outfile = resolve(assets, 'client.js');
 await mkdir(assets, { recursive: true });
 await Promise.all([
+  build({entryPoints:['src/studio/math-engine.ts'],bundle:true,minify:true,platform:'browser',format:'esm',
+    target:'chrome120',outfile:resolve(assets,'math.js')}),
   build({entryPoints:['src/studio/worker.ts'],define:{coachBuild:JSON.stringify(buildId)},bundle:true,platform:'browser',format:'esm',
     target:'chrome120',outfile:resolve(assets,'studio.js')}),
   build({entryPoints:['src/studio/pdf-export.ts'],bundle:true,platform:'browser',format:'esm',

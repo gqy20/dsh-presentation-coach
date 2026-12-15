@@ -1,4 +1,6 @@
 export {parseBackup,parseSource,type Deck} from './model'
+export {prepareMath} from './formula'
+export {withFallbacks} from './formula'
 export {createPlanner} from './layout'
 export {assetPath,loadAssets,validateSvg} from './media'
 export {clipData} from './clips'

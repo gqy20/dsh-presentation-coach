@@ -1,5 +1,6 @@
 import { useRef, type ReactNode } from 'react'
 import { Button, Modal, IconCloseOutlineRegular, IconPlayOutlineRegular, IconFolderOpenOutlineRegular, IconEditOutlineRegular, IconNewChatOutlineRegular, IconSearchOutlineRegular, IconBranchOutlineRegular, IconChecklistOutlineRegular, IconCodeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Feedback } from './progress'
 import { SpeechSettings } from './speech-settings'
 import { IconMicrophoneOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { DefinitionPanel } from './definition-panel'
@@ -56,6 +57,7 @@ type Props = {
   onRules: (rules: string) => void
   materialName: string
   materialError: string
+  dismissMaterialError: () => void
   reading: boolean
   onMaterial: (file: File) => void
   sample?: File
@@ -90,7 +92,7 @@ export function CoachSettings(props: Props) {
         <p className="muted">追问、研读与独立核查使用 DSH 默认模型；语音识别使用千问。</p>
         <FileRow label="参考文献" name={props.reading ? '读取中…' : props.materialName} hint="PDF、Markdown 或文本"
           accept=".pdf,.md,.txt" disabled={props.locked} onSelect={props.onMaterial}/>
-        {props.materialError && <p role="alert">{props.materialError}</p>}
+        <Feedback progress={props.reading?'正在读取文献':''} error={props.materialError} dismiss={props.dismissMaterialError}/>
         <FileRow label="示例音频" name={props.sample?.name} hint="本地录音" accept="audio/*"
           disabled={props.locked} onSelect={props.onSample}>
           {props.sample && <Button aria-label="播放样音" title="播放样音" icon={<IconPlayOutlineRegular/>}

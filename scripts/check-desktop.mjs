@@ -103,6 +103,7 @@ try{
   }
   assert.equal(await ui.count(),0)
   const pages=Array.from({length:20},(_,index)=>({title:'示例'+(index+1),body:'测试正文',notes:'讲稿'}))
+  pages[11].body='能量 $E=mc^2$\n$$\\ce{A <=> B}\\label{eq:test}$$'
   const figure={role:'figure',ref:'assets/test.png',caption:'实验图'}
   pages[1].course={kind:'figure-top',images:[figure]}
   const assets={[figure.ref]:{ratio:1,data:await page.evaluate(()=>{const image=document.createElement('canvas');image.width=image.height=64;image.getContext('2d').fillRect(0,0,64,64);return image.toDataURL()})}}
@@ -117,7 +118,23 @@ try{
   await ui.locator('.draft-paper svg.draft-canvas:visible').filter({hasText:'批改12'}).first().waitFor()
   assert.equal(await ui.getByLabel('选择幻灯片',{exact:true}).evaluate(el=>el.selectedIndex),11)
   await online()
+  const formulas=ui.locator('.draft-paper svg.draft-canvas:visible').filter({hasText:'批改12'}).first().locator('image')
+  assert.equal(await formulas.count(),2)
+  await formulas.evaluateAll(nodes=>Promise.all(nodes.map(node=>{
+    const image=new Image();image.src=node.href.baseVal
+    return image.decode()
+  })))
   assert.equal(await ui.getByLabel('主题',{exact:true}).inputValue(),'indigo')
+  const paper=ui.locator('.draft-paper svg.draft-canvas:visible').first()
+  const originalBounds=await paper.boundingBox()
+  assert.ok(originalBounds)
+  await ui.getByRole('button',{name:'重新排版',exact:true}).click()
+  const toast=ui.locator('.coach-feedback[role=status]')
+  await toast.waitFor()
+  assert.deepEqual(await paper.boundingBox(),originalBounds,'重排反馈不得推动预览')
+  assert.ok((await toast.boundingBox()).y>originalBounds.y,'重排反馈应在底部')
+  await toast.waitFor({state:'hidden'})
+  assert.deepEqual(await paper.boundingBox(),originalBounds,'反馈消失不得推动预览')
   console.log('batch OK')
   await send('局部放大',[['read',[2]],['batch',{updates:[{number:2,variant:'figure-focus',images:[{...figure,caption:'细节',zoom:250}]}],theme:'academic'}]])
   const canvas=ui.locator('.draft-paper svg.draft-canvas:visible').filter({hasText:'细节'}).first()
@@ -136,6 +153,7 @@ try{
   await page.waitForFunction(()=>window.testDownload,null,{timeout:30000})
   const bytes=await page.evaluate(async()=>Array.from(new Uint8Array(await (await fetch(window.testDownload)).arrayBuffer())))
   const zip=await JSZip.loadAsync(Uint8Array.from(bytes))
+  assert.equal(zip.file(/^ppt\/media\/math\d+\.svg$/).length,2)
   assert.equal(zip.file(/^ppt\/slides\/slide\d+\.xml$/).length,20)
   for(let n=1;n<=20;n++){
     const xml=await zip.file('ppt/slides/slide'+n+'.xml').async('string')
@@ -151,7 +169,10 @@ try{
   })
   await ui.getByRole('button',{name:'文件',exact:true}).click()
   await ui.getByText('另存并双向同步',{exact:false}).first().click()
-  await ui.getByLabel('源稿目录').waitFor()
+  const syncBar=ui.getByLabel('源稿目录')
+  await syncBar.waitFor()
+  assert.ok((await syncBar.boundingBox()).y>originalBounds.y)
+  assert.deepEqual(await paper.boundingBox(),originalBounds,'关联目录不得推动预览')
   await online()
   await send('更新来源',[['read',[2]],['batch',{updates:[{number:2,source:'Test, 2026, Fig. 2'}],footer:'source'}]])
   await page.waitForFunction(async()=> (await (await (await window.testRoot.getFileHandle('slides.md')).getFile()).text()).includes('Test, 2026, Fig. 2'))
@@ -181,6 +202,7 @@ try{
   })
   const adopt=ui.getByText('采用目录并保留旧稿')
   await adopt.waitFor()
+  assert.deepEqual(await paper.boundingBox(),originalBounds,'目录冲突不得推动预览')
   assert.equal(await projectName.inputValue(),'本地改名')
   assert.ok(await page.evaluate(async()=> (await (await (await window.testRoot.getFileHandle('slides.md')).getFile()).text()).includes('外部保留')))
   await adopt.click()

@@ -1,9 +1,11 @@
 import {blocks,richLines,tableNode} from './course-blocks'
 import {palettes,paperStyle,units,wrap,type Element} from './geometry'
 import {footerOf,lines,type Deck,type Page} from './model'
+import type {MathPage} from './formula'
+import {mathFlow} from './math-layout'
 import type {Frame} from './course'
 
-export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[],warnings:string[]){
+export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[],warnings:string[],math?:MathPage){
   const kind=page.layout==='course'?page.course!.kind:page.layout==='cover'?'paper-cover':page.layout==='figure'?'figure-top':'paper-discussion'
   const accent=palettes[deck.theme][0],ink=paperStyle.ink,left=paperStyle.margin,width=1280-2*left
   const overview=kind==='paper-overview',cover=kind==='paper-cover',only=kind==='figure-only',summary=kind==='paper-summary'
@@ -30,7 +32,7 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
   if(!max&&!table&&!cover&&!body.length)errors.push('请填写正文')
   const size=page.textSize?page.textSize/.75:cover?paperStyle.coverBody:table||max?paperStyle.figureBody:paperStyle.body
   const gap=(page.paragraphGap??(max?paperStyle.figureGap:paperStyle.gap))/.75,pitch=size*1.4
-  if(overview&&body.length){
+  if(!math&&overview&&body.length){
     const lead=body.shift()!.replace(/^### /,'')
     const heading=richLines(lead,width-52,32)
     const height=heading.length*44+32
@@ -40,12 +42,18 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
     top+=height
   }
   const indent=cover?0:44
-  const groups=body.map(line=>richLines(line.replace(/^### /,''),width-indent-16,size))
-  const height=groups.reduce((sum,group)=>sum+group.length*pitch,0)+Math.max(0,body.length-1)*gap
+  if(math&&table&&math.rows.some(row=>row[0]?.text.startsWith('|')&&row.some(part=>part.key)))errors.push('表格内公式请移到正文')
+  const flow=math&&mathFlow(math.rows.filter(row=>!table||!row[0]?.text.startsWith('|')),width,size,gap*.75,page.textColor??ink,page.font)
+  const groups=flow?[]:body.map(line=>richLines(line.replace(/^### /,''),width-indent-16,size))
+  const height=flow?.height??groups.reduce((sum,group)=>sum+group.length*pitch,0)+Math.max(0,body.length-1)*gap
   const start=cover?Math.max(30,(bottom-top-height)/2):24
   title.forEach((line,index)=>text(line,left,start+index*titleSize*1.32,width,titleSize,ink,true))
   const bodyTop=max||table?bottom-height:cover?start+top:top+24
   if(bodyTop+height>bottom+1||bodyTop<top)errors.push('正文超出版面，请缩小字号或拆页')
+  if(flow){
+    errors.push(...flow.errors)
+    for(const item of flow.items)items.push({...item,x:item.x+left,y:item.y+bodyTop})
+  }
   let cursor=bodyTop
   groups.forEach((group,index)=>{
     if(!cover)text(summary?String(index+1):'◆',left,cursor+size*.12,42,size*.72,accent,true)
