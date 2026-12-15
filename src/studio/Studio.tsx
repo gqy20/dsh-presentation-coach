@@ -56,6 +56,26 @@ type Props={
 // These are already visible as field placeholders; keep them for export blocking,
 // but do not repeat them under the preview.
 function redundantNotice(text:string){return /(^| · )(请填写标题|请填写正文|请填写项目名)$/.test(text)}
+function ReplaceImage({pick}:{pick:(file:File)=>void}){
+  const input=useRef<HTMLInputElement>(null)
+  return <>
+    <input hidden ref={input} type="file" accept="image/png,image/jpeg,image/svg+xml" aria-label="替换选中图片文件" onChange={event=>{
+      const file=event.target.files?.[0]
+      event.target.value=''
+      if(file)pick(file)
+    }}/>
+    <button onClick={()=>input.current?.click()}>替换</button>
+  </>
+}
+function FigureTools({pick,zoom,crop}:{pick:(file:File)=>void;zoom:number;crop:(zoom:number)=>void}){
+  const [value,adjust]=useState<number>()
+  return value===undefined?<><ReplaceImage pick={pick}/><button onClick={()=>adjust(zoom)}>裁剪</button></>:<>
+    <input aria-label="裁剪放大比例" type="range" min={100} max={500} value={value} onChange={event=>adjust(event.target.valueAsNumber)}/>
+    <output>{value}%</output>
+    <button onClick={()=>{if(value!==zoom)crop(value);adjust(undefined)}}>应用</button>
+    <button onClick={()=>adjust(undefined)}>取消</button>
+  </>
+}
 function InputFile({label,accept,multiple,directory,onPick}:{label:string;accept:string;multiple?:boolean;directory?:boolean;onPick:(files:File[])=>void}){
   const input=useRef<HTMLInputElement>(null)
   return <>
@@ -116,12 +136,10 @@ export function Studio(props:Props){
   useEffect(()=>{
     if(props.session&&selected)sessionStorage.setItem('ppt-project:'+props.session.sessionId,selected.id)
   },[props.session,selected?.id])
-  const [generated,generatedId]=useState<string>()
   const [creation,stage]=useState<Deck>()
   const blocked=useRef(false)
   async function create(d:Deck,source?:Source,generated=false,directory?:Directory){
     const p=await createProject(d,generated?'会话创建':undefined)
-    generatedId(generated?p.id:undefined)
     linkFolder(directory?{id:p.id,directory}:undefined)
     connect(source?{id:p.id,source}:undefined)
     setSelected(p); setList(await projects())
@@ -156,7 +174,7 @@ export function Studio(props:Props){
   const picker=<div className="draft-picker">
     {list.length>0&&<label>本机项目<select aria-label="切换项目" value={selected?.id??''} onChange={e=>{
       const id=e.currentTarget.value
-      void run(async()=>{const item=await getProject(id);linkFolder(undefined);connect(undefined);generatedId(undefined);setSelected(item)})
+      void run(async()=>{const item=await getProject(id);linkFolder(undefined);connect(undefined);setSelected(item)})
     }}>
       {!selected && <option value="" disabled>本机项目</option>}
       {list.map(it=><option key={it.id} value={it.id}>{it.id===selected?.id ? selected.draft.name : it.name}</option>)}
@@ -213,7 +231,7 @@ export function Studio(props:Props){
       {courses.folders.map(folder=><button key={folder} onClick={()=>importCourse(courses.files,folder)}>{folder}</button>)}
       <button onClick={()=>chooseCourse(undefined)}>取消</button>
     </div>}
-    {!creation&&(selected?<Editor list={list} key={selected.id} folder={folderLink?.id===selected.id?folderLink.directory:undefined} feedbackProps={feedback} generated={generated===selected.id} blocked={blocked} source={connection?.id===selected.id?connection.source:undefined} detach={()=>connect(undefined)} {...props} p={selected} busy={busy} run={run} picker={picker}
+    {!creation&&(selected?<Editor list={list} key={selected.id} folder={folderLink?.id===selected.id?folderLink.directory:undefined} feedbackProps={feedback} blocked={blocked} source={connection?.id===selected.id?connection.source:undefined} detach={()=>connect(undefined)} {...props} p={selected} busy={busy} run={run} picker={picker}
        onSaved={item=>{
          setSelected(item)
          setList(prev=>prev.map(e=>e.id===item.id?{...e,name:item.draft.name}:e))
@@ -235,12 +253,12 @@ export function Studio(props:Props){
 type EditorProps=Props & {
   list:Awaited<ReturnType<typeof projects>>
   feedbackProps:FeedbackProps
-  generated:boolean;blocked:React.MutableRefObject<boolean>
+  blocked:React.MutableRefObject<boolean>
   folder?:Directory; p:Project; busy:boolean; picker:React.ReactNode; source?:Source;detach:()=>void
   onSaved:(p:Project)=>void; run:(fn:()=>Promise<void>,name?:string)=>Promise<void>
 }
 
-function Editor({list,folder,source,detach,session,autoApply,settings,settingsOpen,openSettings,feedbackEnabled,p:initial,initial:position,report,link,onClose,onRehearse,busy,picker,onSaved,run,generated,blocked,feedbackProps}:EditorProps){
+function Editor({list,folder,source,detach,session,autoApply,settings,settingsOpen,openSettings,feedbackEnabled,p:initial,initial:position,report,link,onClose,onRehearse,busy,picker,onSaved,run,blocked,feedbackProps}:EditorProps){
   const bodyId=useId()
   const state=useProjectDraft(initial,folder,onSaved,link,position)
   const {p,set,current,persisted,id,select,queue,confirmation,setConfirmation,applied,undo,remember,redo,forward,
@@ -253,7 +271,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
   },[id,session])
   const [tab,setTab]=useState<'edit'|'review'|'versions'>(report?.studio?.project===initial.id?'review':'edit')
   const [proposal,preview]=useState<Proposal>()
-  const [grant,setGrant]=useState<Grant>({scope:generated?'all':'page'})
+  const [grant,setGrant]=useState<Grant>({scope:'all'})
   const [expanded,expand]=useState(!session||report?.studio?.project===initial.id)
   useEffect(()=>{
     if(fields.current)fields.current.scrollTop=0
@@ -399,7 +417,10 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
     event.preventDefault()
     event.stopPropagation()
     const destination=draft.pages[idx+(previous?-1:1)]
-    if(destination)go(destination.id)
+    if(destination){
+      target.closest('.draft-stage')?.querySelector<HTMLDivElement>('.draft-paper')?.focus({preventScroll:true})
+      go(destination.id)
+    }
   }
   function move(delta:number){
     const pages=[...draft.pages]
@@ -608,11 +629,28 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
       </nav>
 
       <div className="draft-main">
+        <div className="draft-stage">
         <div className="draft-paper" tabIndex={session?0:undefined}
           role={session?'region':undefined} aria-label={session?'幻灯片预览':undefined}
           aria-keyshortcuts={session?'ArrowLeft ArrowUp ArrowRight ArrowDown':undefined}>
           <Preview playable deck={draft} index={idx} sheet={audit}/>
+        </div>
           {!busy&&!proposal&&!incoming&&!page.clip&&<SelectionLayer key={page.id} items={audit.items} number={idx+1} linked={!!session&&binding.linked} fail={fail}
+            imageTools={item=>{
+              if(item.asset==='picture')return <ReplaceImage pick={file=>void run(async()=>{
+                const replacement=await picture(file)
+                if(current.current.draft!==draft)throw Error('页面已更新，请重新选择图片')
+                update({picture:replacement,imageRef:undefined})
+              })}/>
+              if(!page.course?.kind.startsWith('figure-')||item.id?.startsWith('vector-'))return null
+              const focus=page.course.kind==='figure-focus'
+              const index=focus?0:audit.items.filter(node=>node.kind==='image'&&!node.tex&&!node.id?.startsWith('vector-')).indexOf(item)
+              const figure=figures[index]
+              if(!figure||draft.assets?.[figure.ref]?.data!==item.data)return null
+              return <FigureTools key={item.id} zoom={figure.zoom??(focus?200:100)}
+                pick={file=>void run(()=>addFigures([file],index))}
+                crop={zoom=>setFigures(figures.map((entry,at)=>at===index?{...entry,zoom,zoomY:undefined}:entry))}/>
+            }}
             highlight={selection.deck===draft&&selection.highlight?.number===idx+1?selection.highlight:undefined}
             quote={ref=>{
               if(current.current!==p)return fail('页面已变化，请重新引用')
@@ -623,7 +661,6 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
               try{edit(applyBatch(draft,{updates:[{number:idx+1,elements}]},{scope:'page',numbers:[idx+1]}).deck)}
               catch(error){fail(message(error))}
             }}/>}
-        </div>
         <div className="draft-pagebar">
           {session?<button className="draft-expand" aria-label={expanded?'收起编辑':'编辑与版本'} title={expanded?'收起编辑':'编辑、试讲反馈与版本'}
             aria-expanded={expanded} onClick={()=>expand(!expanded)}><Icon name="edit"/></button>:
@@ -637,6 +674,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
               edit(changePage(draft,page,[]));go(draft.pages[idx+1]?.id??draft.pages[idx-1].id)
             }}/>
           </div>
+        </div>
         </div>
         {(!session||!expanded)&&notesField}
         {shownErrors.length>0&&<p role="alert">{shownErrors.join(' · ')}</p>}

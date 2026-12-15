@@ -1,14 +1,15 @@
-import {useEffect,useMemo,useRef,useState,type PointerEvent} from 'react'
+import {useEffect,useMemo,useRef,useState,type KeyboardEvent,type PointerEvent} from 'react'
 import {describe,type Box,type Reference,type ElementPatch} from './elements'
 import {capture,clamp,distribute,pick,snap,union} from './selection'
 import {sourceOf,vector,vectorPrefix} from './vectors'
 import type {Element} from './geometry'
+import {Icon} from './Tools'
 
-type Props={items:Element[];number:number;linked:boolean;highlight?:Reference;quote:(ref:Reference)=>void;apply:(changes:ElementPatch[])=>void;fail:(text:string)=>void}
-type Gesture={x:number;y:number;mode:'select'|'move'|'resize';initial?:Box;hit?:Element;shift:boolean}
+type Props={items:Element[];number:number;linked:boolean;highlight?:Reference;quote:(ref:Reference)=>void;apply:(changes:ElementPatch[])=>void;fail:(text:string)=>void;imageTools:(item:Extract<Element,{kind:'image'}>)=>React.ReactNode}
+type Gesture={x:number;y:number;mode:'select'|'move'|'resize';initial?:Box;hit?:Element;toggle:boolean}
 type Region={box:Box;ids:string[];horizontal?:number;vertical?:number}
 const names={text:'文字',image:'图片',chart:'图表',rect:'色块',table:'表格'}
-export function SelectionLayer({items,number,linked,highlight,quote,apply,fail}:Props){
+export function SelectionLayer({items,number,linked,highlight,quote,apply,fail,imageTools}:Props){
   const root=useRef<SVGSVGElement>(null),drag=useRef<Gesture|undefined>(undefined)
   const [region,set]=useState<Region>(),[hover,over]=useState<Element>(),[moving,move]=useState(false)
   const [node,choose]=useState(0),[excerpt,select]=useState(''),[startOffset,offset]=useState(0),[textMode,edit]=useState(false)
@@ -31,8 +32,9 @@ export function SelectionLayer({items,number,linked,highlight,quote,apply,fail}:
     if(event.button!==0||drag.current)return
     event.preventDefault();event.currentTarget.focus({preventScroll:true});event.currentTarget.setPointerCapture(event.pointerId)
     const {x,y}=point(event),hit=hitAt(x,y),handle=(event.target as SVGElement).dataset.handle
-    const mode=handle==='resize'?'resize':!event.shiftKey&&!event.altKey&&hit&&region?.ids.includes(hit.id!)?'move':'select'
-    drag.current={x,y,mode,initial:region?.box,hit,shift:event.shiftKey};over(undefined);choose(0);select('');edit(false)
+    const toggle=event.shiftKey||event.ctrlKey||event.metaKey
+    const mode=handle==='resize'?'resize':!toggle&&!event.altKey&&hit&&region?.ids.includes(hit.id!)?'move':'select'
+    drag.current={x,y,mode,initial:region?.box,hit,toggle};over(undefined);choose(0);select('');edit(false)
   }
   function track(event:PointerEvent<SVGSVGElement>){
     const {x,y}=point(event),gesture=drag.current
@@ -54,9 +56,9 @@ export function SelectionLayer({items,number,linked,highlight,quote,apply,fail}:
     const gesture=drag.current
     if(!gesture)return
     drag.current=undefined;move(false)
-    const {hit,shift,initial,mode,x,y}=gesture
+    const {hit,toggle,initial,mode,x,y}=gesture
     if(!moving){
-      const list=hit?shift?current.includes(hit)?current.filter(item=>item!==hit):[...current,hit]:[hit]:[]
+      const list=hit?toggle?current.includes(hit)?current.filter(item=>item!==hit):[...current,hit]:[hit]:[]
       set(list.length?{box:union(list),ids:list.map(item=>item.id!)}:hit?undefined:{box:{x:clamp(x-12,1256),y:clamp(y-12,696),w:24,h:24},ids:[]})
     }else if(region&&initial&&mode!=='select'){
       const {box}=region
@@ -64,6 +66,12 @@ export function SelectionLayer({items,number,linked,highlight,quote,apply,fail}:
       else if(single)apply([{id:single.id!,w:box.w,h:box.h,...(single.kind==='text'&&{size:clamp(Math.round(single.size*box.h/initial.h),180,8)})}])
       set(undefined)
     }else if(region&&(region.box.w<2||region.box.h<2))set(undefined)
+  }
+  function quoteOnEnter(event:KeyboardEvent<SVGSVGElement|HTMLInputElement>){
+    if(event.key!=='Enter'||event.defaultPrevented||event.nativeEvent.isComposing||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return
+    if(!region||!linked||drag.current||moving)return
+    event.preventDefault();event.stopPropagation()
+    if(!event.repeat)void reference()
   }
   async function reference(){
     const canvas=root.current?.parentElement?.querySelector<SVGSVGElement>('svg.draft-canvas')
@@ -81,7 +89,7 @@ export function SelectionLayer({items,number,linked,highlight,quote,apply,fail}:
   return <>
     <svg ref={root} className="draft-select" viewBox="0 0 1280 720" tabIndex={0} aria-label="选择幻灯片元素" onPointerDown={start} onPointerMove={track} onPointerUp={finish}
       onPointerCancel={()=>{drag.current=undefined;move(false);set(undefined)}} onPointerLeave={()=>over(undefined)}
-      onKeyDown={event=>{if(event.key==='Escape'){set(undefined);over(undefined)}else if(event.key==='Enter'&&region){event.preventDefault();void reference()}}}>
+      onKeyDown={event=>{if(event.key==='Escape'){set(undefined);over(undefined)}else quoteOnEnter(event)}}>
       {hover&&!moving&&outline(hover,'#2a886c')}
       {region&&<>{outline(region.box,'#146c54','#15836112')}
         {!moving&&current.length>1&&current.map(item=><g key={item.id}>{outline(item,'#308971')}</g>)}
@@ -90,14 +98,19 @@ export function SelectionLayer({items,number,linked,highlight,quote,apply,fail}:
         {single&&!moving&&<circle data-handle="resize" cx={region.box.x+region.box.w} cy={region.box.y+region.box.h} r={13} stroke="white" strokeWidth={3} fill="#146c54" style={{cursor:'nwse-resize'}}/>}
       </>}
     </svg>
-    {region&&!moving&&<div className="element-tools" style={region.box.y>350?{top:6}:{bottom:6}} onKeyDown={event=>{if(event.key==='Escape')set(undefined)}}>
-      <button disabled={!linked||sending} onClick={()=>void reference()} title="引用到对话 · Enter">引用{title}</button>
+    {region&&!moving&&<div className="element-tools" role="group" aria-label="选区工具" onKeyDown={event=>{if(event.key==='Escape'){root.current?.focus({preventScroll:true});set(undefined)}}}>
+      <div className="element-options">
+      <button className="element-quote" aria-label={'引用'+title} aria-keyshortcuts="Enter" disabled={!linked||sending} onClick={()=>void reference()} title="引用到对话 · Enter">{excerpt?'引用选文':current.length>1?'引用 '+title:current.length?'引用':'引用区域'}</button>
+      {single?.kind==='image'&&imageTools(single)}
       {single?.kind==='text'&&<>
-        <button onClick={()=>edit(!textMode)}>选词</button>
+        <button aria-pressed={textMode} onClick={()=>{select('');edit(!textMode)}}>选词</button>
+        {textMode?<input autoFocus className="excerpt" readOnly aria-label="选取引用文字" value={single.value} onKeyDown={quoteOnEnter} onSelect={event=>{const input=event.currentTarget;offset(input.selectionStart!);select(input.value.slice(input.selectionStart!,input.selectionEnd!))}}/>:<>
+        <span className="element-divider"/>
         <input type="number" aria-label="元素字号" min={8} max={180} defaultValue={Math.round(single.size)} key={single.id} onBlur={event=>{const size=event.target.valueAsNumber;if(size!==Math.round(single.size))apply([{id:single.id!,size}])}} onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur()}}/>
-        <button aria-label="元素加粗" aria-pressed={single.bold} onClick={()=>apply([{id:single.id!,bold:!single.bold}])}><b>B</b></button>
+        <button aria-label="元素加粗" title="加粗" aria-pressed={single.bold} onClick={()=>apply([{id:single.id!,bold:!single.bold}])}><b>B</b></button>
+        </>}
       </>}
-      {single&&'color' in single&&<input aria-label="元素颜色" type="color" defaultValue={'#'+single.color} key={'color'+single.id} onBlur={event=>{const color=event.target.value.slice(1);if(color.toLowerCase()!==single.color.toLowerCase())apply([{id:single.id!,color}])}}/>}
+      {single&&'color' in single&&!textMode&&<label className="element-color" title="元素颜色"><span aria-hidden="true">A</span><input aria-label="元素颜色" type="color" defaultValue={'#'+single.color} key={'color'+single.id} onBlur={event=>{const color=event.target.value.slice(1);if(color.toLowerCase()!==single.color.toLowerCase())apply([{id:single.id!,color}])}}/></label>}
       {!!nodes.length&&<select aria-label="SVG 节点" value={node} onChange={event=>choose(+event.target.value)}>{nodes.map((item,index)=><option key={index} value={index}>{index?index+' '+item.tagName+' '+(item.getAttribute('id')??item.textContent?.slice(0,12)??''):'整张 SVG'}</option>)}</select>}
       {node>0&&selectedNode&&<>
         {['text','tspan'].includes(selectedNode.tagName)&&<input key={node} aria-label="节点文字" defaultValue={selectedNode.textContent??''} onKeyDown={event=>{if(event.key==='Enter')apply([{id:single!.id!,nodeEdit:{node,text:event.currentTarget.value}}])}}/>}
@@ -105,9 +118,9 @@ export function SelectionLayer({items,number,linked,highlight,quote,apply,fail}:
       </>}
       {current.length>1&&<button onClick={()=>apply(current.map(item=>({id:item.id!,y:region.box.y})))}>顶对齐</button>}
       {current.length>2&&(['x','y'] as const).map(axis=><button key={axis} onClick={()=>{try{apply(distribute(current,axis))}catch(error){fail((error as Error).message)}}}>{axis==='x'?'横':'纵'}向等距</button>)}
-      {!!current.length&&<button onClick={()=>apply(current.map(item=>({id:item.id!,reset:true})))}>还原</button>}
-      <button aria-label="取消选区" onClick={()=>set(undefined)}>×</button>
-      {textMode&&single?.kind==='text'&&<input className="excerpt" readOnly aria-label="选取引用文字" value={single.value} onSelect={event=>{const input=event.currentTarget;offset(input.selectionStart!);select(input.value.slice(input.selectionStart!,input.selectionEnd!))}}/>}
+      {!!current.length&&<button aria-label="还原" title="还原所选元素" onClick={()=>apply(current.map(item=>({id:item.id!,reset:true})))}><Icon name="reset"/></button>}
+      </div>
+      <button aria-label="取消选区" title="取消选区 · Esc" onClick={()=>{root.current?.focus({preventScroll:true});set(undefined)}}><Icon name="close"/></button>
     </div>}
   </>
 }
