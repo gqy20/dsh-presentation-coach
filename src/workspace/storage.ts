@@ -21,6 +21,11 @@ export type Line = {
   resolved?: boolean
   id: string; text: string; page: number; begin: number; end: number; question?: string; result?: string; evidence?: Evidence[]; sourceName?: string; error?: string; trace?: TraceEvent[] }
 type Visit = { page: number; at: number }
+export function speechAt(lines:Line[],position:number){
+  let active:Line|undefined
+  for(const line of lines)if(line.begin<=position&&(!active||line.begin>=active.begin))active=line
+  return active
+}
 export type Report = { studio?:import('../studio/model').Binding; id: string; title: string; lines: Line[]; visits: Visit[]; snapshot?: string; format?: number; interrupted?: boolean }
 export function stamp(ms: number) {
   const seconds = Math.floor(ms / 1000)

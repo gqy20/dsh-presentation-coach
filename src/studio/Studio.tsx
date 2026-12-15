@@ -2,6 +2,7 @@ import {openDirectory,pickRoot,gitHead,type Directory} from './directory'
 import {prepareFormulas,useFormulas} from './math-client'
 import {changes,prune} from './project-files'
 import {readClip} from './clips'
+import {Splitter} from '../workspace/Splitter'
 import {feedback,suggestions} from './rehearsal'
 import {useProjectDraft,message} from './useProjectDraft'
 import {useStudioAgent,type Proposal} from './useStudioAgent'
@@ -17,7 +18,7 @@ import { Feedback, useSessionWork, type FeedbackProps } from '../workspace/progr
 import type { ProjectControls } from '../workspace/settings-panels'
 import { ExportMenu,FileMenu,SettingsButton,Icon,Tool } from './Tools'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type {Session} from './Conversation'
+import type {Quotes,Session} from './Conversation'
 import {stamp,type Report} from '../workspace/storage'
 import {createProject,projects,getProject} from './library'
 import {
@@ -49,6 +50,8 @@ type Props={
   onClose:()=>void
   onRehearse:(draft:Deck,link:Binding)=>Promise<void>
   report?:Report
+  revisionLine?:string
+  clearRevision?:()=>void
   link?:Binding
   current?:Deck
   initial:number
@@ -172,25 +175,26 @@ export function Studio(props:Props){
     }catch(e){finish(false);throw e}finally{setBusy(false)}
   })
   const picker=<div className="draft-picker">
-    {list.length>0&&<label>本机项目<select aria-label="切换项目" value={selected?.id??''} onChange={e=>{
+    <div className="draft-entry-actions">
+      {selected&&<span>本机项目</span>}
+      <button className="draft-new" aria-label="新建项目" data-tip="新建项目" onClick={()=>void run(()=>create(empty()))}><Icon name="add" size={18}/>{!selected&&'新建项目'}</button>
+      <InputFile label="导入" accept=".md,.json" multiple onPick={files=>void run(()=>importFiles(files),'导入汇报')}/>
+      <InputFile label="导入课程目录" accept="" directory multiple onPick={files=>importCourse(files)}/>
+    </div>
+    {list.length>0&&<select aria-label="切换项目" title={selected?.draft.name} value={selected?.id??''} onChange={e=>{
       const id=e.currentTarget.value
       void run(async()=>{const item=await getProject(id);linkFolder(undefined);connect(undefined);setSelected(item)})
     }}>
       {!selected && <option value="" disabled>本机项目</option>}
       {list.map(it=><option key={it.id} value={it.id}>{it.id===selected?.id ? selected.draft.name : it.name}</option>)}
-    </select></label>}
+    </select>}
     {!selected&&<MultiExport list={list}/>}
-    <div className="draft-entry-actions">
-    <button className="draft-new" onClick={()=>void run(()=>create(empty()))}><Icon name="add"/>新建项目</button>
-    <InputFile label="导入" accept=".md,.json" multiple onPick={files=>void run(()=>importFiles(files),'导入汇报')}/>
-    <InputFile label="导入课程目录" accept="" directory multiple onPick={files=>importCourse(files)}/>
-    </div>
     <button disabled={busy} onClick={()=>void run(async()=>{
       try{
         const directory=await openDirectory(await pickRoot())
         await create(directory.deck,undefined,false,directory)
       }catch(error){if(!(error instanceof DOMException&&error.name==='AbortError'))throw error}
-    },'打开双向同步目录')}>打开源稿目录（双向同步）</button>
+    },'打开双向同步目录')}><Icon name="file"/>打开源稿目录<small>双向同步</small></button>
     <button title="打开为独立项目，制作期间自动读取文件改动" onClick={()=>void run(async()=>{
       try{const source=await chooseSource();await create(source.deck,source)}
       catch(e){if(!(e instanceof DOMException && e.name==='AbortError'))throw e}
@@ -245,7 +249,7 @@ export function Studio(props:Props){
         {props.settings({disabled:busy})}
         {picker}
         <small>也可拖入 Markdown 以关联源文件</small>
-        <p>{props.session?'当前页将关联到左侧对话。':'在会话右栏打开「PPT 制作」即可对话改稿。'}</p>
+        {!props.session&&<p>在会话右栏打开「PPT 制作」即可对话改稿。</p>}
       </>}
     </div>)}
   </div>
@@ -258,7 +262,7 @@ type EditorProps=Props & {
   onSaved:(p:Project)=>void; run:(fn:()=>Promise<void>,name?:string)=>Promise<void>
 }
 
-function Editor({list,folder,source,detach,session,autoApply,settings,settingsOpen,openSettings,feedbackEnabled,p:initial,initial:position,report,link,onClose,onRehearse,busy,picker,onSaved,run,blocked,feedbackProps}:EditorProps){
+function Editor({list,folder,source,detach,session,autoApply,settings,settingsOpen,openSettings,feedbackEnabled,p:initial,initial:position,report,revisionLine,clearRevision,link,onClose,onRehearse,busy,picker,onSaved,run,blocked,feedbackProps}:EditorProps){
   const bodyId=useId()
   const state=useProjectDraft(initial,folder,onSaved,link,position)
   const {p,set,current,persisted,id,select,queue,confirmation,setConfirmation,applied,undo,remember,redo,forward,
@@ -269,7 +273,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
     if(session)return
     fields.current?.parentElement?.querySelector('.draft-pages [aria-current=page]')?.scrollIntoView({block:'nearest',inline:'nearest'})
   },[id,session])
-  const [tab,setTab]=useState<'edit'|'review'|'versions'>(report?.studio?.project===initial.id?'review':'edit')
+  const [tab,setTab]=useState<'edit'|'review'|'versions'>(!revisionLine&&report?.studio?.project===initial.id?'review':'edit')
   const [proposal,preview]=useState<Proposal>()
   const [grant,setGrant]=useState<Grant>({scope:'all'})
   const [expanded,expand]=useState(!session||report?.studio?.project===initial.id)
@@ -343,12 +347,26 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
   const {cache,exporting,exportError,setExportError,output}=useStudioExport(state,planner,idx,grant,scopeNow)
   const [selection,setSelection]=useState<{deck:Deck;refs:ElementReference[];highlight?:ElementReference}>({deck:draft,refs:[]})
   const references=selection.deck===draft?selection.refs:[]
+  const focusRequest=useRef<Quotes['focusRequest']['current']>(undefined)
   useEffect(()=>setSelection({deck:draft,refs:[]}),[draft,session?.sessionId])
+  useEffect(()=>{
+    if(!revisionLine)return
+    clearRevision?.()
+    const line=speech.find(item=>item.id===revisionLine&&item.page===position)
+    if(!session||!line){fail('试讲原页已不可用，未添加引用');return}
+    const key=crypto.randomUUID()
+    const excerpt=['试讲原话：'+line.text,line.question&&'现场追问：'+line.question].filter(Boolean).join('\n')
+    setSelection({deck:draft,refs:[{key,number:idx+1,label:line.question?'试讲追问':'试讲原话',excerpt,box:{x:0,y:0,w:1280,h:720},elements:[]}]})
+    if(document.activeElement===document.body)focusRequest.current={key,source:document.body}
+  },[revisionLine])
   const {binding,compare,setCompare,reset}=useStudioAgent(state,{
-    quotes:{references,consume:keys=>setSelection(previous=>({...previous,refs:previous.refs.filter(ref=>!ref.key||!keys.includes(ref.key))})),
+    quotes:{references,focusRequest,consume:keys=>setSelection(previous=>({...previous,refs:previous.refs.filter(ref=>!ref.key||!keys.includes(ref.key))})),
       clear:()=>setSelection({deck:draft,refs:[]}),
       remove:ref=>setSelection({deck:draft,refs:references.filter(item=>item!==ref)}),
-      locate:ref=>{go(draft.pages[ref.number-1].id);setSelection({deck:draft,refs:references,highlight:{...ref}})}},
+      locate:ref=>{
+        if(!binding.anchor.current?.getClientRects().length)session?.open()
+        go(draft.pages[ref.number-1].id);setSelection({deck:draft,refs:references,highlight:{...ref}})
+        requestAnimationFrame(()=>binding.anchor.current?.querySelector<SVGSVGElement>('.draft-select')?.focus({preventScroll:true}))}},
     session,report,autoApply,feedbackEnabled,busy,tab,idx,sections,grant,scopeNow,proposal,preview,output,saveNative
   })
   const {adopt,disconnect,saveAsFolder}=useFolderSync(state,!!(busy||proposal||exporting),followEdit)
@@ -510,7 +528,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
       <FileMenu disabled={busy}>
         <fieldset disabled={pendingSave}>{picker}</fieldset>
         {!source&&<div className="draft-pop-group">
-          <button disabled={pendingSave} onClick={()=>void run(saveAsFolder,'保存源稿目录')}>另存并双向同步 <small>选择空目录</small></button>
+          <button disabled={pendingSave} onClick={()=>void run(saveAsFolder,'保存源稿目录')}><Icon name="save"/>另存并双向同步 <small>选择空目录</small></button>
         </div>}
       </FileMenu>
       <input className="draft-name" aria-label="项目名" title={draft.name+' · '+saveStatus+' · 点击重命名'} disabled={busy}
@@ -522,7 +540,6 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
       </span>
         <fieldset className="draft-tools" disabled={busy}>
           <div className="draft-actions">
-            {binding.button}
             <Tool label="重新排版" icon="reflow" onClick={formatAll}/>
             <label className="draft-theme" title="主题">
               <i data-theme={draft.theme} aria-hidden="true"/>
@@ -551,7 +568,10 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
           </div>
         </fieldset>
       <div className="draft-actions">
-        {session&&<ScopePicker draft={draft} grant={grant} change={setGrant}/>}
+        {session&&<div className="draft-association">
+          {binding.button}
+          {binding.enabled&&<ScopePicker draft={draft} grant={grant} change={setGrant}/>}
+        </div>}
         <SettingsButton disabled={busy} open={settingsOpen} onClick={openSettings}/>
         <ExportMenu disabled={busy||!!exporting} onExport={format=>void output(format).catch(()=>{})}>
           <button onClick={()=>void run(()=>downloadSource(draft),'打包源稿与素材')}>源稿包 <small>ZIP · 含素材</small></button>
@@ -559,8 +579,8 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
           <button aria-label="导出 Markdown" onClick={()=>download(draft,markdown(draft),'.md')}>Markdown <small>仅文字</small></button>
           <MultiExport list={list} current={p}/>
         </ExportMenu>
-        <Button size="sm" className="draft-primary" aria-label="进入试讲" variant="primary" disabled={busy}
-          icon={<Icon name="play"/>} onClick={()=>void run(play,'准备试讲')}>试讲</Button>
+        <Button size="sm" className="draft-primary" aria-label="进入试讲" title="进入试讲" variant="primary" disabled={busy}
+          icon={<Icon name="play" size={18}/>} onClick={()=>void run(play,'准备试讲')}/>
       </div>
     </header>}
     {conflict&&<section className="draft-conflict" aria-label="版本冲突">
@@ -652,10 +672,11 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
                 crop={zoom=>setFigures(figures.map((entry,at)=>at===index?{...entry,zoom,zoomY:undefined}:entry))}/>
             }}
             highlight={selection.deck===draft&&selection.highlight?.number===idx+1?selection.highlight:undefined}
-            quote={ref=>{
-              if(current.current!==p)return fail('页面已变化，请重新引用')
+            quote={(ref,source)=>{
+              if(current.current!==p)throw Error('页面已变化，请重新引用')
               const refs=[...references,ref]
-              if(refs.length>8||JSON.stringify(refs).length>4000000)return fail('引用过多，请减少选区或分次发送')
+              if(refs.length>8||JSON.stringify(refs).length>4000000)throw Error('引用过多，请减少选区或分次发送')
+              focusRequest.current=source&&ref.key?{key:ref.key,source}:undefined
               setSelection({deck:draft,refs})
             }} apply={elements=>{
               try{edit(applyBatch(draft,{updates:[{number:idx+1,elements}]},{scope:'page',numbers:[idx+1]}).deck)}
@@ -684,6 +705,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
           {otherErrors.map(({id,index,error},key)=><option key={key} value={id}>第 {index+1} 页 · {error}</option>)}
         </select>}
       </div>
+      {session&&expanded&&<Splitter area="editor" label="调整预览与编辑区高度"/>}
       <div ref={fields} className="draft-side">
         <div className="draft-tabs">
           <button aria-pressed={tab==='edit'} onClick={()=>setTab('edit')}>编辑</button>
@@ -704,9 +726,9 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
                 <optgroup label="课程">{Object.entries(courseKinds).filter(([key])=>!Object.hasOwn(paperKinds,key)).map(([key,label])=><option key={key} value={key}>{label}</option>)}</optgroup>
               </select>
             </label>
-            <label>时长（秒）<input aria-label="预计秒数" type="number" min="1" max="3600" value={page.seconds||''}
-              onChange={e=>update({seconds:Number(e.currentTarget.value)})}/></label>
-            <label>编号方式<select aria-label="编号方式" value={page.section!==undefined?'manual':page.chapter?'chapter':page.group?'group':'auto'} onChange={e=>{
+            <label>时长<input aria-label="预计秒数" type="number" min="1" max="3600" value={page.seconds||''}
+              onChange={e=>update({seconds:Number(e.currentTarget.value)})}/><small>秒</small></label>
+            <label>编号<select aria-label="编号方式" value={page.section!==undefined?'manual':page.chapter?'chapter':page.group?'group':'auto'} onChange={e=>{
               const mode=e.currentTarget.value
               const prior=draft.pages[idx-1]
               update({chapter:mode==='chapter'?true:undefined,group:mode==='group'&&prior&&!prior.section?prior.group||prior.id:undefined,
@@ -720,7 +742,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
             <label>节号<input aria-label="标题节号" readOnly={page.section===undefined} value={page.section??sections[idx]}
               maxLength={7} placeholder="2.3" onChange={e=>update({section:e.target.value})}/></label>
           </div>
-          <label>标题<input aria-label="页面标题" maxLength={160} value={page.title} placeholder="这页要讲清什么？"
+          <label className="draft-inline">标题<input aria-label="页面标题" maxLength={160} value={page.title} placeholder="这页要讲清什么？"
             onChange={e=>update({title:e.target.value})} onBlur={e=>{const h=heading(e.target.value);if(h.section)update({...h,chapter:undefined,group:undefined})}}/></label>
           {(page.layout==='figure'||page.layout==='course'&&['poster','plate'].includes(page.course?.kind??''))&&<div className="draft-row">配图
             <InputFile label={page.picture?'更换图片':'添加图片'} accept="image/png,image/jpeg,image/svg+xml" onPick={files=>void run(async()=>update({picture:await picture(files[0])}))}/>
@@ -796,7 +818,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
             },'读取音视频')}/>
             {page.clip&&<button onClick={()=>update({clip:undefined})}>移除 {page.clip.slice(-3).toUpperCase()}</button>}
           </div>
-          <label>来源<input maxLength={500} placeholder="图号、文献或 DOI" value={page.source} onChange={e=>update({source:e.target.value})}/></label>
+          <label className="draft-inline">来源<input maxLength={500} placeholder="图号、文献或 DOI" value={page.source} onChange={e=>update({source:e.target.value})}/></label>
           <button aria-label="拆成两页并预览" disabled={lines(page).length<2 || draft.pages.length>=maxPages || page.layout==='figure'||page.layout==='course'}
             onClick={()=>propose(splitPage(page),'拆分预览','讲稿保留在第一页。')}>预览拆页</button>
         </>:tab==='review'?<>
@@ -815,15 +837,16 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
             <button onClick={()=>propose([{...page,body:c.text,layout:'points'}],'替换正文',c.evidence)}>预览替换正文</button>
           </div>)}
         </>:<>
-          <button onClick={()=>change(checkpoint(p,'手动保存'),false)}>存为版本</button>
-          {!p.versions.length&&<small>暂无历史版本</small>}
+          <div className="draft-row draft-history"><strong>历史版本 · {p.versions.length}</strong><button onClick={()=>change(checkpoint(p,'手动保存'),false)}>存为版本</button></div>
           {p.versions.map((v,i)=>{
             const n=Math.max(0,v.deck.pages.findIndex(s=>s.id===page.id))
-            return <div className="draft-feedback" key={v.id}>
+            return <div className="draft-version" key={v.id}>
+              <div>
               <strong>V{p.versions.length-i} · {v.reason}</strong>
               <small>{new Date(v.date).toLocaleString()} · {v.deck.pages.length} 页</small>
               {v.renderer&&<small>渲染器 {v.renderer.version} · {v.renderer.build} · 主题 v{v.renderer.themeVersion}</small>}
               <small>{changes(v.deck,draft).join('；')||'与当前稿一致'}</small>
+              </div>
               <button onClick={()=>preview({deck:v.deck,reason:'恢复版本 V'+(p.versions.length-i),index:n,count:1,
                 detail:'恢复整份草稿，当前版本会保留。'+(v.deck.pages[n].id!==page.id?'此版本没有当前页，以首页对照。':'')})}>对比并恢复</button>
             </div>
@@ -837,14 +860,14 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
         dismiss={()=>{fail('');setExportError('');feedbackProps.dismiss()}}
         retry={!conflict&&saveError&&saveStatus==='未保存'?()=>void run(()=>flush(p),'重试保存'):undefined}/>
     </div>
-    {folderName&&<div className="draft-source" aria-label="源稿目录">
-      <span role="status">{folderName}{branch?' · '+branch:''} · {incoming?(directory.current?.deck!==draft?'目录与本地均有修改':'目录删除了页面'):syncError?'仅本机保存 · '+syncError:pendingSave?'同步中':'双向同步'}</span>
+    {folderName&&<div className="draft-source" aria-label="源稿目录" data-attention={!!(incoming||syncError)}>
+      <span role="status" title={[folderName,branch].filter(Boolean).join(' · ')}><Icon name={incoming||syncError?'warning':'reflow'} size={14}/>{incoming?(directory.current?.deck!==draft?'本地和目录都有修改':'目录中有页面被删除'):syncError?'仅本机保存 · '+syncError:pendingSave?'同步中':'双向同步'}</span>
       {incoming?<button disabled={busy||pendingSave||!!proposal} onClick={()=>void run(async()=>{
         const latest=await openDirectory(incoming.root,incoming)
         if(latest!==incoming||current.current!==p){reviewDirectory(latest);throw Error('内容再次变化，请核对后确认')}
         adopt(latest)
-      })}>采用目录并保留旧稿</button>:syncError&&<button disabled={busy||pendingSave} onClick={()=>void syncDraft(draft)}>重试</button>}
-      <button disabled={busy||pendingSave} onClick={disconnect}>{incoming?'保留本地并断开':'断开'}</button>
+      })} title="将本地稿存为版本，再采用目录内容">采用目录</button>:syncError&&<button disabled={busy||pendingSave} onClick={()=>void syncDraft(draft)}>重试</button>}
+      <button disabled={busy||pendingSave} onClick={disconnect} title="保留本地稿，停止目录同步">{incoming?'保留本地并断开':'断开'}</button>
     </div>}
     {source&&<LinkedSource source={source} draft={draft} blocked={busy||!!proposal||pendingSave||current.current!==p}
       detach={detach} apply={(next,manual,followId)=>{

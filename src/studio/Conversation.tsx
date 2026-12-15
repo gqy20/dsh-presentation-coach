@@ -5,8 +5,8 @@ import { api } from '../workspace/transport'
 import type { Editable,Selection,Suggestion } from './agent'
 import type { Page } from './model'
 
-export type Session={sessionId:string;publish:(key:string,status:'running'|'attention',text:string)=>()=>void;watch:(listener:(running:boolean)=>void)=>(()=>void)|undefined}
-export type Quotes={consume:(keys:string[])=>void;references:Reference[];locate:(ref:Reference)=>void;remove:(ref:Reference)=>void;clear:()=>void}
+export type Session={sessionId:string;open:()=>void;publish:(key:string,status:'running'|'attention',text:string)=>()=>void;watch:(listener:(running:boolean)=>void)=>(()=>void)|undefined}
+export type Quotes={consume:(keys:string[])=>void;references:Reference[];locate:(ref:Reference)=>void;remove:(ref:Reference)=>void;clear:()=>void;focusRequest:{current?:{key:string;source:Element}}}
 type Hint={text:string;unlink:()=>void;quotes?:Quotes}
 const hints=new Map<string,Hint>()
 const watchers=new Set<()=>void>()
@@ -18,15 +18,45 @@ function show(id:string,item?:Hint){
 }
 export function Hint({sessionId}:{sessionId:string}){
   const hint=useSyncExternalStore(subscribe,()=>hints.get(sessionId))
+  const strip=useRef<HTMLSpanElement>(null)
+  const caret=useRef<Range|undefined>(undefined)
+  useLayoutEffect(()=>{
+    const input=strip.current?.closest('[data-composer-card]')?.querySelector<HTMLElement>('[data-composer-input][contenteditable="true"]')
+    if(!input)return
+    const remember=()=>{
+      const selection=window.getSelection()
+      caret.current=selection?.rangeCount&&input.contains(selection.anchorNode)&&input.contains(selection.focusNode)?selection.getRangeAt(0).cloneRange():undefined
+    }
+    input.addEventListener('blur',remember)
+    const quotes=hint?.quotes,request=quotes?.focusRequest.current
+    if(quotes&&request&&quotes.references.some(ref=>ref.key===request.key)){
+      quotes.focusRequest.current=undefined
+      if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+        strip.current?.lastElementChild?.previousElementSibling?.animate([{opacity:.4},{opacity:1}],{duration:140})
+      }
+      if(document.activeElement===request.source&&input.getClientRects().length&&!input.closest('[inert]')){
+        const saved=caret.current
+        input.focus({preventScroll:true})
+        if(saved&&input.contains(saved.commonAncestorContainer)){
+          const selection=window.getSelection()
+          selection?.removeAllRanges();selection?.addRange(saved)
+        }
+      }
+    }
+    return ()=>input.removeEventListener('blur',remember)
+  },[hint])
   if(!hint)return null
-  return <span style={{display:'flex',alignItems:'center',gap:4,maxWidth:'100%',overflowX:'auto'}}>
-    {hint.quotes?.references.map((ref,index)=><span key={index} style={{display:'inline-flex',whiteSpace:'nowrap',background:'#e6f3ec',borderRadius:10}}>
+  return <span ref={strip} style={{display:'flex',alignItems:'center',gap:4,maxWidth:'100%',overflowX:'auto'}}>
+    {hint.quotes?.references.map((ref,index)=><span key={ref.key??index} style={{display:'inline-flex',whiteSpace:'nowrap',background:'#e6f3ec',borderRadius:10}}>
       <button style={{border:0,color:'#185840',background:'none',cursor:'pointer'}} onClick={()=>hint.quotes?.locate(ref)}>第{ref.number}页 · {ref.label}</button>
       <button aria-label={'移除引用 '+(index+1)} style={{border:0,color:'#185840',background:'none',cursor:'pointer'}} onClick={()=>hint.quotes?.remove(ref)}>×</button>
     </span>)}
-    <button type="button" aria-label={'解除关联 · '+hint.text} title="取消当前 PPT 关联，保留已输入的文字"
-    onClick={hint.unlink} style={{display:'inline-flex',background:'#e6f3ec',color:'#185840',fontSize:12,
-      border:0,borderRadius:999,padding:'4px 8px',whiteSpace:'nowrap',cursor:'pointer'}}>{hint.text}　×</button></span>
+    <span style={{display:'inline-flex',alignItems:'center',background:'#e6f3ec',color:'#185840',fontSize:12,
+      borderRadius:999,paddingLeft:9,whiteSpace:'nowrap'}}>
+      {hint.text}
+      <button type="button" aria-label={'解除关联 · '+hint.text} title="解除关联，保留已输入的文字"
+        onClick={hint.unlink} style={{display:'grid',placeItems:'center',width:26,height:26,border:0,background:'transparent',color:'inherit',cursor:'pointer'}}><Icon name="close" size={13}/></button>
+    </span></span>
 }
 export function textOf({title,layout,body,notes,seconds,font,textSize,textColor,link,effect,paragraphGap}:Page):Editable{
   return {title,layout,body,notes,seconds,font,textSize,textColor,link,effect,paragraphGap}
@@ -48,10 +78,11 @@ export function useConversation(session:Session|undefined, target:Selection,disa
   const quoteRef=useRef(quotes)
   quoteRef.current=quotes
   const [enabled,setEnabled]=useState(true)
-  const [visible,visibleNow]=useState(false)
+  const [activatedSession,activate]=useState<string>()
   const [state,status]=useState<'linking'|'active'|'failed'|'other'>('linking')
   const anchor=useRef<HTMLDivElement>(null)
   const id=session?.sessionId
+  const activated=!!id&&activatedSession===id
   const latest=useRef(receive)
   latest.current=receive
   const revision=target.revision
@@ -59,17 +90,19 @@ export function useConversation(session:Session|undefined, target:Selection,disa
   const push=useRef<((s:string)=>void)|undefined>(undefined)
   const running=useRef(false)
   useEffect(()=>{
-    if(!id||!anchor.current)return
-    const observer=new IntersectionObserver(([entry])=>visibleNow(entry.isIntersecting))
+    if(!id||!anchor.current||activated)return
+    const observer=new IntersectionObserver(entries=>{
+      if(entries.some(entry=>entry.isIntersecting))activate(id)
+    })
     observer.observe(anchor.current)
     return ()=>observer.disconnect()
-  },[id])
+  },[id,activated])
   useEffect(()=>{
     if(!session)return
     return session.watch(next=>{running.current=next})
   },[session])
   useLayoutEffect(()=>{
-    if(!id||!enabled||!visible||disabled)return
+    if(!id||!enabled||!activated||disabled)return
     const token=crypto.randomUUID()
     const base={sessionId:id,token}
     let disposed=false,serial=0,cursor=0,polling=false,owned=true
@@ -126,14 +159,14 @@ export function useConversation(session:Session|undefined, target:Selection,disa
     },450)
     window.addEventListener('pagehide',stop)
     return ()=>{stop();push.current=undefined;clearInterval(timer);window.removeEventListener('pagehide',stop)}
-  },[id,enabled,visible,disabled,revision])
-  useLayoutEffect(()=>push.current?.(identity),[id,enabled,visible,disabled,revision,identity])
-  const linked=enabled&&visible&&!disabled&&state==='active'
+  },[id,enabled,activated,disabled,revision])
+  useLayoutEffect(()=>push.current?.(identity),[id,enabled,activated,disabled,revision,identity])
+  const linked=enabled&&activated&&!disabled&&state==='active'
   const hint=disabled?'关联暂停':!enabled?'关联到对话':state==='other'?'其他窗口已关联，点击断开':state==='failed'?'关联失败，点击断开后重试':linked?'解除关联。范围内的文字、讲稿与来源可供会话模型读取。':'正在关联'
-  return {anchor,linked,button:id?<button className="draft-binding" aria-pressed={linked}
-    aria-label={linked?'解除页面关联':enabled?'切换页面关联':'关联到对话'}
+  return {anchor,linked,enabled,button:id?<button className="draft-binding" aria-pressed={linked}
+    aria-label={linked?'解除页面关联':enabled?'切换页面关联':'关联对话'}
     data-tip={hint} aria-description={hint} data-link-state={enabled&&!disabled?state:'idle'}
     onClick={()=>{if(enabled)quoteRef.current?.clear();setEnabled(!enabled)}} disabled={disabled}>
-    <Icon name={enabled&&!disabled&&state==='failed'?'warning':'link'} size={16}/>
+    <Icon name={enabled&&!disabled&&state==='failed'?'warning':'link'} size={16}/>{!enabled&&'关联对话'}
   </button>:null}
 }

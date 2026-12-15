@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import {Splitter} from './Splitter'
 import {
   Button, IconChevronLeftOutlineMedium, IconChevronRightOutlineMedium, IconClockOutlineRegular,
   IconFolderOpenOutlineRegular, IconMicrophoneOutlineRegular, IconSettingsOutlineRegular,
@@ -6,7 +7,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { api, listen } from './transport'
-import { read, save, stamp, type Line, type Report } from './storage'
+import { read, save, speechAt, stamp, type Line, type Report } from './storage'
 import { checkReport, reportFormat } from './formats'
 import { Slide, draftSlides, openPdf, openSavedDeck, type SlideDocument } from './slides'
 import { Feedback, useSessionWork } from './progress'
@@ -49,16 +50,19 @@ type PageNotesProps = {
   researching: ReadonlySet<string>
   flip: (page: number) => void
   replay?: (line: Line) => void
+  revise?: (line: Line) => void
   traceOpen: boolean
   setTraceOpen: (open: boolean) => void
   openDefinition: (id: DefinitionId) => void
 }
 
-function PageNotes({ lines, all, decide, jump, initial, page, researching, flip, replay, fixed, togglePin, traceOpen, setTraceOpen, openDefinition }: PageNotesProps & {initial?:string; jump:(line:Line)=>void; fixed: boolean; togglePin: () => void}) {
+function PageNotes({ lines, all, decide, jump, initial, page, researching, flip, replay, revise, fixed, togglePin, traceOpen, setTraceOpen, openDefinition }: PageNotesProps & {initial?:string; jump:(line:Line)=>void; fixed: boolean; togglePin: () => void}) {
   const [selectedId, setSelectedId] = useState<string|undefined>(initial)
   const [tab, setTab] = useState<'quote' | 'research'>('quote')
   const questions = lines.filter(l => l.question)
   const line = questions.find(q => q.id === selectedId) ?? questions.at(-1)
+  useEffect(()=>{if(line&&selectedId!==line.id)setSelectedId(line.id)},[line?.id,selectedId])
+  const quote=(item:Line)=>revise&&<button className="citation" title="引用到 DSH 对话改稿" aria-label={'引用改稿 '+stamp(item.begin)} onClick={()=>revise(item)}><Icon name="link"/></button>
   const index = line ? questions.indexOf(line) : -1
   const tracked=all.filter(l=>l.question && l.snapshot)
   const otherSpeech = lines.filter(l => !l.question)
@@ -74,7 +78,7 @@ function PageNotes({ lines, all, decide, jump, initial, page, researching, flip,
   return <aside aria-label="逐页讲解">
     <header className="question-head">
       <div className="question-origin"><h2>{line ? '现场追问' : '试讲记录'}</h2>
-        <span className="meta">第 {page} 页</span>{line && <><span aria-hidden="true">·</span>{time(line)}</>}
+        <span className="meta">第 {page} 页</span>{line && <><span aria-hidden="true">·</span>{time(line)}{quote(line)}</>}
       </div>
       {questions.length > 1 && <div className="question-nav">
         <Button size="sm" aria-label="上一条追问" disabled={index === 0} icon={<IconChevronLeftOutlineMedium/>} onClick={() => setSelectedId(questions[index-1].id)}/>
@@ -116,21 +120,20 @@ function PageNotes({ lines, all, decide, jump, initial, page, researching, flip,
             if (next !== 'trace') { setSelectedId(line?.id??""); setTab(next) }
           }}/>
       <section id="coach-trace" role="tabpanel" aria-labelledby="coach-trace-tab" hidden={!traceOpen} tabIndex={0}>
-        {traceOpen && <RunTrace lines={lines} openDefinition={openDefinition}/>}
+        {traceOpen && <RunTrace lines={lines} openDefinition={openDefinition} replay={replay}/>}
       </section>
-      <section key={'quote-' + line?.id} id="coach-quote" role="tabpanel"
+      <section id="coach-quote" role="tabpanel"
         aria-labelledby="coach-quote-tab" hidden={traceOpen || tab !== 'quote'} tabIndex={0}>
         {!lines.length && <p className="muted">本页暂无发言</p>}
         {line && <blockquote>{line.text}</blockquote>}
         <span className="sr-only" role="status">{researchDescription}</span>
-        {line?.error && <p role="alert">{line.error}</p>}
         {!!otherSpeech.length && <section className="page-speech" aria-label="本页发言">
           {line && <h3>其他发言</h3>}
-          {otherSpeech.map(l => <div key={l.id}>{time(l)}<p>{l.text}</p>{l.error && <p role="alert">{l.error}</p>}</div>)}
+          {otherSpeech.map(l => <div key={l.id}><span>{time(l)}{quote(l)}</span><p>{l.text}{l.error&&<small className="analysis-error">{l.error}</small>}</p></div>)}
         </section>}
       </section>
-      <section key={'study-' + line?.id} id="coach-research" role="tabpanel" aria-labelledby="coach-research-tab" hidden={traceOpen || tab !== 'research'} tabIndex={0}>
-        {line?.error ? <p role="alert">{line.error}</p> : line?.result ? <>
+      <section id="coach-research" role="tabpanel" aria-labelledby="coach-research-tab" hidden={traceOpen || tab !== 'research'} tabIndex={0}>
+        {line?.error ? <p className="analysis-error">{line.error}</p> : line?.result ? <>
           {researchState === 'insufficient' && <h3 className="insufficient" role="status">证据不足</h3>}
           <Findings line={line} flip={flip}/>
         </> : <p className="muted" role="status">{researchState === 'pending' ? '研读中…' : '无研读结果'}</p>}
@@ -155,6 +158,8 @@ export function App({session}:{session?:import('../studio/Conversation').Session
   const [reviewId,chooseReview]=useState<string>()
   const [pane, setPane] = useState<'settings' | 'history' | 'studio' | null>(session?'studio':null)
   const [studio,setStudio]=useState<Binding>()
+  const [revisionLine,setRevisionLine]=useState<string>()
+  const [focusedMode,setFocusedMode]=useState(false)
   const [traceOpen,setTraceOpen] = useState(false)
   const [pdf,setPdf] = useState<SlideDocument>(), [page,setPage] = useState(1)
   const [texts,setTexts] = useState<string[]>([]), [title,setTitle] = useState('')
@@ -183,6 +188,19 @@ export function App({session}:{session?:import('../studio/Conversation').Session
   }, [])
   const [definition,setDefinition] = useState<SettingsPage>(null)
   const [editingSettings,showSettings]=useState(false)
+  const opener=useRef<HTMLElement|null>(null)
+  function openSettingsPage(section:SettingsPage){
+    opener.current=document.activeElement instanceof HTMLElement?document.activeElement:null
+    setDefinition(section)
+    if(pane==='studio')showSettings(true)
+    else setPane('settings')
+  }
+  useEffect(()=>{
+    if(editingSettings||pane==='settings'||!opener.current)return
+    const target=opener.current
+    opener.current=null
+    if(target.isConnected&&document.activeElement===document.body)target.focus({preventScroll:true})
+  },[editingSettings,pane])
   const [prepared,prepare]=useState<{id:string;reference?:File;sample?:File}>()
   const [status,setStatus] = useState('选择课件'), [busy,setBusy] = useState(false), [jobs,setJobs] = useState(0)
   const [partial,setPartial] = useState(''), [lines,setLines] = useState<Line[]>([]), [error,setError] = useState('')
@@ -192,6 +210,9 @@ export function App({session}:{session?:import('../studio/Conversation').Session
   const liveRecording = useRef<(() => Blob) | undefined>(undefined)
   const previewUrl = useRef<string | undefined>(undefined)
   const [playing, setPlaying] = useState(false)
+  const [playback,setPlayback]=useState<Line>()
+  const following=useRef(false)
+  useEffect(()=>{setFocusedMode(false);following.current=false;setPlayback(undefined)},[pdf])
   useEffect(() => () => {
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current)
     previewUrl.current = undefined
@@ -202,11 +223,12 @@ export function App({session}:{session?:import('../studio/Conversation').Session
   const [loading,setLoading] = useState(false)
   const [dragging, setDragging] = useState(false)
   const caption = useRef<HTMLParagraphElement>(null)
-  const captionText = partial || lines.at(-1)?.text
+  const captionText = playback?.text || partial || lines.at(-1)?.text
+  const followCaption=useRef(true)
   useEffect(() => {
     const node = caption.current
     if (!busy || !node) return
-    const follow = () => { node.scrollTop = node.scrollHeight }
+    const follow = () => { if(followCaption.current)node.scrollTop = node.scrollHeight }
     follow()
     const observer = new ResizeObserver(follow)
     observer.observe(node)
@@ -215,8 +237,8 @@ export function App({session}:{session?:import('../studio/Conversation').Session
   const opening = useRef(false)
   const [notes,setNotes] = useState<string[]>()
   const locked = busy || jobs > 0 || loading
-  const operation=loading?'正在准备课件':readingMaterial?'正在读取文献':jobs?'正在分析发言与核查引文':''
-  useSessionWork(session,'talk',operation||(busy?'试讲录音中':''))
+  const operation=loading?'正在准备课件':readingMaterial?'正在读取文献':''
+  useSessionWork(session,'talk',operation||(busy?'试讲录音中':jobs?'正在分析发言与核查引文':''))
   const warn = (e: unknown) => setError(e instanceof Error ? e.message : String(e))
   useEffect(() => { void read<typeof history>('reports').then(h => setHistory(h ?? [])).catch(warn) }, [])
   useEffect(() => () => { if (audioUrl) URL.revokeObjectURL(audioUrl) }, [audioUrl])
@@ -266,23 +288,18 @@ export function App({session}:{session?:import('../studio/Conversation').Session
     if (report.current === r) setLines(r.lines.map(l => ({...l})))
     void save(r.id, structuredClone(r)).catch(warn)
   }
-  function flip(n: number) {
+  const slide=useRef<HTMLDivElement>(null)
+  function flip(n: number,fromReplay=false) {
     if (!pdf || !Number.isInteger(n) || n < 1 || n > pdf.numPages) return
+    if(!fromReplay){following.current=false;setPlayback(undefined)}
+    if(n===currentPage.current)return
     setPage(n); currentPage.current = n
     if (started.current && report.current) report.current.visits.push({page:n, at:performance.now()-started.current})
   }
-  useEffect(() => {
-    if (!pdf || pane) return
-    const navigate = (event: KeyboardEvent) => {
-      const target = event.target
-      if (event.defaultPrevented || pane || !pdfInput.current?.isConnected || target instanceof HTMLElement &&
-          (target.isContentEditable || target.closest('input, textarea, select, button, .subtitle p, [role="tablist"], [role="dialog"], [role="tabpanel"], .note-text, audio'))) return
-      const next = {ArrowLeft: page - 1, ArrowRight: page + 1, PageUp: page - 1, PageDown: page + 1, Home: 1, End: pdf.numPages}[event.key]
-      if (next !== undefined) { event.preventDefault(); flip(next) }
-    }
-    window.addEventListener('keydown', navigate)
-    return () => window.removeEventListener('keydown', navigate)
-  }, [page, pdf, pane])
+  function jumpToSlide(number:number){
+    flip(number)
+    slide.current?.focus({preventScroll:true})
+  }
   async function research(r: Report, line: Line) {
     researching.current.add(line.id)
     setJobs(n => n+1)
@@ -345,6 +362,9 @@ export function App({session}:{session?:import('../studio/Conversation').Session
   }
   async function begin(file?: File) {
     if (!pdf || !deckFile.current || locked || readingMaterial) return
+    player.current?.pause();following.current=false;setPlayback(undefined);setPlaying(false)
+    followCaption.current=true
+    slide.current?.focus({preventScroll:true})
     setCanStop(false); setBusy(true); setError(''); setPartial(''); setStatus('连接千问实时识别…')
     let spill: ReturnType<typeof setInterval> | undefined
     try {
@@ -416,6 +436,12 @@ export function App({session}:{session?:import('../studio/Conversation').Session
   const pdfInput = useRef<HTMLInputElement>(null)
   const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => { alive.current = false; void stop.current?.() } }, [])
+  function syncReplay(ms:number){
+    if(!following.current||busy||started.current||pane||!playing)return
+    const active=speechAt(lines,ms)
+    setPlayback(active)
+    if(active)flip(active.page,true)
+  }
   function replay(line: Line) {
     const audio = player.current
     if (!audio) return
@@ -425,9 +451,11 @@ export function App({session}:{session?:import('../studio/Conversation').Session
       previewUrl.current = url
       audio.src = url
     }
+    following.current=!busy&&!started.current
+    if(following.current){setPlayback(line);flip(line.page,true)}
     audio.currentTime = line.begin / 1000
     void audio.play().catch(err => {
-      if (err.name !== 'AbortError') warn(err)
+      if (err.name !== 'AbortError'){following.current=false;setPlayback(undefined);warn(err)}
     })
   }
   const selectDeck = (file?: File) => {
@@ -464,6 +492,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
   }
   function makeSlides(){
     chooseProject(undefined)
+    following.current=false;setPlayback(undefined)
     player.current?.pause(); setPlaying(false);setError('');setPane('studio')
   }
   function settings(project:ProjectControls,id?:string){
@@ -484,7 +513,8 @@ export function App({session}:{session?:import('../studio/Conversation').Session
       locked={locked||editing&&!id} canPlay={!editing&&!!pdf&&!locked&&!readingMaterial}
       onPlay={()=>{setPane(null);void begin(sample)}}/>
   }
-  if(pane==='studio')return <Studio settings={settings} settingsOpen={editingSettings} openSettings={()=>{setDefinition('deck');showSettings(true)}} projectId={projectId} session={session} onClose={()=>setPane(null)} initial={page} link={studio}
+  if(pane==='studio')return <Studio settings={settings} settingsOpen={editingSettings} openSettings={()=>openSettingsPage('deck')} projectId={projectId} session={session} onClose={()=>{setRevisionLine(undefined);setPane(null)}} initial={page} link={studio}
+    revisionLine={revisionLine} clearRevision={()=>setRevisionLine(undefined)}
     autoApply={autoApply}
     feedbackEnabled={feedbackEnabled}
     report={report.current} current={pdf&&!studio&&texts.length<=100?fromText(deckName,texts,notes):undefined}
@@ -519,13 +549,18 @@ export function App({session}:{session?:import('../studio/Conversation').Session
     {pane === 'history' && <Review initialId={reviewId} entries={history} currentId={report.current?.id}
       current={pdf ? {linked:!!studio,pdf, lines, audio:audioUrl, snapshot:liveRecording.current} : undefined} locked={locked}
       canStop={canStop} stop={busy ? () => void stop.current?.() : undefined} onReturn={leaveReview}
-      onRevise={(id,n)=>void openTask(async()=>{
+      conversation={!!session} onRevise={(id,n,lineId)=>void openTask(async()=>{
         if(report.current?.id!==id)await reopen(id)
-        currentPage.current=n; setPage(n);makeSlides()
+        currentPage.current=n; setPage(n);setRevisionLine(lineId);makeSlides()
       })}
       onOpen={id => void openTask(async () => { await reopen(id); leaveReview() })}/>}
     {settings({draft:pdf&&'draft' in pdf?pdf.draft:undefined,disabled:locked||readingMaterial,openEditor:studio?()=>{setDefinition('deck');showSettings(true);makeSlides()}:undefined})}
-    <div className="presenter" data-dragging={dragging} hidden={pane === 'history'}>
+    <div className="presenter" data-focus={focusedMode} data-dragging={dragging} hidden={pane === 'history'}
+      onKeyDown={event=>{
+        if(focusedMode&&!pane&&event.key==='Escape'&&!event.defaultPrevented&&!event.nativeEvent.isComposing){
+          event.stopPropagation();setFocusedMode(false);slide.current?.focus({preventScroll:true})
+        }
+      }}>
       <header className="toolbar">
         <div className="title">
           {!pdf && <h1 className="coach-brand"><Icon name="play" size={24}/>演讲搭子</h1>}
@@ -534,13 +569,16 @@ export function App({session}:{session?:import('../studio/Conversation').Session
               icon={<IconFolderOpenOutlineRegular/>} onClick={() => pdfInput.current?.click()}></Button></>}
         </div>
         <audio key={report.current?.id ?? 'idle'} ref={player} controls aria-label="原音回听" preload="auto" src={audioUrl || undefined}
-          hidden={!playing} onPlay={() => setPlaying(true)} onEnded={() => setPlaying(false)}/>
+          hidden={!playing} onPlay={() => setPlaying(true)} onEnded={() => {following.current=false;setPlaying(false);setPlayback(undefined)}}
+          onTimeUpdate={event=>syncReplay(event.currentTarget.currentTime*1000)} onSeeked={event=>syncReplay(event.currentTarget.currentTime*1000)}/>
         <div className="actions">
-          {pdf&&<Button size="sm" className="studio-switch" disabled={locked||readingMaterial} aria-label={studio?'返回制作':'制作 PPT'} icon={<Icon name="edit"/>} onClick={makeSlides}/>}
-          <Button size="sm" ref={historyButton} icon={<IconClockOutlineRegular/>} aria-label="记录" title="演讲记录"
-            onClick={() => { chooseReview(undefined);player.current?.pause(); setPlaying(false); setPane('history') }}/>
-          <Button size="sm" icon={<IconSettingsOutlineRegular/>} aria-label="设置" title="演讲搭子设置" aria-haspopup="dialog" aria-expanded={pane === 'settings'}
-            onClick={() => { setDefinition(null); setPane('settings') }}/>
+          {pdf&&<Button size="sm" aria-label="演讲模式" aria-pressed={focusedMode} title={focusedMode?'退出演讲模式（Esc）':'演讲模式'} icon={<Icon name={focusedMode?'shrink':'expand'}/>}
+            onClick={()=>{setFocusedMode(!focusedMode);slide.current?.focus({preventScroll:true})}}/>}
+          {pdf&&<Button size="sm" className="studio-switch secondary-action" disabled={locked||readingMaterial} aria-label={studio?'返回制作':'制作 PPT'} icon={<Icon name="edit"/>} onClick={makeSlides}/>}
+          <Button size="sm" className="secondary-action" ref={historyButton} icon={<IconClockOutlineRegular/>} aria-label="记录" title="演讲记录"
+            onClick={() => { chooseReview(undefined);player.current?.pause();following.current=false;setPlayback(undefined);setPlaying(false);setPane('history') }}/>
+          <Button size="sm" className="secondary-action" icon={<IconSettingsOutlineRegular/>} aria-label="设置" title="演讲搭子设置" aria-haspopup="dialog" aria-expanded={pane === 'settings'}
+            onClick={() => openSettingsPage(null)}/>
           {busy&&<Timer start={started}/>}
           {pdf && <Button size="sm" className="capture-button" data-active={busy} variant="primary" icon={busy ? <IconStopFillRegular/> : <IconMicrophoneOutlineRegular/>}
             aria-label={busy ? '停止录音' : '开始录音'} title={busy ? '停止录音' : '开始录音'}
@@ -555,28 +593,39 @@ export function App({session}:{session?:import('../studio/Conversation').Session
         open={()=>pdfInput.current?.click()} edit={id=>{chooseProject(id??'choose');setPane('studio')}}
         review={id=>{chooseReview(id);setPane('history')}}/> : <div className="workspace">
         <section className="stage" aria-label="课件与字幕">
-          <div className="slide"><Slide pdf={pdf} page={page}/></div>
+          <div className="slide" ref={slide} tabIndex={0} role="region" aria-label="试讲预览"
+            onClick={event=>event.currentTarget.focus({preventScroll:true})}
+            onKeyDown={event=>{
+              if(pane||event.defaultPrevented||event.nativeEvent.isComposing||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return
+              const next={ArrowLeft:page-1,ArrowUp:page-1,ArrowRight:page+1,ArrowDown:page+1,PageUp:page-1,PageDown:page+1,Home:1,End:pdf.numPages}[event.key]
+              if(next!==undefined){event.preventDefault();event.stopPropagation();flip(next)}
+            }}><Slide pdf={pdf} page={page}/></div>
           <div className="pagebar">
             <Button size="sm" aria-label="上一页" title="上一页" disabled={page <= 1}
-              icon={<IconChevronLeftOutlineMedium/>} onClick={() => flip(page-1)}/>
+              icon={<IconChevronLeftOutlineMedium/>} onClick={() => jumpToSlide(page-1)}/>
             <label><input key={page} type="number" aria-label="页码" min="1" max={pdf.numPages} defaultValue={page}
               onFocus={e => e.currentTarget.select()}
-              onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }}
+              onKeyDown={event=>{
+                if(event.nativeEvent.isComposing||!['Enter','Escape'].includes(event.key))return
+                event.preventDefault();event.stopPropagation()
+                if(event.key==='Escape')event.currentTarget.value=String(page)
+                slide.current?.focus({preventScroll:true})
+              }}
               onBlur={e => {
                 const n = e.currentTarget.valueAsNumber
                 if (Number.isInteger(n) && n >= 1 && n <= pdf.numPages && n !== page) flip(n)
                 else e.currentTarget.value = String(page)
               }}/> / {pdf.numPages}</label>
             <Button size="sm" aria-label="下一页" title="下一页" disabled={page >= pdf.numPages}
-              icon={<IconChevronRightOutlineMedium/>} onClick={() => flip(page+1)}/>
+              icon={<IconChevronRightOutlineMedium/>} onClick={() => jumpToSlide(page+1)}/>
           </div>
           <div className="stage-footer">
             <div className="subtitle" data-idle={!busy&&!captionText} aria-live="polite">
-              <header><h2><Icon name="audio"/>实时字幕</h2>
+              <header><h2><Icon name="audio"/>{playback?'回听字幕':'实时字幕'}</h2>
                 {busy ? <small className="state capturing">{partial ? '识别中' : status}</small>
-                  : lines.length === 0 && <small className="state">待录音</small>}
+                  : jobs>0?<small className="state">分析中</small>:lines.length === 0 && <small className="state">待录音</small>}
               </header>
-              {captionText && <p ref={caption} tabIndex={0}>{captionText}</p>}
+              {captionText && <p ref={caption} tabIndex={0} onScroll={({currentTarget:node})=>{followCaption.current=node.scrollHeight-node.clientHeight-node.scrollTop<4}}>{captionText}</p>}
             </div>
             {notes?.[page-1]?.trim() && <section className="speaker-notes" aria-label="本页备注">
               <h2><Icon name="file"/>讲稿</h2>
@@ -584,13 +633,14 @@ export function App({session}:{session?:import('../studio/Conversation').Session
             </section>}
           </div>
         </section>
-        <QuestionPanel all={lines} decide={selected=>{
+        {!focusedMode&&<Splitter area="presenter" label="调整课件与试讲记录宽度"/>}
+        <QuestionPanel all={lines} revise={session&&studio&&!locked&&!readingMaterial?line=>{flip(line.page);setRevisionLine(line.id);makeSlides()}:undefined} decide={selected=>{
           const r=report.current, q=r?.lines.find(l=>l.id===selected.id)
           if(!q || !r) return
           q.resolved=!q.resolved
           recordEvent(q,'result',q.resolved?'讲者确认解决':'讲者重新打开','人工判断仅改变追问状态，不改变引文核验结果。')
           refresh(r)
-        }} key={report.current?.id ?? 'idle'} lines={lines} page={page} researching={researching.current} flip={flip} traceOpen={traceOpen} setTraceOpen={setTraceOpen} openDefinition={id => { setDefinition(id); setPane('settings') }} replay={audioUrl || liveRecording.current ? replay : undefined}/>
+        }} key={report.current?.id ?? 'idle'} lines={lines} page={page} researching={researching.current} flip={jumpToSlide} traceOpen={traceOpen} setTraceOpen={setTraceOpen} openDefinition={openSettingsPage} replay={audioUrl || liveRecording.current ? replay : undefined}/>
       </div>}
     </div>
   </main>

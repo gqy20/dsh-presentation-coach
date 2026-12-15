@@ -1,5 +1,6 @@
 import { stamp, type Line, type TraceEvent } from './storage'
 import type { DefinitionId } from './definitions'
+import { Icon } from '../studio/Tools'
 
 const labels = { hook: '触发', rule: '取材', check: '核对', result: '结果', warning: '注意' }
 
@@ -7,27 +8,39 @@ export function recordEvent(line: Line, kind: TraceEvent['kind'], title: string,
   (line.trace ??= []).push({ at: Date.now(), kind, title, detail, definition, ruleSnapshot:ruleSnapshot??line.rules, snapshot:line.snapshot })
 }
 
-export function RunTrace({ lines, openDefinition }: { lines: Line[]; openDefinition: (id: DefinitionId) => void }) {
-  const events = lines.flatMap(line => (line.trace ?? []).map((event, index) => ({
-    event, model:line.model, key: line.id + '/' + index, begin: line.begin,
-  }))).sort((a,b) => a.event.at - b.event.at)
-  if (!events.length) return <p className="muted">{lines.length ? '本页没有过程记录' : '发言定稿后显示过程'}</p>
-  return <ol className="coach-trace" aria-label="本页运行过程" aria-live="polite" aria-relevant="additions">
-    {events.map(({event, key, begin, model}) => {
-      const detail=event.detail.startsWith(event.title+'：')?event.detail.slice(event.title.length+1):event.detail
-      const timestamp=new Date(event.at)
-      return <li key={key} data-kind={event.kind}>
+export function RunTrace({ lines, openDefinition, replay }: { lines: Line[]; openDefinition: (id: DefinitionId) => void; replay?:(line:Line)=>void }) {
+  const groups=lines.filter(line=>line.trace?.length).sort((left,right)=>left.begin-right.begin)
+  if(!groups.length)return <div className="coach-log-empty"><Icon name="clock"/>{lines.length?'本页没有过程记录':'发言定稿后显示过程'}</div>
+  let previousRule:string|undefined
+  return <ol className="coach-trace" aria-label="本页运行过程">
+    {groups.map(line=>{
+      const events=line.trace!.map((event,index)=>({event,index})).sort((left,right)=>left.event.at-right.event.at)
+      const version=events.find(({event})=>event.title==='关联制作版本')?.event.detail
+      const metadata=[version,line.model,line.snapshot&&'SHA-256 · '+line.snapshot].filter(Boolean).join('\n')
+      return <li key={line.id}>
         <div className="trace-head">
-          <span className="trace-type">{labels[event.kind]}</span>
-          <span className="trace-title">{event.title}</span>
-          <time dateTime={timestamp.toISOString()} title={timestamp.toLocaleString('zh-CN')}>原音 {stamp(begin)}</time>
+          <button type="button" className="citation timestamp" disabled={!replay} aria-label={'回听原话 '+stamp(line.begin)} onClick={()=>replay?.(line)}>
+            {replay&&<Icon name="play" size={13}/>}{stamp(line.begin)}
+          </button>
+          <span>{line.text}</span>
+          {metadata&&<span className="trace-meta" title={metadata} aria-label={metadata} role="img"><Icon name="file" size={14}/></span>}
         </div>
-        {detail&&detail!==event.title&&event.title!=='本句无需追问'&&<p>{detail}</p>}
-        {event.kind==='rule'&&event.ruleSnapshot&&<p className="trace-input">{event.ruleSnapshot}</p>}
-        {(event.definition||event.kind==='rule'&&event.snapshot)&&<footer>
-          {event.kind==='rule'&&event.snapshot&&<small title={'材料与规则 SHA-256 · '+event.snapshot}>{model&&model+' · '}{event.snapshot.slice(0,8)}</small>}
-          {event.definition&&<button type="button" className="citation" onClick={()=>openDefinition(event.definition!)}>当前定义</button>}
-        </footer>}
+        {events.map(({event,index})=>{
+          if(event.title==='字幕定稿'||event.title==='关联制作版本')return null
+          const {definition,title,kind,ruleSnapshot}=event
+          const showRule=kind==='rule'&&ruleSnapshot&&ruleSnapshot!==previousRule
+          if(kind==='rule')previousRule=ruleSnapshot
+          const detail=event.detail.startsWith(title+'：')?event.detail.slice(title.length+1):event.detail
+          const time=new Date(event.at).toLocaleString('zh-CN')
+          return <div className="trace-row" key={index} data-kind={kind}>
+            <span className="trace-type" title={time}>{labels[kind]}</span>
+            <div>
+              {definition?<button type="button" className="citation" title="查看当前定义" aria-label={title+' · 查看当前定义'} onClick={()=>openDefinition(definition)}>{title}</button>:title}
+              {detail&&detail!==title&&title!=='本句无需追问'&&<p>{detail}</p>}
+              {showRule&&<p>本次传入的规则 · {ruleSnapshot}</p>}
+            </div>
+          </div>
+        })}
       </li>
     })}
   </ol>

@@ -71,7 +71,8 @@ export function apply(ctx:Runtime) {
   ctx.effect(()=>ctx.sidebarRightTabs.register({id:pluginId,kind:panel,title,keepMounted:true,
     guide:[{id:'open',order:31,title,description:()=> '在对话里改稿，右栏对比并试讲',icon:PanelIcon}]}))
   add<Session>('sidebar.right.pane.tab',{key:pluginId,inject:(sessionId:string)=>({
-    sessionId,publish:(key:string,status:'running'|'attention',text:string)=>feed.publish(sessionId,key,status,text),
+    sessionId,open:()=>ctx.sidebarRight.openTabIn(sessionId,panel),
+    publish:(key:string,status:'running'|'attention',text:string)=>feed.publish(sessionId,key,status,text),
     watch(listener:(running:boolean)=>void){
       const s=ctx.sessions.binding(sessionId)?.session
       if(!s)return

@@ -5,7 +5,7 @@ import {sourceOf,vector,vectorPrefix} from './vectors'
 import type {Element} from './geometry'
 import {Icon} from './Tools'
 
-type Props={items:Element[];number:number;linked:boolean;highlight?:Reference;quote:(ref:Reference)=>void;apply:(changes:ElementPatch[])=>void;fail:(text:string)=>void;imageTools:(item:Extract<Element,{kind:'image'}>)=>React.ReactNode}
+type Props={items:Element[];number:number;linked:boolean;highlight?:Reference;quote:(ref:Reference,source?:SVGSVGElement)=>void;apply:(changes:ElementPatch[])=>void;fail:(text:string)=>void;imageTools:(item:Extract<Element,{kind:'image'}>)=>React.ReactNode}
 type Gesture={x:number;y:number;mode:'select'|'move'|'resize';initial?:Box;hit?:Element;toggle:boolean}
 type Region={box:Box;ids:string[];horizontal?:number;vertical?:number}
 const names={text:'文字',image:'图片',chart:'图表',rect:'色块',table:'表格'}
@@ -67,21 +67,31 @@ export function SelectionLayer({items,number,linked,highlight,quote,apply,fail,i
       set(undefined)
     }else if(region&&(region.box.w<2||region.box.h<2))set(undefined)
   }
-  function quoteOnEnter(event:KeyboardEvent<SVGSVGElement|HTMLInputElement>){
-    if(event.key!=='Enter'||event.defaultPrevented||event.nativeEvent.isComposing||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return
+  function quoteOnEnter(event:KeyboardEvent<SVGSVGElement|HTMLInputElement|HTMLButtonElement>){
+    if(event.key!=='Enter'||event.defaultPrevented||event.nativeEvent.isComposing||event.ctrlKey||event.metaKey||event.altKey)return
     if(!region||!linked||drag.current||moving)return
     event.preventDefault();event.stopPropagation()
-    if(!event.repeat)void reference()
+    if(event.repeat||sending)return
+    const held=new AbortController()
+    const release=()=>held.abort()
+    window.addEventListener('keydown',key=>{
+      if(key.key!=='Enter'||!key.repeat)return release()
+      key.preventDefault();key.stopPropagation()
+    },{capture:true,signal:held.signal})
+    window.addEventListener('keyup',key=>{if(key.key==='Enter')release()},{capture:true,signal:held.signal})
+    window.addEventListener('blur',release,{once:true,signal:held.signal})
+    void reference(event.shiftKey)
   }
-  async function reference(){
+  async function reference(keepSelecting:boolean){
     const canvas=root.current?.parentElement?.querySelector<SVGSVGElement>('svg.draft-canvas')
     if(!region||!canvas||!linked||sending)return
+    root.current?.focus({preventScroll:true})
     send(true)
     try{
       const shot=await capture(canvas,region.box).catch(()=>undefined)
       if(!canvas.isConnected||!root.current)return
       const elements=current.map(describe)
-      quote({key:crypto.randomUUID(),number,box:region.box,elements,label:title,...(excerpt&&{excerpt,start:startOffset,end:startOffset+excerpt.length}),node:node||undefined,shot:shot&&shot.length<1800000?shot:undefined})
+      quote({key:crypto.randomUUID(),number,box:region.box,elements,label:title,...(excerpt&&{excerpt,start:startOffset,end:startOffset+excerpt.length}),node:node||undefined,shot:shot&&shot.length<1800000?shot:undefined},keepSelecting?undefined:root.current)
       set(undefined)
     }catch(error){fail((error as Error).message)}finally{send(false)}
   }
@@ -100,7 +110,7 @@ export function SelectionLayer({items,number,linked,highlight,quote,apply,fail,i
     </svg>
     {region&&!moving&&<div className="element-tools" role="group" aria-label="选区工具" onKeyDown={event=>{if(event.key==='Escape'){root.current?.focus({preventScroll:true});set(undefined)}}}>
       <div className="element-options">
-      <button className="element-quote" aria-label={'引用'+title} aria-keyshortcuts="Enter" disabled={!linked||sending} onClick={()=>void reference()} title="引用到对话 · Enter">{excerpt?'引用选文':current.length>1?'引用 '+title:current.length?'引用':'引用区域'}</button>
+      <button className="element-quote" aria-label={'引用'+title} aria-keyshortcuts="Enter Shift+Enter" disabled={!linked||sending} onKeyDown={quoteOnEnter} onClick={event=>void reference(event.shiftKey)} title="Enter 引用并输入 · 按住 Shift 继续选择">{excerpt?'引用选文':current.length>1?'引用 '+title:current.length?'引用':'引用区域'}</button>
       {single?.kind==='image'&&imageTools(single)}
       {single?.kind==='text'&&<>
         <button aria-pressed={textMode} onClick={()=>{select('');edit(!textMode)}}>选词</button>

@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react'
 import {chooseSourceFiles,lastSourceEdit,mapSourcePages,readStableSource,type Source,type SourceFile} from './source'
 import type {Deck} from './model'
+import {Icon} from './Tools'
 
 type Props={source:Source;draft:Deck;blocked:boolean;apply:(deck:Deck,replace:boolean,followId?:string)=>void;detach:()=>void}
 export function LinkedSource({source,draft,blocked,apply,detach}:Props){
@@ -69,9 +70,9 @@ export function LinkedSource({source,draft,blocked,apply,detach}:Props){
     try{await retry.current(await chooseSourceFiles())}
     catch(err){if(!(err instanceof DOMException&&err.name==='AbortError'))setError(err instanceof Error?err.message:'读取失败')}
   }
-  return <div className="draft-source" aria-label="Markdown 来源">
-    <span role="status">{error?'同步暂停 · '+error:pending?.unmatched?'有页面无法匹配，请核对片号。':pending?.needsReview?'有旧页未匹配，请确认文件中的删页。':pending?'本地和文件均有更改':synced.current.files.map(f=>f.name).join(' + ')+(time?' · '+time:' · 只读关联')}</span>
-    {pending?<button disabled={blocked} onClick={()=>accept(mapSourcePages(pending,choices),true)} title="本地稿会存为版本">采用文件并保留旧稿</button>:
+  return <div className="draft-source" aria-label="Markdown 来源" data-attention={!!(pending||error)}>
+    <span role="status" title={[synced.current.files.map(file=>file.name).join(' + '),time].filter(Boolean).join(' · ')}><Icon name={pending||error?'warning':'link'} size={14}/>{error?'同步暂停 · '+error:pending?.unmatched?'请核对未匹配的片号':pending?.needsReview?'请确认文件中的删页':pending?'本地和文件都有修改':'Markdown 只读关联'}</span>
+    {pending?<button disabled={blocked} onClick={()=>accept(mapSourcePages(pending,choices),true)} title="本地稿会存为版本">采用文件</button>:
       <button disabled={blocked||checking} onClick={()=>void retry.current()}>检查更新</button>}
     {error&&<button disabled={blocked||checking} onClick={()=>void reselect()}>重新选择源文件</button>}
     <button onClick={detach}>{pending?'保留本地并断开':'断开'}</button>

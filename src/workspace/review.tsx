@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
+import {Splitter} from './Splitter'
 import { Button, IconChevronLeftOutlineMedium, IconPlayOutlineRegular, IconStopFillRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { ReportDetail } from '../client/components/SessionsDialog'
 import { createTranslate } from '../client/i18n'
-import { read, stamp, type Line, type Report } from './storage'
+import { read, speechAt, stamp, type Line, type Report } from './storage'
 import { checkReport } from './formats'
+import { Feedback } from './progress'
 import { openSavedDeck, Slide, type SlideDocument } from './slides'
 
 type Entry = {id: string; title: string}
@@ -16,7 +18,8 @@ type Props = {
   current?: Recording
   onReturn: () => void
   onOpen: (id: string) => void
-  onRevise:(id:string,page:number)=>void
+  onRevise:(id:string,page:number,lineId?:string)=>void
+  conversation:boolean
   locked: boolean
   stop?: () => void
   canStop: boolean
@@ -59,7 +62,8 @@ function Waveform({url,position,seek}:{url:string;position:number;seek:(ms:numbe
   </div>
 }
 
-function Transcript({recording,revise}: {recording: Recording;revise?:(page:number)=>void}) {
+type Revision={revise?:(page:number,lineId?:string)=>void;conversation:boolean}
+function Transcript({recording,revise,conversation}: {recording: Recording}&Revision) {
   const player = useRef<HTMLAudioElement>(null)
   const temporary = useRef<string | undefined>(undefined)
   const [position,setPosition] = useState(0)
@@ -67,11 +71,10 @@ function Transcript({recording,revise}: {recording: Recording;revise?:(page:numb
   const [error,setError] = useState('')
   useEffect(() => () => { if (temporary.current) URL.revokeObjectURL(temporary.current) }, [recording.audio])
   const groups = new Map<number, Line[]>()
-  let active: Line | undefined
+  const active=speechAt(recording.lines,position)
   for (const line of recording.lines) {
     if (!groups.has(line.page)) groups.set(line.page, [])
     groups.get(line.page)!.push(line)
-    if (line.begin <= position && (!active || line.begin >= active.begin)) active = line
   }
   const page = active?.page ?? recording.lines[0]?.page ?? 1
   const playable = !!(recording.audio || recording.snapshot)
@@ -95,11 +98,12 @@ function Transcript({recording,revise}: {recording: Recording;revise?:(page:numb
       {playable ? <audio controls aria-label="报告录音" ref={player} preload="metadata" src={recording.audio || undefined}
         onTimeUpdate={e => setPosition(e.currentTarget.currentTime * 1000)} onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}/> : <p className="muted">本场暂无录音</p>}
-      {error && <p role="alert">{error}</p>}
+      <Feedback progress="" error={error} dismiss={()=>setError('')}/>
     </div>
     <section aria-label="录音与发言" className="transcript">
       <header className="review-actions"><h2>发言与追问</h2>
-        {recording.linked&&revise&&<Button size="sm" onClick={()=>revise(page)}>回到本页改稿</Button>}</header>
+        {recording.linked&&revise&&<Button size="sm" onClick={()=>revise(page)}>回到本页改稿</Button>}
+        {conversation&&recording.linked&&revise&&active&&<Button size="sm" onClick={()=>revise(active.page,active.id)}>引用改稿</Button>}</header>
       {!groups.size && <p className="muted">暂无定稿发言</p>}
       {Array.from(groups, ([n,lines]) => <section key={n} className="speech-group" aria-label={'第 '+n+' 页发言'}>
         <h2>第 {n} 页</h2>
@@ -110,13 +114,14 @@ function Transcript({recording,revise}: {recording: Recording;revise?:(page:numb
         </button>)}
       </section>)}
     </section>
+    <Splitter area="review" label="调整课件与发言宽度"/>
     <section className="review-slide" aria-label="发言对应课件">
       <div className="slide"><Slide pdf={recording.pdf} page={page}/></div><small className="meta">第 {page} / {recording.pdf.numPages} 页</small>
     </section>
   </div>
 }
 
-function ArchivedRecording({id,revise}: {id:string;revise?:(page:number)=>void}) {
+function ArchivedRecording({id,revise,conversation}: {id:string}&Revision) {
   const [recording,setRecording] = useState<Recording>()
   const [error,setError] = useState('')
   useEffect(() => {
@@ -135,10 +140,10 @@ function ArchivedRecording({id,revise}: {id:string;revise?:(page:number)=>void})
     return () => { disposed=true; if (audio) URL.revokeObjectURL(audio); void pdf?.destroy() }
   },[id])
   if (error) return <p role="alert">{error}</p>
-  return recording ? <Transcript recording={recording} revise={revise}/> : <p role="status">正在打开记录…</p>
+  return recording ? <Transcript recording={recording} revise={revise} conversation={conversation}/> : <p role="status">正在打开记录…</p>
 }
 
-export function Review({initialId,entries,currentId,current,onReturn,onOpen,onRevise,locked,stop,canStop}: Props) {
+export function Review({initialId,entries,currentId,current,onReturn,onOpen,onRevise,conversation,locked,stop,canStop}: Props) {
   const [chosen,setChosen] = useState(initialId??currentId)
   const [legacy, setLegacy] = useState<Entry[]>([])
   const [archiveError, setArchiveError] = useState('')
@@ -154,7 +159,7 @@ export function Review({initialId,entries,currentId,current,onReturn,onOpen,onRe
   }, [])
   entries = [...entries, ...legacy]
   const entry = entries.find(item => item.id === chosen) ?? entries[0]
-  const revise=entry&&!locked?(page:number)=>onRevise(entry.id,page):undefined
+  const revise=entry&&!locked?(page:number,lineId?:string)=>onRevise(entry.id,page,lineId):undefined
   const oldReport = legacy.some(item => item.id === entry?.id)
   const name = entry?.title ?? ''
   const split = name.lastIndexOf(' · ')
@@ -172,9 +177,9 @@ export function Review({initialId,entries,currentId,current,onReturn,onOpen,onRe
         <Button size="sm" autoFocus aria-label="返回演讲" icon={<IconChevronLeftOutlineMedium/>} onClick={onReturn}/>
       </div>
     </header>
-    {archiveError && <p role="alert">{archiveError}</p>}
+    <Feedback progress="" error={archiveError} dismiss={()=>setArchiveError('')}/>
     {entry && oldReport ? <ReportDetail key={entry.id} id={entry.id} t={legacyTranslate}/> : !entry ? <p className="muted">暂无演讲记录</p> : entry.id === currentId && current
-      ? <Transcript key={entry.id} recording={current} revise={revise}/> : <ArchivedRecording key={entry.id} id={entry.id} revise={revise}/>}
+      ? <Transcript key={entry.id} recording={current} revise={revise} conversation={conversation}/> : <ArchivedRecording key={entry.id} id={entry.id} revise={revise} conversation={conversation}/>}
   </section>
 }
 

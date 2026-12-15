@@ -69,7 +69,7 @@ export const Slide=memo(function Slide({pdf, page}: {pdf: SlideDocument; page: n
     const sheet=layout(pdf.draft,page-1)
     return <div className="coach-draft-slide">
       <Preview playable deck={pdf.draft} index={page-1} sheet={sheet}/>
-      {sheet.errors.length>0&&<small role="alert">本页需调整 · {sheet.errors[0]}</small>}
+      {sheet.errors.length>0&&<small className="slide-warning" title={sheet.errors.join('\n')}>{sheet.errors[0]}</small>}
     </div>
   }
   return 'model' in pdf ? <OfficePage model={pdf.model} page={page}/> : <PdfPage pdf={pdf} page={page}/>

@@ -118,6 +118,10 @@ flowchart LR
 
 ## 关键数据流
 
+### 分区布局
+
+制作、试讲和回听共用 `src/workspace/Splitter.tsx`。制作调节预览高度，宽屏试讲和回听调节左右栏宽度。比例按 `ppt-split:editor`、`ppt-split:presenter`、`ppt-split:review` 分别保存在本机 `localStorage`，不写入项目或历史版本。双击或按 Enter 清除对应偏好。
+
 ### 试讲录音 → 字幕 → 追问
 
 录音期间约每 15 秒尝试保存 WAV 与报告，`interrupted` 标记在正常结束时清除。异常中断后可回听最后一次成功保存的录音。
@@ -128,6 +132,8 @@ flowchart LR
 4. 研读异步进行：经 `agent.ts` 建独立 DSH 会话，模型用只读 `coach_sources` 工具 search/read/submit（≤16 次调用、90 s）。每条结论必须携带能在来源逐字定位的引文，再由独立核查 agent 放行（每条一次、40 s），不通过即丢弃或标待复核。
 
 ### 会话改稿
+
+`src/workspace/launcher.ts` 以 `keepMounted: true` 注册右栏标签。`src/studio/Conversation.tsx` 区分临时隐藏和关闭：切到图片或文档时保留当前会话的关联与待发引用，关闭面板或显式解绑时释放关联。保留挂载不扩大授权范围，也不跳过发送时的版本检查。
 
 1. `agent/pre-step` 处理用户消息后，当前会话可调用 `ppt_studio.open` 或 `create`，无需已绑定的页面。会话标题栏在智能体运行期间领取请求并打开本会话右栏。新建只创建独立项目，目录模式使用 DSH 的 workingDirectory、fs 服务核对工作区边界，图片在浏览器解码。
 2. 右栏通过 `studio-focus` 关联项目、草稿版本和页码范围。发送时冻结允许读取的文字和片号。原有 `context/edit/propose` 处理绑定页，`outline/read/batch` 处理授权范围。整稿授权才可调整结构和全稿属性。更换项目、范围、版本或解绑会撤销旧引用。
