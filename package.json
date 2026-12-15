@@ -49,6 +49,7 @@
     "clean": "node scripts/clean.mjs",
     "test": "pnpm run build:prompts && pnpm run build:client && node --test tests/*.test.mjs",
     "check": "pnpm run prompts:check && pnpm run typecheck && pnpm test",
+    "check:desktop": "pnpm run build && node scripts/check-desktop.mjs",
     "feedback:triage": "node scripts/feedback-triage.mjs",
     "feedback:check": "node scripts/feedback-triage.mjs --strict",
     "perf:show": "node scripts/perf.mjs show",

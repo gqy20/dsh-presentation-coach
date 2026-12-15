@@ -545,6 +545,7 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
   const [exporting,showExport]=useState('')
   const exportingRef=useRef(false)
   const [exportError,setExportError]=useState('')
+  useSessionWork(session,'export',exporting||(exportError?'导出未完成':''),exporting?'running':'attention')
   const live=useRef(true)
   const scopeNow=useRef(grant)
   scopeNow.current=grant

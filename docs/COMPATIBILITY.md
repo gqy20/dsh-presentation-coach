@@ -6,12 +6,13 @@
 
 | 环境 | 状态 | 说明 |
 |---|---|---|
+| DSH 桌面 0.3.0-rc.2（Windows x64） | 隔离实测（2026-12-15） | 桌面与运行时清单均为 rc.2，Node 24.22.3。回环模拟模型通过真实会话打开右栏、新建 20 页、批改第 5～12 页、定位第 12 页并触发 PPTX 下载。未测试真实模型、账户登录与麦克风。 |
 | DSH 桌面 0.3.0-rc.1（Windows） | 已验证（0.3.0 发布时） | 会话面板活动、右栏改稿、原生研读、凭据服务均在此版本验收 |
 | DSH Web（本机 Chrome / Edge） | 已验证基础流程 | 文件选择依赖宿主支持；测量脚本用 1440 × 900 窗口 |
 | 0.3 之前的旧宿主 | 兼容降级 | 无会话面板时右栏仍可确认改稿；不消费样式 meta 的渲染器由 launcher 回退注入 link（`--coach-styles-loaded` 探测）；旧版报告仅存课件名与页数，单独标明未经逐条核查 |
 | 更早 DSH 版本 | 部分兼容 | `host/*.mjs` 仅保留旧报告回听；旧 ASR、文字追问/研读路由已移除，未做回归 |
 
-隔离桌面验收通过 `scripts/desktop-harness.mjs` 启动：隐藏 `welcome.html` 欢迎/登录窗口并调用 `window.dshWelcome.skip()`，然后等待 `dsh-app://app` 主窗口。该行为绑定 DSH 0.3.0-rc.1；升级宿主后需重新确认，否则本地检查会每次弹出登录界面。
+运行 `pnpm run check:desktop` 进行隔离桌面检查。rc.1 和 rc.2 均支持通过 `window.dshWelcome.skip()` 进入工作区。已进入主窗口时跳过欢迎页等待。不要以模型选择器的文字判断就绪，首次加载工作区还需等输入框变为可编辑。验收时检查可见主画布和当前页码，避免误选隐藏的缩略图。
 
 浏览器 bundle 目标 chrome120（宿主 Node 侧 node22），使用 `@scope`、容器查询与 `:has`；AudioWorklet、IndexedDB、`crypto.subtle` 为必需能力。
 

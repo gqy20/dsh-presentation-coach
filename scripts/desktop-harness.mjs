@@ -6,8 +6,7 @@
  * before it is shown and call DSH's own `dshWelcome.skip()` so the main
  * `dsh-app://app` window becomes ready without a visible login prompt.
  *
- * This mirrors the harness used by dsh-figure-workbench and is tied to the
- * DSH 0.3.0-rc.1 welcome implementation. Re-check it after a host upgrade.
+ * Tested against the Windows DSH 0.3.0-rc.1 and rc.2 welcome bridge.
  */
 import { _electron } from 'playwright-core'
 import { mkdir } from 'node:fs/promises'
@@ -42,9 +41,10 @@ export async function waitForWindow(app, predicate, timeout = 15000) {
 }
 
 export async function skipWelcome(app, timeout = 15000) {
-  const welcome = await waitForWindow(app, page => page.url().includes('welcome.html'), timeout)
-  if (!welcome) return false
-  await welcome.waitForFunction(() => typeof window.dshWelcome?.skip === 'function', { timeout: 15000 })
+  const welcome = await waitForWindow(app, page =>
+    page.url().includes('welcome.html') || page.url().startsWith('dsh-app://app'), timeout)
+  if (!welcome?.url().includes('welcome.html')) return false
+  await welcome.waitForFunction(() => typeof window.dshWelcome?.skip === 'function', undefined, { timeout })
   await welcome.evaluate(() => window.dshWelcome.skip())
   return true
 }
@@ -58,18 +58,19 @@ export async function assertWelcomeHidden(app) {
   if (visible) throw new Error('欢迎/登录窗口仍然可见')
 }
 
-/** Wait for the main app window and its model selector, not the welcome page. */
+/** A configured model and a non-Chinese locale both change the model selector. */
 export async function waitForMain(app, timeout = 60000) {
   const started = Date.now()
   while (Date.now() - started < timeout) {
     const main = app.windows().find(page => page.url().startsWith('dsh-app://app'))
     if (main) {
-      const ready = await main.getByText('请选择模型', { exact: true }).first().isVisible().catch(() => false)
+      const ready = await main.locator('[data-composer-input]:visible, [data-presentation-coach]:visible').first().isVisible().catch(() => false)
       if (ready) return main
     }
     await new Promise(resolve => setTimeout(resolve, 250))
   }
-  return app.windows().find(page => page.url().startsWith('dsh-app://app'))
+  const version = await app.evaluate(({app}) => app.getVersion())
+  throw new Error(`DSH ${version} 主窗口在 ${timeout} ms 内未就绪，请检查桌面入口与插件加载状态`)
 }
 
 export async function launchDesktop({
@@ -95,7 +96,12 @@ export async function launchDesktop({
     },
     timeout,
   })
-  await hideWelcomeWindow(app)
-  await skipWelcome(app)
-  return app
+  try {
+    await hideWelcomeWindow(app)
+    await skipWelcome(app)
+    return app
+  } catch (error) {
+    await app.close().catch(() => {})
+    throw error
+  }
 }
