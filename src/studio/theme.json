@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "palettes": {
+    "academic": [
+      "204A77",
+      "DDE6EF",
+      "17273B",
+      "6D87A0"
+    ],
+    "jade": [
+      "006A70",
+      "E1EBEA",
+      "173D41",
+      "479FA1"
+    ],
+    "indigo": [
+      "354D95",
+      "E9EDFA",
+      "182752",
+      "6379B5"
+    ]
+  },
+  "typography": {
+    "font": "Microsoft YaHei",
+    "code": "Consolas",
+    "title": 41,
+    "heading": 31,
+    "body": 27,
+    "conclusion": 29,
+    "table": 26,
+    "small": 22,
+    "cover": 102,
+    "divider": 56,
+    "discussion": 43,
+    "page": 18,
+    "serif": "Noto Serif SC",
+    "sans": "思源黑体 CN",
+    "latin": "Georgia",
+    "lesson": "A54E23",
+    "bodyInk": "263C40",
+    "editor": {
+      "background": "172731",
+      "bar": "243944",
+      "highlight": "21444C",
+      "ink": "EDF4F7",
+      "accent": "76E2CE",
+      "muted": "9DB3C1"
+    },
+    "margin": 84,
+    "top": 130,
+    "bottom": 640,
+    "ink": "192E33",
+    "muted": "50666A"
+  },
+  "academic": {
+    "ink": "16283D",
+    "margin": 64,
+    "coverTitle": 50,
+    "title": 40,
+    "coverBody": 28,
+    "figureBody": 24,
+    "body": 30,
+    "figureGap": 6,
+    "gap": 12,
+    "columnGap": 24,
+    "rowGap": 16,
+    "captionInk": "40546C",
+    "tableLine": "BAC9D7"
+  },
+  "standard": {
+    "title": 42,
+    "coverTitle": 60,
+    "coverGap": 6,
+    "points": [
+      [32, 27],
+      [32, 16],
+      [30, 14],
+      [28, 10],
+      [26, 8],
+      [24, 6]
+    ],
+    "figure": [
+      [26, 23],
+      [25, 14],
+      [24, 9]
+    ]
+  }
+}

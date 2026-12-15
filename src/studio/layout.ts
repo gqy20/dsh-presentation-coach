@@ -2,7 +2,7 @@ import { validLink, footerOf, numbers, sectionPattern, lines, noteSeconds, type 
 
 // Same 1280×720 coordinate space and academic palette as Harness Lab courses/pptx/spec.json.
 // All geometry, including wrapping, is shared by the SVG and editable PPTX painters.
-import { palettes, typography, units, wrap, type Element } from './geometry'
+import { palettes, standard, typography, units, wrap, type Element } from './geometry'
 import {drawAcademic} from './academic'
 import {paperKinds} from './course'
 import { drawCourse } from './course-layout'
@@ -52,17 +52,17 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
     const labelX=76+Math.ceil(units(section)*40)+24
     label(section,76,61,labelX-76,40,'8CDED4',true)
     label(deck.name,labelX,73,1200-labelX,24,'B7E3DF',true)
-    const bottom=206+block(p.title||'填写封面标题',72,206,1120,60,2,'FFFFFF',true)
+    const bottom=206+block(p.title||'填写封面标题',72,206,1120,standard.coverTitle,2,'FFFFFF',true)
     let y=Math.max(406,bottom+26)
     for(const text of body){
       if(y>558){errors.push('封面副标题过长');break}
-      y+=block(text,76,y,1100,30,Math.max(1,Math.floor((601-y)/41)),'E1EBEA')+(p.paragraphGap??6)/.75
+      y+=block(text,76,y,1100,30,Math.max(1,Math.floor((601-y)/41)),'E1EBEA')+(p.paragraphGap??standard.coverGap)/.75
     }
   }else{
     rect(68,59,9,50,accent)
-    const numberWidth=Math.ceil(units(section)*42)+20
-    label(section,100,55,numberWidth,42,accent,true)
-    block(p.title||'填写页面标题',100+numberWidth,55,1110-numberWidth,42,2,ink,true)
+    const numberWidth=Math.ceil(units(section)*standard.title)+20
+    label(section,100,55,numberWidth,standard.title,accent,true)
+    block(p.title||'填写页面标题',100+numberWidth,55,1110-numberWidth,standard.title,2,ink,true)
     if(!body.length && p.layout!=='figure')errors.push('请填写正文')
     if(p.layout==='compare'){
       if(body.length!==2)errors.push('对照版式需要两行正文，分别对应左右栏')
@@ -92,7 +92,7 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
       const x=fig?752:76, w=fig?457:1128
       // First reduce the vertical gaps, then use a smaller body size for dense source pages.
       // If no readable option fits we reject the export, without shortening the source.
-      const options=fig?[[26,23],[25,14],[24,9]]:[[32,27],[32,16],[30,14],[28,10],[26,8],[24,6]]
+      const options=fig?standard.figure:standard.points
       const measure=([size,defaultGap]:number[])=>{
         const gap=p.paragraphGap===undefined?defaultGap:p.paragraphGap/.75
         if(p.textSize)size=p.textSize/.75

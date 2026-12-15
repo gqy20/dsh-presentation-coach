@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 新增仓库命令 `ppt-coach check/build`，无需启动 DSH 即可检查源稿、生成 PPTX。默认主题参数集中到 `src/studio/theme.json`。
+
 - 支持授权目录双向同步，源稿与导出分离，冲突暂停写入。新增渲染版本、差异摘要、只读 Git 分支查看和本地素材清理。
 - 支持批量更新页面来源及单页 MP4 / MP3，PPTX 内嵌媒体，PDF 使用静态标识。
 

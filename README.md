@@ -116,6 +116,17 @@ PPT 和 PDF 分别缓存。后台生成时仍可编辑，切换项目或改稿�
 
 当前工作区在 DSH 桌面配置的 IndexedDB 中保存报告、放映页、原课件、讲稿、音频、文献原件、提取文本、规则和核查记录。重开新报告时复验材料与规则的 SHA-256。校验失败时仍可在记录中回听。此前版本保存在 `<DSH_HOME>/talk-lab/` 的报告和录音仍可从同一桌面配置的「记录」查看。旧报告仅保存了课件名称与页数，未附带原稿。
 
+## 命令行检查与生成
+
+在插件仓库运行，首次使用或修改引擎、主题后先执行 `pnpm install` 和 `pnpm run build`。无需启动 DSH，也不调用模型。
+
+```sh
+pnpm run ppt-coach check ./lesson --json
+pnpm run ppt-coach build ./lesson --out ./dist/lesson.pptx
+```
+
+输入可以是 Markdown、项目 JSON 或含 `slides.md` 的目录。课程稿可配同目录的 `script.md`。使用 `../assets/` 等共享素材时，显式加 `--root ./courses` 指向源稿目录的父目录。仅解析受支持的本地素材，缺图或校验失败返回非零退出码。`check` 不写文件，提醒不阻止生成；`build` 默认写到当前目录的 `dist/`，不会覆盖同名文件。PDF 仍从右栏导出。
+
 ## 排障日志
 
 宿主在 `<DSH_HOME>/talk-lab/logs/` 写入 JSONL 日志，默认 `info`，记录语音、追问、研读、导入、导出和路由失败。需要定位问题时，设置 `COACH_LOG_LEVEL=debug` 后重启 DSH。开发者可运行 `pnpm run logs:show -- --home <DSH_HOME> --level debug --last 200` 查看最近日志，或用 `pnpm run logs:tail -- --home <DSH_HOME> --follow` 跟随。失败请求带 `x-coach-request-id`，日志按同一 ID 检索。日志会脱敏，不含密钥、音频、转写或完整对话；详见 [docs/LOGGING.md](docs/LOGGING.md)。

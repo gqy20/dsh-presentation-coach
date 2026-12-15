@@ -143,7 +143,7 @@ export async function archive(files:File[]){
   return zip.generateAsync({type:'blob',compression:'STORE'})
 }
 
-type Job={deck:Deck;sheets:Sheet[];previous?:Blob;changed?:number[];pdf:boolean}
+export type Job={deck:Deck;sheets:Sheet[];previous?:Blob;changed?:number[];pdf:boolean}
 export async function compile(job:Job){
   const {deck,sheets,previous,changed}=job
   let buffer:ArrayBuffer
@@ -173,12 +173,4 @@ export async function compile(job:Job){
     pdfSource=await zip.generateAsync({type:'arraybuffer',compression:'DEFLATE'})
   }
   return {buffer,pdfSource}
-}
-if(typeof document==='undefined'&&typeof self!=='undefined'){
-  self.onmessage=async({data}:MessageEvent<Job>)=>{
-    try{
-      const result=await compile(data)
-      self.postMessage(result,{transfer:result.pdfSource?[result.buffer,result.pdfSource]:[result.buffer]})
-    }catch(e){self.postMessage({error:e instanceof Error?e.message:'无法生成演示文稿'})}
-  }
 }

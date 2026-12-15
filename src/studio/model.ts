@@ -1,6 +1,5 @@
 import {renderer} from './renderer'
 import {clipType,clipData} from './clips'
-import type { Line, Report } from '../workspace/storage'
 import { classify, courseDraft, courseMetadata, paperKinds, type Course } from './course'
 
 export const layouts = { cover:'封面', points:'要点', compare:'对照', figure:'图文', course:'课程' }
@@ -142,17 +141,11 @@ export function mergeDecks(local:Deck, saved:Deck, choices:Record<string,'local'
   if(!pages.length||pages.length>maxPages)throw Error('合并结果须有 1 至 100 页')
   return {...local,pages,...((saved.assets||local.assets)&&{assets:{...saved.assets,...local.assets}})}
 }
-export function feedback(report:Report|undefined, projectId:string, pageId:string):Line[] {
-  const b=report?.studio
-  if(!b || b.project!==projectId) return []
-  return report!.lines.filter(l=>b.pages[l.page-1]===pageId)
+export function isCourse(text:string){return /<!--\s*L\d+-P/.test(text)}
+export function parseSource(text:string,script='',fallback='汇报'){
+  return isCourse(text)?fromCourse(text,script):parseMarkdown(text,fallback)
 }
-export function suggestions(speech:Line[]) {
-  return speech.flatMap(l=>l.checks?.flatMap(c=>
-    c.status==='supports' && c.evidence.length && c.text.trim() ?
-      [{text:c.text, origin:l.question, evidence:c.evidence.map(e=>e.id+' · '+e.quote).join('\n')}] : []
-  )??[])
-}
+
 export function changePage(deck:Deck, p:Page, next:Page[]): Deck {
   const idx=deck.pages.findIndex(item=>item.id===p.id)
   if(idx<0) throw Error('原页已变动，请重新选择')

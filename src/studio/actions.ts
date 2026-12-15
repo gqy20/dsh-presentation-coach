@@ -1,9 +1,9 @@
-import { type Deck, type Page, type Picture, type Project, normalizePage, blank, fromCourse, parseBackup, parseMarkdown } from './model'
+import { type Deck, type Page, type Picture, type Project, normalizePage, blank, parseSource, isCourse, parseBackup, parseMarkdown } from './model'
 
 import type { Sheet } from './layout'
 import { storeProject } from './library'
 import {readClip} from './clips'
-import {assetPath,imageLimits} from './media'
+import {assetPath,loadAssets,validateSvg} from './media'
 export {assetPath} from './media'
 
 const relative=(file:File)=>file.webkitRelativePath?.split('/').slice(1).join('/')||file.name
@@ -14,26 +14,7 @@ export function courseFolders(files:File[]){
 }
 
 export async function attachImages(deck:Deck,lookup:(ref:string)=>File|undefined,strict=false){
-  const assets:Record<string,Picture>=Object.assign(Object.create(null),deck.assets)
-  let bytes=0
-  for(const [ref,limit] of imageLimits(deck)){
-    const file=lookup(ref)
-    if(!file){
-      if(strict&&!assets[ref])throw Error('缺少配图，请核对源稿目录')
-      continue
-    }
-    try{assets[ref]=limit?await picture(file,limit):await readClip(file)}catch(error){
-      if(!limit)throw error
-      if(strict)throw Error('无法解码课程配图：'+ref+'（'+(error instanceof Error?error.message:'格式错误')+'）')
-      if(error instanceof DOMException&&error.name==='AbortError')throw error
-      continue
-    }
-    bytes+=assets[ref].data.length
-    if(bytes>35e6)throw Error('素材合计过大，请缩小后重试')
-  }
-  const pages=deck.pages.map(page=>page.imageRef&&assets[page.imageRef]&&!page.picture?
-    {...page,picture:assets[page.imageRef]}:page)
-  return {...deck,assets,pages}
+  return loadAssets(deck,lookup,(file,limit)=>limit?picture(file,limit):readClip(file),strict)
 }
 
 export async function readProject(files:File[],folder=''){
@@ -43,9 +24,9 @@ export async function readProject(files:File[],folder=''){
   const script=byPath.get(prefix+'script.md')
   if(slides && slides.size<=2e6 && (!script||script.size<=2e6)){
     const md=await slides.text()
-    const course=/<!--\s*L\d+-P/.test(md)
+    const course=isCourse(md)
     if(course||!script){
-      const deck=course?fromCourse(md,await script?.text()??''):parseMarkdown(md)
+      const deck=parseSource(md,await script?.text())
       return attachImages(deck,ref=>{
         const path=assetPath(folder,ref)
         return path?byPath.get(path):undefined
@@ -60,8 +41,7 @@ export async function readProject(files:File[],folder=''){
 
 async function svgImage(file:File){
   const text=await file.text()
-  if(/<!DOCTYPE|<!ENTITY|<\s*(?:script|foreignObject|iframe|image|animate|set)\b|@import|\bon\w+\s*=|(?:href\s*=\s*|url\()\s*['"]?(?!['"#\s])/i.test(text))
-    throw Error('SVG 不能包含脚本或外部资源')
+  validateSvg(text)
   const image=new Image()
   const url=URL.createObjectURL(new Blob([text],{type:'image/svg+xml'}))
   try{

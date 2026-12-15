@@ -2,6 +2,12 @@
 
 面向接手开发的工程师，描述当前实现的实际结构。行为约定见 [DESIGN.md](DESIGN.md) 与根目录 `AGENTS.md`，运行环境见 [COMPATIBILITY.md](COMPATIBILITY.md)。源码路径均相对仓库根目录。
 
+## 制作引擎与适配层
+
+- `src/studio/compiler.ts` 是无 React、DSH 和 Worker 注册副作用的编译入口，复用模型、素材加载、排版检查与 PPTX 导出。`worker.ts` 注册消息并重导出编译接口。`scripts/ppt-coach.mjs` 在 Node 中加载同一份构建产物，文件读取与 sharp 解码仅在 CLI 侧执行。SVG 文字受本机字体与栅格器影响，检查不代表 PowerPoint 实际观感。
+- `theme.json` 在构建时提供调色板、课程字体和边距、常规字号回退档位、学术图文间距；改变排版默认值时同步递增 version。页面显式样式优先。
+- `Studio.tsx` 组合编辑器和交互。`useProjectDraft` 管理保存、恢复和冲突，`useFolderSync` 管理目录监听与切换，`useStudioAgent` 校验会话候选，`useStudioExport` 管理导出缓存、权限复查及交付。试讲反馈映射位于 `rehearsal.ts`，不进入编译器。
+
 ## 两半与入口
 
 插件分为宿主（Node）与浏览器（React）两半，靠 DSH 的 webServer 路由通信。
@@ -62,7 +68,7 @@ flowchart LR
 |---|---|---|
 | `client.js` | `src/workspace/launcher.ts`（CJS，react 外部化） | 浏览器主 bundle，`wrap.mjs` 包成 Loader factory 并内联样式 |
 | `host.cjs` | `src/workspace/host.ts`（node22，ws 外部化） | 0.3 宿主路由：语音、追问、研读、导入、静态资源 |
-| `studio.js` | `src/studio/export.ts`（ESM） | 浏览器生成可编辑 PPTX；桌面 PDF 转换前生成不含讲稿的临时 PPTX |
+| `studio.js` | `src/studio/worker.ts`（ESM） | 浏览器生成可编辑 PPTX；桌面 PDF 转换前生成不含讲稿的临时 PPTX |
 | `pdf-export.js` | `src/studio/pdf-export.ts`（ESM） | Web 或桌面转换失败时按需加载，逐页绘制 2560 × 1440 画布并用 pdf-lib 合成图片版 PDF |
 | `pdf.js` / `worker.mjs` | `src/workspace/pdf-engine.ts` / pdfjs-dist | PDF 文本提取 |
 | `client.css` | workspace + studio 两份 CSS 拼接 | 随 bundle meta 安装，旧宿主由 launcher 回退 link |

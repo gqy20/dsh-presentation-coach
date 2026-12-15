@@ -1,9 +1,13 @@
-import {openDirectory,saveDirectory,pickRoot,gitHead,outputFiles,type Directory} from './directory'
+import {openDirectory,pickRoot,gitHead,type Directory} from './directory'
 import {changes,prune} from './project-files'
-import {clipData,readClip} from './clips'
-import {lastSourceEdit} from './source'
+import {readClip} from './clips'
+import {feedback,suggestions} from './rehearsal'
+import {useProjectDraft,message} from './useProjectDraft'
+import {useStudioAgent,type Proposal} from './useStudioAgent'
+import {useStudioExport} from './useStudioExport'
+import {useFolderSync} from './useFolderSync'
 import {MultiExport} from './MultiExport'
-import {startMetric,measured} from './performance'
+import {startMetric} from './performance'
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { LinkedSource } from './LinkedSource'
 import { chooseSource,readSource,type Source } from './source'
@@ -11,24 +15,23 @@ import { Hints } from '../workspace/Home'
 import { Feedback, useSessionWork, type FeedbackProps } from '../workspace/progress'
 import { ExportMenu,FileMenu,Icon,Tool } from './Tools'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { useConversation,textOf,type Session } from './Conversation'
-import { cleanAssets,read, remove, save, stamp, type Report } from '../workspace/storage'
-import { packPending, pendingKey, sameDeck, unpackPending } from '../workspace/formats'
-import { createProject, projects, getProject, Conflict } from './library'
+import type {Session} from './Conversation'
+import {cleanAssets,stamp,type Report} from '../workspace/storage'
+import {createProject,projects,getProject} from './library'
 import {
   type Page, type Deck, type Project, type Binding, type Layout,
-  themes,footers,footerOf,paragraphGaps,pageFonts,layouts,blank,empty,bind,duration,splitPage,lines,noteSeconds,feedback,suggestions,diffDecks,mergeDecks,
-  parseMarkdown,checkedPage,heading,sectionPattern,continuation,checkpoint,changePage,markdown,maxPages,uid
+  themes,footers,footerOf,paragraphGaps,pageFonts,layouts,blank,empty,bind,duration,splitPage,lines,noteSeconds,diffDecks,
+  heading,continuation,checkpoint,changePage,markdown,maxPages,uid
 } from './model'
 import { layout, draftPlanner } from './layout'
 import { PageOutline } from './PageOutline'
 import { Preview } from './Preview'
-import { downloadSource,newDraft, readProject, courseFolders, attachImages, download, ExportCache, type OutputFormat, picture, DraftQueue } from './actions'
+import { downloadSource,newDraft, readProject, courseFolders, attachImages, download, picture } from './actions'
 import { classify, courseKinds, paperKinds, type Reference } from './course'
 import {assetId} from './assets'
 import { ScopePicker, type Grant } from './Scope'
-import { acknowledge, useStudioPanel } from './launch'
-import { applyBatch, checkDeck, type Access } from './batch'
+import { useStudioPanel } from './launch'
+import { checkDeck } from './batch'
 
 type Props={
   projectId?:string
@@ -44,8 +47,6 @@ type Props={
   current?:Deck
   initial:number
 }
-type Proposal={deck:Deck;index:number;count:number;reason:string;detail?:string;native?:boolean;batch?:number[];followId?:string}
-function message(err:unknown){return err instanceof Error ? err.message : String(err)}
 // These are already visible as field placeholders; keep them for export blocking,
 // but do not repeat them under the preview.
 function redundantNotice(text:string){return /(^| · )(请填写标题|请填写正文|请填写项目名)$/.test(text)}
@@ -231,16 +232,10 @@ type EditorProps=Props & {
 }
 function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedbackEnabled,onFeedbackChange,p:initial,initial:position,report,link,onClose,onRehearse,busy,picker,onSaved,run,generated,blocked,feedbackProps}:EditorProps){
   const bodyId=useId()
-  const [p,set]=useState(initial)
-  const directory=useRef(folder)
-  const [folderName,showFolder]=useState(folder?.root.name)
-  const [syncError,syncFail]=useState('')
-  const [branch,showBranch]=useState('')
-  const [incoming,reviewDirectory]=useState<Directory>()
-  const writing=useRef(Promise.resolve())
-  const [queue]=useState(()=>new DraftQueue(initial))
-  const [id,select]=useState(()=>link?.project===p.id && p.draft.pages.some(s=>s.id===link.pages[position-1])?
-    link.pages[position-1]:p.draft.pages[0].id)
+  const state=useProjectDraft(initial,folder,onSaved,link,position)
+  const {p,set,current,persisted,id,select,queue,confirmation,setConfirmation,applied,undo,remember,redo,forward,
+    saveStatus,saveError,pendingSave,fail,conflict,choices,pick,settle,change,flush,
+    directory,folderName,branch,showBranch,incoming,reviewDirectory,syncDraft,syncError}=state
   const fields=useRef<HTMLDivElement>(null)
   useEffect(()=>{
     if(session)return
@@ -248,8 +243,6 @@ function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedba
   },[id,session])
   const [tab,setTab]=useState<'edit'|'review'|'versions'>(report?.studio?.project===initial.id?'review':'edit')
   const [proposal,preview]=useState<Proposal>()
-  const [compare,setCompare]=useState<'prior'|'next'|'both'>('next')
-  const [generation,reset]=useState(0)
   const [grant,setGrant]=useState<Grant>({scope:generated?'all':'page'})
   const [expanded,expand]=useState(!session||report?.studio?.project===initial.id)
   useEffect(()=>{
@@ -268,18 +261,6 @@ function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedba
     observer.observe(panel)
     return ()=>observer.disconnect()
   },[session,expanded,proposal])
-  const [saveStatus,status]=useState<'已保存'|'保存中…'|'未保存'>('已保存')
-  const [saveError,fail]=useState('')
-  const [conflict,resolveConflict]=useState<{saved:Project;local:Project;base:Deck}>()
-  const [choices,pick]=useState<Record<string,'local'|'saved'>>({})
-  const [confirmation,setConfirmation]=useState<{text:string;applied?:boolean}>()
-  const applied=confirmation?.applied?confirmation.text:''
-
-  const [undo,remember]=useState<Deck[]>([])
-  const [redo,forward]=useState<Deck[]>([])
-  const current=useRef(p)
-  const persisted=useRef(p)
-  const timeout=useRef<ReturnType<typeof setTimeout>|undefined>(undefined)
   const draft=p.draft, idx=Math.max(0,draft.pages.findIndex(s=>s.id===id)), page=draft.pages[idx]
   const speech=feedback(report,p.id,page.id)
   const checks=suggestions(speech)
@@ -327,190 +308,14 @@ function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedba
     return ()=>clearTimeout(timer)
   },[confirmation])
   useSessionWork(session,'candidate',proposal?proposal.reason+' · 改稿待确认':'','attention')
-  const pendingSave=saveStatus!=='已保存'
   blocked.current=!!incoming||!!syncError||pendingSave||!!proposal||!!conflict
-  const revision=useMemo(()=>uid(),[draft,generation,grant])
-  const snapshots=useMemo(()=>grant.scope==='page'?undefined:draft.pages.flatMap((item,index)=>
-    grant.scope==='all'||grant.ids?.includes(item.id)?[{...textOf(item),number:index+1,section:sections[index],
-      clip:item.clip,course:item.course,source:item.source,hasPicture:!!item.picture||!!item.course?.images.some(image=>image.role==='figure')}]:[]),[draft,grant,sections])
-  const selectedIndex=proposal?.native?proposal.index:
-    grant.scope==='selected'&&!grant.ids?.includes(page.id)&&snapshots?.length?snapshots[0].number-1:idx
-  const active=draft.pages[selectedIndex]
-  const access:Access={scope:grant.scope,numbers:snapshots?.map(row=>row.number)??[selectedIndex+1]}
-  const binding=useConversation(session,{
-    scope:grant.scope,snapshots,theme:draft.theme,footer:footerOf(draft),
-    project:p.id,revision,pageId:active.id,index:selectedIndex,total:draft.pages.length,section:sections[selectedIndex],
-    name:draft.name,page:textOf(active),clip:active.clip,course:active.course,hasPicture:!!active.picture||!!active.course?.images.some(item=>item.role==='figure'),source:active.source,autoApply,feedback:feedbackEnabled,
-    candidate:proposal?.native?proposal.deck.pages.slice(proposal.index,proposal.index+proposal.count).map(textOf):undefined,
-    remarks:tab==='review'?feedback(report,p.id,active.id).slice(-6).map(l=>[l.text,l.question,...suggestions([l]).map(c=>c.text)].filter(Boolean).join(' · ')).join('\n'):undefined
-  },busy||!!incoming||!!syncError||pendingSave||!!proposal?.batch||!!(proposal&&!proposal.native)||!access.numbers.length||!sectionPattern.test(sections[selectedIndex]),answer=>{
-    if(answer.batch&&answer.receipt&&session){
-      void acknowledge(session.sessionId,answer.receipt,async()=>{
-        if(answer.project!==p.id||answer.revision!==revision||current.current!==p||busy||pendingSave||proposal||
-          answer.access?.scope!==access.scope||answer.access.scope!=='page'&&answer.access.numbers.join()!==access.numbers.join()||
-          draft.pages[answer.index]?.id!==answer.pageId)
-          throw Error('项目、版本或授权范围已变化，请重新发送')
-        if(answer.format){
-          if(access.scope!=='all')throw Error('需要整份项目授权')
-          return output(answer.format,true)
-        }
-        const imported:NonNullable<Deck['assets']>=Object.create(null)
-        if(answer.media)for(const [ref,bytes] of Object.entries(answer.media)){
-          if(!bytes)throw Error('没有找到配图')
-          if(/\.mp[34]$/i.test(ref)){imported[ref]=clipData(ref,bytes);continue}
-          const type=/\.png$/i.test(ref)?'image/png':/\.svg$/i.test(ref)?'image/svg+xml':'image/jpeg'
-          imported[ref]=await picture(new File([Uint8Array.from(atob(bytes),char=>char.charCodeAt(0))],ref,{type}),1800)
-        }
-        if(!live.current||current.current!==p||scopeNow.current!==grant||autoNow.current!==autoApply)throw Error('项目或权限已变化，请重新发送')
-        const {deck,followId}=await measured('batch',async()=>applyBatch(draft,answer.batch!,access.scope==='page'?{scope:'page',numbers:[answer.index+1]}:access,answer.media?imported:undefined),p.id,draft)
-        const allPages=draft.name!==deck.name||draft.theme!==deck.theme||draft.footer!==deck.footer||draft.pages.length!==deck.pages.length
-        const batch=Array.from({length:Math.max(deck.pages.length,draft.pages.length)},(_,index)=>index)
-          .filter(index=>allPages||draft.pages[index]!==deck.pages[index])
-        if(!batch.length)throw Error('本次提交没有变化')
-        const detail=[draft.name!==deck.name&&'项目名 · '+deck.name,draft.theme!==deck.theme&&'主题 · '+themes[deck.theme],
-          draft.footer!==deck.footer&&'页脚 · '+footers[footerOf(deck)],answer.batch!.insert?.length&&'新增 '+answer.batch!.insert.length+' 页',
-          answer.batch!.delete?.length&&'删除原第 '+answer.batch!.delete.join('、')+' 页',answer.batch!.order&&'调整顺序',
-          answer.batch!.updates?.length&&'改写原第 '+answer.batch!.updates.map(item=>item.number).join('、')+' 页'].filter(Boolean).join('　')
-        const result:Proposal={deck,index:0,count:deck.pages.length,reason:'批量改稿 · '+deck.pages.length+' 页',native:true,batch,detail,followId}
-        if(autoApply&&answer.autoApply===autoApply){
-          await saveNative(result,true)
-          if(directory.current&&directory.current.deck!==result.deck)return '仅已保存到本机，源稿目录同步暂停，请在右栏处理。'
-          return '整批已保存，共 '+deck.pages.length+' 页，已保留修改前版本，可一次撤销。'
-        }
-        setCompare('both');preview(result)
-        return '整批候选已送达，等待讲者确认，尚未写入。'
-      }).catch(()=>fail('无法发送保存回执，请核对当前版本'))
-      return
-    }
-    if(answer.project!==p.id || answer.revision!==revision || current.current.draft!==draft)return
-    const original=draft.pages[answer.index]
-    if(!original || original.id!==answer.pageId)return
-    try{
-      const pages=answer.pages.map((next,i)=>{
-        const base=i?{...continuation(original),source:original.source}:original
-        return {...checkedPage(next,base),seconds:next.seconds}
-      })
-      const result={deck:changePage(draft,original,pages),index:answer.index,count:pages.length,
-        reason:answer.reason,native:true,followId:pages.at(-1)!.id}
-      if(original.layout==='course'){
-        const audit=layout(result.deck,answer.index)
-        if(audit.errors.length)throw Error(audit.errors[0])
-      }
-      if(autoApply&&answer.autoApply===autoApply){
-        accept(result,true)
-      }else{
-        setCompare('next')
-        preview(result)
-      }
-    }catch(e){fail(message(e))}
+  const scopeNow=useRef(grant)
+  scopeNow.current=grant
+  const {cache,exporting,exportError,setExportError,output}=useStudioExport(state,session,planner,idx,grant,scopeNow)
+  const {binding,compare,setCompare,reset}=useStudioAgent(state,{
+    session,report,autoApply,feedbackEnabled,busy,tab,idx,sections,grant,scopeNow,proposal,preview,output,saveNative
   })
-  function syncDraft(value:Deck){
-    const save=async()=>{
-      const base=directory.current
-      if(!base||base.deck===value||current.current.draft!==value)return
-      try{
-        const next=await saveDirectory(base.root,value,base,()=>directory.current===base&&current.current.draft===value)
-        if(directory.current===base){directory.current=next;syncFail('');reviewDirectory(undefined)}
-      }catch(error){
-        if(directory.current===base&&current.current.draft===value)syncFail(message(error))
-      }
-    }
-    writing.current=writing.current.then(save,save)
-    return writing.current
-  }
-  async function flush(value:Project){
-    clearTimeout(timeout.current)
-    timeout.current=undefined
-    status('保存中…')
-    try{
-      await measured('save',()=>queue.save(value),value.id,value.draft)
-      await remove(pendingKey(value.id)).catch(()=>{})
-      persisted.current=value
-      if(directory.current)await syncDraft(value.draft)
-      if(current.current===value){status('已保存');fail('');resolveConflict(undefined);onSaved(value)}
-    }catch(e){
-      if(e instanceof Conflict && current.current===value){
-        pick({})
-        resolveConflict({saved:e.saved,local:value,base:persisted.current.draft})
-      }
-      if(current.current===value){status('未保存');fail(message(e))}
-      throw e
-    }
-  }
-  // Recover an edit that was journaled but never committed (crash or forced close).
-  useEffect(()=>{
-    let mounted=true
-    void (async()=>{
-      const pending=unpackPending(await read<unknown>(pendingKey(initial.id)))
-      if(!pending||!mounted)return
-      if(pending.base!==initial.revision){await remove(pendingKey(initial.id));return}
-      if(sameDeck(pending.draft,initial.draft)){await remove(pendingKey(initial.id));return}
-      const recovered={...initial,draft:pending.draft}
-      fail('发现上次未保存的修改，已找回。确认后写入。')
-      status('未保存')
-      current.current=recovered
-      set(recovered)
-      select(pending.draft.pages.some(s=>s.id===id)?id:pending.draft.pages[0].id)
-      void save(pendingKey(initial.id),packPending(queue.base,recovered.draft)).catch(()=>{})
-    })().catch(()=>{})
-    return ()=>{mounted=false}
-  },[])
-  useEffect(()=>{
-    const drain=()=>{
-      if(timeout.current)void flush(current.current).catch(()=>{})
-    }
-    const onVisibility=()=>{if(document.hidden)drain()}
-    const beforeClose=(event:BeforeUnloadEvent)=>{
-      drain()
-      if(current.current!==persisted.current){event.preventDefault();event.returnValue=true}
-    }
-    window.addEventListener('pagehide',drain)
-    window.addEventListener('beforeunload',beforeClose)
-    document.addEventListener('visibilitychange',onVisibility)
-    return ()=>{
-      window.removeEventListener('pagehide',drain)
-      window.removeEventListener('beforeunload',beforeClose)
-      document.removeEventListener('visibilitychange',onVisibility)
-      drain()
-    }
-  },[queue])
-  function change(next:Project,track=true) {
-    if(track && next.draft!==p.draft){
-      remember(prev=>[p.draft,...prev].slice(0,50));forward([])
-    }
-    const clean=prune(next.draft)
-    if(clean!==next.draft)next={...next,draft:clean}
-    setConfirmation(undefined);current.current=next;set(next);status('保存中…')
-    // Journal first: closing events never carry the final durability guarantee.
-    void save(pendingKey(next.id),packPending(queue.base,next.draft)).catch(()=>{})
-    clearTimeout(timeout.current)
-    timeout.current=setTimeout(()=>void flush(next).catch(()=>{}),160)
-
-  }
-  async function settle(kind:'merge'|'copy'|'saved'){
-    if(!conflict)return
-    const {saved,local}=conflict
-    if(kind==='copy'){
-      const copy=await createProject({...local.draft,name:local.draft.name+'（副本）'})
-      onSaved(copy)
-      // The original project keeps the other window's saved draft; the copy holds local edits.
-      current.current=saved;persisted.current=saved
-      set(saved)
-      await remove(pendingKey(local.id)).catch(()=>{})
-      resolveConflict(undefined)
-      status('已保存')
-      setConfirmation({text:'已另存为「'+copy.draft.name+'」'})
-      return
-    }
-    const deck=kind==='saved'?saved.draft:mergeDecks(local.draft,saved.draft,choices,conflict.base)
-    const merged={...saved,draft:deck}
-    queue.reset(saved.revision)
-    resolveConflict(undefined)
-    current.current=merged;persisted.current=merged
-    set(merged);setConfirmation(undefined)
-    if(!deck.pages.some(s=>s.id===id))select(deck.pages[0].id)
-    await flush(merged)
-  }
+  const {adopt,disconnect,saveAsFolder}=useFolderSync(state,!!(busy||proposal||exporting),followEdit)
   function edit(diff:Partial<Deck>){change({...p,draft:{...draft,...diff}})}
   const previewMetric=useRef<ReturnType<typeof startMetric>|undefined>(undefined)
   useEffect(()=>{
@@ -619,97 +424,12 @@ function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedba
     },'保存会话改稿')
     if(!saved)throw Error('改稿写入失败，请核对项目版本或本地存储。')
   }
-  const [cache]=useState(()=>new ExportCache())
-  const [exporting,showExport]=useState('')
-  const exportingRef=useRef(false)
-  const [exportError,setExportError]=useState('')
-  useSessionWork(session,'export',exporting||(exportError?'导出未完成':''),exporting?'running':'attention')
-  const live=useRef(true)
-  const autoNow=useRef(autoApply)
-  autoNow.current=autoApply
-  const scopeNow=useRef(grant)
-  scopeNow.current=grant
-  useEffect(()=>{live.current=true;return ()=>{live.current=false}},[])
-  function adopt(next:Directory){
-    const before=checkpoint(current.current,'目录更新前')
-    const previous=parseMarkdown(directory.current!.text)
-    directory.current=next
-    syncFail('');reviewDirectory(undefined)
-    change(checkpoint({...before,draft:next.deck},'同步源稿'))
-    followEdit(next.deck,lastSourceEdit(previous,parseMarkdown(next.text)))
-  }
-  useEffect(()=>{
-    if(!folderName||busy||pendingSave||proposal||conflict||incoming||exporting)return
-    let closed=false,checking=false
-    const timer=setInterval(async()=>{
-      const base=directory.current
-      if(!base||checking||document.hidden)return
-      checking=true
-      try{
-        const next=await openDirectory(base.root,base)
-        if(closed||directory.current!==base||current.current!==p)return
-        if(next===base){if(base.deck===draft)syncFail('');return}
-        await new Promise(resolve=>setTimeout(resolve,300))
-        if(await openDirectory(base.root,next)!==next||closed||directory.current!==base||current.current!==p)return
-        if(base.deck!==draft&&!sameDeck(base.deck,draft)||base.deck.pages.some(old=>!next.deck.pages.some(item=>item.id===old.id)))reviewDirectory(next)
-        else adopt(next)
-      }catch(error){if(!closed)syncFail(message(error))}
-      finally{checking=false}
-    },1100)
-    return ()=>{closed=true;clearInterval(timer)}
-  },[folderName,p,busy,pendingSave,proposal,conflict,incoming,exporting])
-  function disconnect(){directory.current=undefined;showFolder(undefined);syncFail('');reviewDirectory(undefined);showBranch('')}
-  async function saveAsFolder(){
-    try{
-      const root=await pickRoot()
-      const next=await saveDirectory(root,draft,undefined,()=>current.current===p&&live.current)
-      directory.current=next;showFolder(root.name);showBranch('');syncFail('');reviewDirectory(undefined)
-      change(checkpoint(p,'另存源稿目录'),false)
-    }catch(error){if(!(error instanceof DOMException&&error.name==='AbortError'))throw error}
-  }
   async function play(){
     if(!draft.name.trim())throw Error('请填写项目名')
     if(audit.errors.length)throw Error('第 '+(idx+1)+' 页 · '+audit.errors[0])
     const next=checkpoint(p,'进入试讲')
     if(next!==p||pendingSave){current.current=next;set(next);await flush(next)}
     await onRehearse(next.draft,bind(next))
-  }
-  async function output(format:OutputFormat,agent=false){
-    if(exportingRef.current)throw Error('正在导出')
-    exportingRef.current=true
-    const label=format==='both'?'PPT + PDF':format.toUpperCase()
-    showExport('生成 '+label);setExportError('')
-    const finish=startMetric('export.'+format,p.id,draft)
-    const stats:Record<string,string|number|boolean>={revision:queue.base}
-    try{
-      if(!draft.name.trim())throw Error('请填写项目名')
-      const start=performance.now()
-      const full=planner(draft,idx,true)
-      stats.layoutMs=performance.now()-start
-      if(full.errors.length)throw Error(full.errors[0])
-      const files=await cache.build(draft,full.results.map(row=>row.sheet!),format,stats)
-      if(!live.current||current.current.draft!==draft||agent&&scopeNow.current!==grant)throw Error('项目或权限已变化，请重新导出')
-      const next=checkpoint(current.current,'导出 '+label)
-      if(next!==current.current||pendingSave){
-        current.current=next;set(next);await flush(next)
-      }
-      if(!live.current||current.current.draft!==draft||agent&&scopeNow.current!==grant)throw Error('项目或权限已变化，请重新导出')
-      if(directory.current){
-        const base=directory.current
-        if(base.deck!==draft&&!sameDeck(base.deck,draft)||await openDirectory(base.root,base)!==base)throw Error('源稿尚未同步，请先处理目录冲突')
-        await outputFiles(base,files)
-        finish(true,stats)
-        setConfirmation({text:label+' 已写入 dist/'})
-        return label+' 已写入源稿目录的 dist/'
-      }
-      for(const file of files)download(draft,file,'.'+file.name.split('.').pop())
-      const status=stats.imageOnly?'已触发下载，PDF 为图片版，文字不可复制':'已触发 '+label+' 下载'
-      if(stats.imageOnly)setConfirmation({text:status})
-      finish(true,stats)
-      return status
-    }catch(error){
-      finish(false,stats);setExportError(message(error));throw error
-    }finally{exportingRef.current=false;showExport('')}
   }
   function history(back:boolean){
     const from=back?undo:redo, target=from[0]

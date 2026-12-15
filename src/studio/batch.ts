@@ -1,7 +1,7 @@
 import {prune} from './project-files'
 import {clipType} from './clips'
-import {styleKeys,blank, checkedPage, footers, fromCourse, heading, maxPages, normalizePage, parseBackup,
-  parseMarkdown, themes, type Deck, type Page} from './model'
+import {styleKeys,blank, checkedPage, footers, parseSource, heading, maxPages, normalizePage, parseBackup,
+  themes, type Deck, type Page} from './model'
 import {classify, courseMetadata, paperKinds, type Course, type Reference} from './course'
 import {layout} from './layout'
 
@@ -68,7 +68,7 @@ export function createDeck(input:Creation){
   let deck:Deck
   if(input.markdown!==undefined){
     if(typeof input.markdown!=='string'||typeof (input.script??'')!=='string')throw Error('Markdown 和讲稿应为文本')
-    deck=/<!--\s*L\d+-P/.test(input.markdown)?fromCourse(input.markdown,input.script??''):parseMarkdown(input.markdown,input.name)
+    deck=parseSource(input.markdown,input.script,input.name)
   }else{
     if(!Array.isArray(input.pages)||!input.pages.length||input.pages.length>maxPages)throw Error('新项目须有 1 至 100 页')
     deck={name:input.name??'新汇报',theme:'jade',pages:input.pages.map(newPage)}

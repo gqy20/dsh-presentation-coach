@@ -1,5 +1,6 @@
 import type {RefObject} from 'react'
-import {feedback,type Deck} from './model'
+import {feedback} from './rehearsal'
+import type {Deck} from './model'
 import type {Sheet} from './layout'
 import {stamp,type Report} from '../workspace/storage'
 import {Preview} from './Preview'

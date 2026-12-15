@@ -8,7 +8,7 @@ async function moduleOf(path) {
   const {outputFiles}=await build({entryPoints:['src/'+path+'.ts'],bundle:true,platform:'node',format:'esm',write:false})
   return import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
 }
-const model=await moduleOf('studio/model')
+const model={...await moduleOf('studio/model'),...await moduleOf('studio/rehearsal')}
 const {problems,layout,createPlanner,draftPlanner}=await moduleOf('studio/layout')
 const {ZipArchive}=await moduleOf('pptx/zip')
 const {SlideBridge}=await moduleOf('studio/agent')

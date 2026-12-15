@@ -1,3 +1,4 @@
+import theme from './theme.json'
 export type Element =
   | {kind:'text';x:number;y:number;w:number;h:number;value:string;size:number;color:string;bold:boolean;align?:'center'|'right';font?:string;tracking?:number;runs?:Run[]}
   | {kind:'rect';x:number;y:number;w:number;h:number;color:string}
@@ -46,18 +47,7 @@ export function drawables(items:Element[]):Drawable[]{
   }
   return result
 }
-export const palettes={
-  academic:['204A77','DDE6EF','17273B','6D87A0'],
-  jade:['006A70','E1EBEA','173D41','479FA1'],
-  indigo:['354D95','E9EDFA','182752','6379B5']
-}
-export const typography={
-  font:'Microsoft YaHei', code:'Consolas', title:41, heading:31, body:27, conclusion:29,
-  table:26, small:22, cover:102, divider:56, discussion:43, page:18,
-  serif:'Noto Serif SC', sans:'思源黑体 CN', latin:'Georgia', lesson:'A54E23', bodyInk:'263C40',
-  editor:{background:'172731',bar:'243944',highlight:'21444C',ink:'EDF4F7',accent:'76E2CE',muted:'9DB3C1'},
-  margin:84, top:130, bottom:640, ink:'192E33', muted:'50666A'
-}
+export const {palettes,typography,academic:paperStyle,standard}=theme
 export function fontFamily(face=typography.font){
   const fallback=face===typography.serif?'"Source Han Serif SC","华文中宋",serif':
     '"思源黑体","Source Han Sans CN","Microsoft YaHei",sans-serif'

@@ -1,0 +1,106 @@
+import {useMemo,useRef,useState,type RefObject} from 'react'
+import type {Report} from '../workspace/storage'
+import {useConversation,textOf,type Session} from './Conversation'
+import {acknowledge} from './launch'
+import {applyBatch,type Access} from './batch'
+import {picture,type OutputFormat} from './actions'
+import {clipData} from './clips'
+import {layout} from './layout'
+import {measured} from './performance'
+import {feedback,suggestions} from './rehearsal'
+import {uid,footerOf,sectionPattern,themes,footers,continuation,checkedPage,changePage,type Deck} from './model'
+import type {Grant} from './Scope'
+import {message,type DraftState} from './useProjectDraft'
+
+export type Proposal={deck:Deck;index:number;count:number;reason:string;detail?:string;native?:boolean;batch?:number[];followId?:string}
+type AgentOptions={
+  session?:Session;report?:Report;autoApply?:string;feedbackEnabled?:boolean;busy:boolean;tab:string
+  idx:number;sections:string[];grant:Grant;scopeNow:RefObject<Grant>;proposal?:Proposal
+  preview:(proposal:Proposal)=>void;output:(format:OutputFormat,agent:boolean)=>Promise<string>
+  saveNative:(proposal:Proposal,automatic:boolean)=>Promise<void>
+}
+export function useStudioAgent(state:DraftState,options:AgentOptions){
+  const {p,current,live,directory,incoming,syncError,pendingSave,fail}=state
+  const {session,report,autoApply,feedbackEnabled,busy,tab,idx,sections,grant,scopeNow,proposal,preview,output,saveNative}=options
+  const draft=p.draft,page=draft.pages[idx]
+  const [compare,setCompare]=useState<'prior'|'next'|'both'>('next')
+  const [generation,reset]=useState(0)
+  const autoNow=useRef(autoApply)
+  autoNow.current=autoApply
+  const revision=useMemo(()=>uid(),[draft,generation,grant])
+  const snapshots=useMemo(()=>grant.scope==='page'?undefined:draft.pages.flatMap((item,index)=>
+    grant.scope==='all'||grant.ids?.includes(item.id)?[{...textOf(item),number:index+1,section:sections[index],
+      clip:item.clip,course:item.course,source:item.source,hasPicture:!!item.picture||!!item.course?.images.some(image=>image.role==='figure')}]:[]),[draft,grant,sections])
+  const selectedIndex=proposal?.native?proposal.index:
+    grant.scope==='selected'&&!grant.ids?.includes(page.id)&&snapshots?.length?snapshots[0].number-1:idx
+  const active=draft.pages[selectedIndex]
+  const access:Access={scope:grant.scope,numbers:snapshots?.map(row=>row.number)??[selectedIndex+1]}
+  const binding=useConversation(session,{
+    scope:grant.scope,snapshots,theme:draft.theme,footer:footerOf(draft),
+    project:p.id,revision,pageId:active.id,index:selectedIndex,total:draft.pages.length,section:sections[selectedIndex],
+    name:draft.name,page:textOf(active),clip:active.clip,course:active.course,hasPicture:!!active.picture||!!active.course?.images.some(item=>item.role==='figure'),source:active.source,autoApply,feedback:feedbackEnabled,
+    candidate:proposal?.native?proposal.deck.pages.slice(proposal.index,proposal.index+proposal.count).map(textOf):undefined,
+    remarks:tab==='review'?feedback(report,p.id,active.id).slice(-6).map(l=>[l.text,l.question,...suggestions([l]).map(c=>c.text)].filter(Boolean).join(' · ')).join('\n'):undefined
+  },busy||!!incoming||!!syncError||pendingSave||!!proposal?.batch||!!(proposal&&!proposal.native)||!access.numbers.length||!sectionPattern.test(sections[selectedIndex]),answer=>{
+    if(answer.batch&&answer.receipt&&session){
+      void acknowledge(session.sessionId,answer.receipt,async()=>{
+        if(answer.project!==p.id||answer.revision!==revision||current.current!==p||busy||pendingSave||proposal||
+          answer.access?.scope!==access.scope||answer.access.scope!=='page'&&answer.access.numbers.join()!==access.numbers.join()||
+          draft.pages[answer.index]?.id!==answer.pageId)
+          throw Error('项目、版本或授权范围已变化，请重新发送')
+        if(answer.format){
+          if(access.scope!=='all')throw Error('需要整份项目授权')
+          return output(answer.format,true)
+        }
+        const imported:NonNullable<Deck['assets']>=Object.create(null)
+        if(answer.media)for(const [ref,bytes] of Object.entries(answer.media)){
+          if(!bytes)throw Error('没有找到配图')
+          if(/\.mp[34]$/i.test(ref)){imported[ref]=clipData(ref,bytes);continue}
+          const type=/\.png$/i.test(ref)?'image/png':/\.svg$/i.test(ref)?'image/svg+xml':'image/jpeg'
+          imported[ref]=await picture(new File([Uint8Array.from(atob(bytes),char=>char.charCodeAt(0))],ref,{type}),1800)
+        }
+        if(!live.current||current.current!==p||scopeNow.current!==grant||autoNow.current!==autoApply)throw Error('项目或权限已变化，请重新发送')
+        const {deck,followId}=await measured('batch',async()=>applyBatch(draft,answer.batch!,access.scope==='page'?{scope:'page',numbers:[answer.index+1]}:access,answer.media?imported:undefined),p.id,draft)
+        const allPages=draft.name!==deck.name||draft.theme!==deck.theme||draft.footer!==deck.footer||draft.pages.length!==deck.pages.length
+        const batch=Array.from({length:Math.max(deck.pages.length,draft.pages.length)},(_,index)=>index)
+          .filter(index=>allPages||draft.pages[index]!==deck.pages[index])
+        if(!batch.length)throw Error('本次提交没有变化')
+        const detail=[draft.name!==deck.name&&'项目名 · '+deck.name,draft.theme!==deck.theme&&'主题 · '+themes[deck.theme],
+          draft.footer!==deck.footer&&'页脚 · '+footers[footerOf(deck)],answer.batch!.insert?.length&&'新增 '+answer.batch!.insert.length+' 页',
+          answer.batch!.delete?.length&&'删除原第 '+answer.batch!.delete.join('、')+' 页',answer.batch!.order&&'调整顺序',
+          answer.batch!.updates?.length&&'改写原第 '+answer.batch!.updates.map(item=>item.number).join('、')+' 页'].filter(Boolean).join('　')
+        const result:Proposal={deck,index:0,count:deck.pages.length,reason:'批量改稿 · '+deck.pages.length+' 页',native:true,batch,detail,followId}
+        if(autoApply&&answer.autoApply===autoApply){
+          await saveNative(result,true)
+          if(directory.current&&directory.current.deck!==result.deck)return '仅已保存到本机，源稿目录同步暂停，请在右栏处理。'
+          return '整批已保存，共 '+deck.pages.length+' 页，已保留修改前版本，可一次撤销。'
+        }
+        setCompare('both');preview(result)
+        return '整批候选已送达，等待讲者确认，尚未写入。'
+      }).catch(()=>fail('无法发送保存回执，请核对当前版本'))
+      return
+    }
+    if(answer.project!==p.id || answer.revision!==revision || current.current.draft!==draft)return
+    const original=draft.pages[answer.index]
+    if(!original || original.id!==answer.pageId)return
+    try{
+      const pages=answer.pages.map((next,i)=>{
+        const base=i?{...continuation(original),source:original.source}:original
+        return {...checkedPage(next,base),seconds:next.seconds}
+      })
+      const result={deck:changePage(draft,original,pages),index:answer.index,count:pages.length,
+        reason:answer.reason,native:true,followId:pages.at(-1)!.id}
+      if(original.layout==='course'){
+        const audit=layout(result.deck,answer.index)
+        if(audit.errors.length)throw Error(audit.errors[0])
+      }
+      if(autoApply&&answer.autoApply===autoApply){
+        void saveNative(result,true).catch(()=>{})
+      }else{
+        setCompare('next')
+        preview(result)
+      }
+    }catch(e){fail(message(e))}
+  })
+  return {binding,compare,setCompare,reset}
+}
