@@ -7,9 +7,9 @@ export const verdict:Record<Check['status'],string>={
 export function Findings({line,flip}:{line:Line;flip:(page:number)=>void}){
   if(!line.checks) return <section>
     <p className="muted">旧版记录 · 未经逐条核查</p>
-    <details><summary>查看历史原文</summary><p>{line.result}</p>
+    <div><p>{line.result}</p>
       {line.evidence?.map((e,i)=><blockquote key={i}>【{e.id}】{e.quote}</blockquote>)}
-    </details>
+    </div>
   </section>
   const approved=line.checks.filter(c=>c.status==='supports')
   const pending=line.checks.filter(c=>c.status!=='supports')
@@ -18,8 +18,9 @@ export function Findings({line,flip}:{line:Line;flip:(page:number)=>void}){
     {c.evidence.map((e,i)=><blockquote key={i} tabIndex={-1} id={c.evidence.findIndex(x=>x.id===e.id)===i ? "quote-"+c.index+"-"+e.id : undefined} className="evidence">
       <small>{e.id.startsWith('P')?<button className="citation" onClick={()=>flip(Number(e.id.slice(1)))}>幻灯片 · {e.id}</button>
         : (line.sourceName||'参考文献')+' · '+e.id+(e.page?' · 第 '+e.page+' 页':'')} · 字符 {1+(e.start??0)}–{e.end}</small>
-      <div>{e.quote}</div>
-      {e.context && e.context!==e.quote && <details><summary>上下文</summary><p>{e.context}</p></details>}
+      {e.context&&e.context.includes(e.quote)&&e.quote?<div>
+        {e.context.slice(0,e.context.indexOf(e.quote))}<mark>{e.quote}</mark>{e.context.slice(e.context.indexOf(e.quote)+e.quote.length)}
+      </div>:<><div>{e.quote}</div>{e.context&&<p>{e.context}</p>}</>}
     </blockquote>)}
   </>
   return <>
@@ -30,11 +31,11 @@ export function Findings({line,flip}:{line:Line;flip:(page:number)=>void}){
       {evidence(c)}
     </section>)}
     {!approved.length && <p className="muted">没有通过逐条核查的结论。</p>}
-    {!!pending.length && <details className="review-queue">
-      <summary>未采纳 · {pending.length} 条</summary>
+    {!!pending.length && <section className="review-queue">
+      <h3>未采纳 · {pending.length} 条</h3>
       {pending.map(c=><section key={c.index}>
         {c.text && <p>待核对的草稿 · {c.text}</p>}{evidence(c)}
       </section>)}
-    </details>}
+    </section>}
   </>
 }

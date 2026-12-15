@@ -12,7 +12,8 @@ import { drawCourse } from './course-layout'
 export type {Element} from './geometry'
 const {ink,muted}=typography
 export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
-  const p=deck.pages[index], [accent,wash,dark,light]=palettes[deck.theme]
+  const pageStyle=deck.pages[index], [accent,wash,dark,light]=palettes[deck.theme]
+  const p={...pageStyle,font:pageStyle.font??deck.defaultFont,paragraphGap:pageStyle.paragraphGap??deck.defaultGap}
   const items:Element[]=[], errors:string[]=[], warnings:string[]=[]
   function rect(x:number,y:number,w:number,h:number,color:string) {
     items.push({kind:'rect',x,y,w,h,color})
@@ -155,7 +156,7 @@ export type Sheet=ReturnType<typeof layout>
 function layoutKey(deck:Deck,index:number,section:string){
   const math=mathPages(deck)[index]
   const state=hasMath(math)?JSON.stringify([math.pending,math.errors,math.rows.flat().filter(part=>part.key).map(part=>[part.key,part.number,part.text])]):''
-  return [state,index,deck.pages.length,section,deck.theme,footerOf(deck),deck.name].join('/')
+  return [state,index,deck.pages.length,section,deck.theme,footerOf(deck),deck.defaultFont,deck.defaultGap,deck.name].join('/')
 }
 
 // Keep a single editor's immutable page results. Off-screen pages do not

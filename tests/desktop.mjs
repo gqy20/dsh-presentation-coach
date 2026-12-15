@@ -39,10 +39,11 @@ try {
   await ui.getByLabel('页码').press('Enter')
   const slideBeforeSettings = await ui.locator('.stage .slide').boundingBox()
   await ui.getByRole('button',{name:'设置',exact:true}).click()
-  const settings = page.getByRole('dialog',{name:'演讲设置'})
+  const settings = page.getByRole('dialog',{name:'演讲搭子设置'})
   await settings.waitFor()
   assert.deepEqual(await ui.locator('.stage .slide').boundingBox(),slideBeforeSettings)
   assert.equal(await settings.getByRole('button',{name:'播放样音'}).count(),0,'选样音后才显示播放入口')
+  await settings.getByRole('button',{name:'试讲规则',exact:true}).click()
   await settings.getByRole('button',{name:'现场分析',exact:true}).click()
   assert.equal(await settings.locator('.coach-rule-list li').count(), 3)
   assert.equal(await settings.locator('details,summary').count(), 0)
@@ -51,7 +52,7 @@ try {
   await settings.getByRole('button',{name:'事件钩子',exact:true}).click()
   await settings.locator('pre').filter({hasText:'if (caption.final)'}).waitFor()
   await capture('hook-definition.png')
-  await settings.getByRole('button',{name:'材料',exact:true}).click()
+  await settings.getByRole('button',{name:'试讲材料',exact:true}).click()
   if (reference) {
     await settings.getByLabel('参考文献',{exact:true}).setInputFiles(reference)
   }

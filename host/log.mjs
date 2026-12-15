@@ -73,6 +73,7 @@ export function createLogger({
     return join(home(), 'talk-lab', performance ? 'performance' : 'logs')
   }
 
+  const recent = []
   function fileFor(date = now()) {
     return join(dir(), `${performance?'perf':'host'}-${dateKey(date)}.jsonl`)
   }
@@ -160,6 +161,15 @@ export function createLogger({
       category,
       message: redactSecrets(message, 500),
     }
+    recent.unshift({
+      at: entry.at, level: entry.level, category: entry.category,
+      operation: performance ? entry.operation : undefined,
+      action: ['recorded','rejected','rate limited','started','stopped','completed','failed','ready','finished','forbidden'].includes(entry.message) ? entry.message : undefined,
+      durationMs: Number.isFinite(entry.durationMs) ? entry.durationMs : undefined,
+      success: entry.success === true ? true : entry.success === false ? false : undefined,
+      requestId: entry.requestId,
+    })
+    if (recent.length > 40) recent.pop()
     const line = JSON.stringify(entry) + '\n'
     const bytes = Buffer.byteLength(line)
     queue = queue
@@ -191,6 +201,7 @@ export function createLogger({
       flush: () => queue,
       path: () => home() ? fileFor() : undefined,
       level: () => level,
+      recent: () => recent.slice(),
     }
   }
 

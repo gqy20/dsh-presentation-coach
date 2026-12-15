@@ -28,14 +28,15 @@ export function SpeechSettings({locked}: {locked: boolean}) {
       <label htmlFor="coach-speech-key">千问 API Key</label>
       <p id="coach-key-hint">{source === 'system' ? '已使用本机密钥。' : source === 'plugin' ? '已保存密钥。' : '使用已开通实时语音服务的千问或百炼密钥。'}</p>
     </div>
+    <div className="coach-speech-actions">
     <input aria-describedby="coach-key-hint" id="coach-speech-key" type="password" autoComplete="off" spellCheck={false}
       value={key} disabled={locked || busy} onChange={e => { setKey(e.currentTarget.value); setNotice(undefined); setError('') }}
       placeholder={source && source !== 'none' ? '粘贴新密钥以更换' : '粘贴 API Key'}/>
-    <div className="coach-speech-actions"><Button type="submit" variant="primary" disabled={locked || busy || (!key.trim() && (!source || source === 'none'))}>
+    <Button type="submit" variant="primary" disabled={locked || busy || (!key.trim() && (!source || source === 'none'))}>
       {busy ? '处理中…' : key.trim() || source === 'none' ? '验证并保存' : '测试连接'}</Button>
       {source === 'plugin' && <Button type="button" disabled={locked || busy} onClick={() => void submit(true)}>移除密钥</Button>}
     </div>
     {source === 'none' && <a href="https://help.aliyun.com/zh/model-studio/get-api-key/" target="_blank" rel="noreferrer">如何获取 API Key</a>}
-    <Feedback progress={busy?'正在处理语音配置':''} result={notice?.text} error={error} dismiss={()=>setError('')}/>
+    <Feedback progress="" result={notice?.text} error={error} dismiss={()=>setError('')}/>
   </form>
 }

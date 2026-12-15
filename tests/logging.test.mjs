@@ -39,6 +39,8 @@ test('宿主日志按级别写入 JSONL，并脱敏字段与嵌套值', async t 
   })
   logger.info('test', 'world', { requestId: 'r1' })
   await logger.flush()
+  assert.equal(logger.child({}).recent()[0].requestId,'r1')
+  assert.doesNotMatch(JSON.stringify(logger.recent()),/hello|secret|speaker|boom|nested/)
   const lines = await linesIn(home, 'host-2026-12-14.jsonl')
   assert.equal(lines.length, 2)
   assert.equal(lines[0].level, 'debug')

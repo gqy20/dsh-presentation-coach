@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Button, IconChevronLeftOutlineMedium, IconChevronRightOutlineMedium, IconClockOutlineRegular,
   IconFolderOpenOutlineRegular, IconMicrophoneOutlineRegular, IconSettingsOutlineRegular,
-  IconPlayOutlineRegular, IconStopFillRegular, IconCheckOutlineRegular, IconPinOutlineRegular, IconPinFillRegular, SegmentedTabs,
+  IconPlayOutlineRegular, IconStopFillRegular, IconPinOutlineRegular, IconPinFillRegular, SegmentedTabs,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { api, listen } from './transport'
@@ -17,7 +17,8 @@ import { fromText } from '../studio/actions'
 import type { Binding, Deck } from '../studio/model'
 import { numbers, uid } from '../studio/model'
 import { Review } from './review'
-import { CoachSettings } from './settings'
+import { CoachSettings, type SettingsPage } from './settings'
+import type { ProjectControls } from './settings-panels'
 import { defaultRule, type DefinitionId } from './definitions'
 import { liveContext, linkReplies, questionStatus, onCaption, onQuestion } from './hooks'
 import { recordEvent, RunTrace } from './trace'
@@ -108,7 +109,6 @@ function PageNotes({ lines, all, decide, jump, initial, page, researching, flip,
       </div>}
       <SegmentedTabs label="追问内容" size="sm" className="question-tabs"
         items={[questionTabs[0], {...questionTabs[1], label:<span className={'research-label ' + researchState} title={researchDescription}>
-          {researchState === 'ready' && <IconCheckOutlineRegular size={14}/>}
           {researchState === 'pending' && <i className="spinner" aria-hidden="true"/>}
           {(researchState === 'failed' || researchState === 'insufficient' || researchState === 'mixed') && <span aria-hidden="true">!</span>}
           研读</span>}, questionTabs[2]]} value={traceOpen ? 'trace' : tab} onChange={next => {
@@ -181,7 +181,9 @@ export function App({session}:{session?:import('../studio/Conversation').Session
     })().catch(warn)
     return () => { mounted = false }
   }, [])
-  const [definition,setDefinition] = useState<DefinitionId | 'speech' | null>(null)
+  const [definition,setDefinition] = useState<SettingsPage>(null)
+  const [editingSettings,showSettings]=useState(false)
+  const [prepared,prepare]=useState<{id:string;reference?:File;sample?:File}>()
   const [status,setStatus] = useState('选择课件'), [busy,setBusy] = useState(false), [jobs,setJobs] = useState(0)
   const [partial,setPartial] = useState(''), [lines,setLines] = useState<Line[]>([]), [error,setError] = useState('')
   const [history,setHistory] = useState<{id:string;title:string}[]>([]), [audioUrl,setAudioUrl] = useState('')
@@ -388,8 +390,8 @@ export function App({session}:{session?:import('../studio/Conversation').Session
     } catch(e) {
       clearInterval(spill)
       started.current=0; setBusy(false); setStatus('启动失败')
-      if (e instanceof DOMException && e.name === 'NotAllowedError') setError('请允许 DSH 使用麦克风，或在「设置 → 材料」中选择示例音频。')
-      else if (e instanceof DOMException && e.name === 'NotFoundError') setError('没有找到麦克风。请连接设备，或在「设置 → 材料」中选择示例音频。')
+      if (e instanceof DOMException && e.name === 'NotAllowedError') setError('请允许 DSH 使用麦克风，或在「设置 → 试讲材料」中选择示例音频。')
+      else if (e instanceof DOMException && e.name === 'NotFoundError') setError('没有找到麦克风。请连接设备，或在「设置 → 试讲材料」中选择示例音频。')
       else warn(e)
     }
   }
@@ -436,7 +438,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
       setPane(null)
     })
   }
-  async function loadMaterial(file?: File) {
+  async function loadMaterial(file?: File,showFailure=false) {
     if (!file) return
     const request = ++materialRequest.current
     setMaterialError(''); setReadingMaterial(true)
@@ -446,7 +448,10 @@ export function App({session}:{session?:import('../studio/Conversation').Session
       const text = document ? await extract(document,Number.MAX_SAFE_INTEGER) : [await file.text()]
       if (request === materialRequest.current) { materialFile.current=file; setMaterial(text); setMaterialName(file.name) }
     } catch (err) {
-      if (request === materialRequest.current) setMaterialError(err instanceof Error ? err.message : String(err))
+      if (request === materialRequest.current) {
+        setMaterialError(err instanceof Error ? err.message : String(err))
+        if(showFailure)warn(err)
+      }
     } finally {
       if (request === materialRequest.current) setReadingMaterial(false)
       void document?.destroy()
@@ -461,16 +466,40 @@ export function App({session}:{session?:import('../studio/Conversation').Session
     chooseProject(undefined)
     player.current?.pause(); setPlaying(false);setError('');setPane('studio')
   }
-  if(pane==='studio')return <Studio projectId={projectId} session={session} onClose={()=>setPane(null)} initial={page} link={studio}
-    autoApply={autoApply} onAutoApplyChange={session?setAutoApply:undefined}
-    feedbackEnabled={feedbackEnabled} onFeedbackChange={session?setFeedbackEnabled:undefined}
+  function settings(project:ProjectControls,id?:string){
+    const editing=pane==='studio'
+    const files=id&&prepared?.id===id?prepared:undefined
+    return <CoachSettings project={project} definition={definition} onDefinition={setDefinition}
+      agent={session?{autoApply:!!autoApply,feedback:feedbackEnabled,onApply:value=>setAutoApply(value?uid():undefined),onFeedback:setFeedbackEnabled}:undefined}
+      open={editing?editingSettings:pane==='settings'} onClose={()=>editing?showSettings(false):setPane(null)}
+      rules={rules} onRules={value=>{
+        rulesTouched.current=true
+        setRules(value)
+        void save('followup-rule',value).catch(warn)
+      }}
+      materialName={editing?files?.reference?.name??'':materialName} materialError={editing?'':materialError}
+      dismissMaterialError={()=>setMaterialError('')} reading={!editing&&readingMaterial}
+      onMaterial={file=>editing&&id?prepare({...files,id,reference:file}):void loadMaterial(file)}
+      sample={editing?files?.sample:sample} onSample={file=>editing&&id?prepare({...files,id,sample:file}):setSample(file)}
+      locked={locked||editing&&!id} canPlay={!editing&&!!pdf&&!locked&&!readingMaterial}
+      onPlay={()=>{setPane(null);void begin(sample)}}/>
+  }
+  if(pane==='studio')return <Studio settings={settings} settingsOpen={editingSettings} openSettings={()=>{setDefinition('deck');showSettings(true)}} projectId={projectId} session={session} onClose={()=>setPane(null)} initial={page} link={studio}
+    autoApply={autoApply}
+    feedbackEnabled={feedbackEnabled}
     report={report.current} current={pdf&&!studio&&texts.length<=100?fromText(deckName,texts,notes):undefined}
     onRehearse={async(draft,link)=>{
       // Preserve the exact native draft for record/reopen, without an Office round trip.
       const file=new File([JSON.stringify(draft)],'slides.studio.json',{type:'application/json'})
       await loadDeck(file,draft.name,undefined,draft)
+      if(prepared?.id===link.project){
+        setSample(prepared.sample)
+        if(prepared.reference)void loadMaterial(prepared.reference,true)
+      }
+      showSettings(false)
       setStudio(link);setPlaying(false);report.current=undefined;setLines([]);setAudioUrl('');setPartial('')
       setPane(null)
+      prepare(undefined)
     }}/>
   return <main className={pane === 'history' ? undefined : 'presenting'}
     onDragOver={event => {
@@ -495,14 +524,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
         currentPage.current=n; setPage(n);makeSlides()
       })}
       onOpen={id => void openTask(async () => { await reopen(id); leaveReview() })}/>}
-    <CoachSettings definition={definition} onDefinition={setDefinition} open={pane === 'settings'} onClose={() => setPane(null)} rules={rules} onRules={value => {
-        rulesTouched.current = true
-        setRules(value)
-        void save('followup-rule', value).catch(warn)
-      }}
-      materialName={materialName} materialError={materialError} dismissMaterialError={()=>setMaterialError('')} reading={readingMaterial} onMaterial={loadMaterial}
-      sample={sample} onSample={setSample} locked={locked} canPlay={!!pdf && !locked && !readingMaterial}
-      onPlay={() => { setPane(null); void begin(sample) }}/>
+    {settings({draft:pdf&&'draft' in pdf?pdf.draft:undefined,disabled:locked||readingMaterial,openEditor:studio?()=>{setDefinition('deck');showSettings(true);makeSlides()}:undefined})}
     <div className="presenter" data-dragging={dragging} hidden={pane === 'history'}>
       <header className="toolbar">
         <div className="title">
@@ -517,7 +539,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
           {pdf&&<Button size="sm" className="studio-switch" disabled={locked||readingMaterial} aria-label={studio?'返回制作':'制作 PPT'} icon={<Icon name="edit"/>} onClick={makeSlides}/>}
           <Button size="sm" ref={historyButton} icon={<IconClockOutlineRegular/>} aria-label="记录" title="演讲记录"
             onClick={() => { chooseReview(undefined);player.current?.pause(); setPlaying(false); setPane('history') }}/>
-          <Button size="sm" icon={<IconSettingsOutlineRegular/>} aria-label="设置" title="演讲设置" aria-haspopup="dialog" aria-expanded={pane === 'settings'}
+          <Button size="sm" icon={<IconSettingsOutlineRegular/>} aria-label="设置" title="演讲搭子设置" aria-haspopup="dialog" aria-expanded={pane === 'settings'}
             onClick={() => { setDefinition(null); setPane('settings') }}/>
           {busy&&<Timer start={started}/>}
           {pdf && <Button size="sm" className="capture-button" data-active={busy} variant="primary" icon={busy ? <IconStopFillRegular/> : <IconMicrophoneOutlineRegular/>}

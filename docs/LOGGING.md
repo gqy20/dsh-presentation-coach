@@ -1,5 +1,7 @@
 # 日志与排障
 
+「设置 → 日志与诊断」展示本次宿主运行中最近 40 条性能记录和 40 条运行日志。反馈记录从运行日志筛选，点击刷新更新，悬停记录可查看请求 ID（如有）。摘要不含原始消息、文稿、路径和错误堆栈；历史追溯仍使用下方文件和命令。
+
 插件将排障、性能、过程记录和反馈分开保存。
 
 | 记录 | 位置 | 读者 | 用途 |
@@ -104,7 +106,7 @@ pnpm run logs:tail -- --home <DSH_HOME> --category speech --follow
 | 导入课件失败 | `category=import` 与 `route`；确认 Windows 桌面版 PowerPoint 可用 |
 | PPT 页面渲染失败 | `category=render` 的 `export started` / `export failed`；检查 PowerPoint 导出 |
 | 旧报告或录音打不开 | `category=report` 的 `unknown session` / `audio missing` |
-| 反馈没有写入 | `category=feedback` 的 `rejected` / `rate limited`；确认右栏「允许反馈」已开启 |
+| 反馈没有写入 | `category=feedback` 的 `rejected` / `rate limited`；确认右栏「设置 → 智能体 → 允许反馈」已开启 |
 | 智能体行为不符合提示词 | `pnpm run feedback:triage -- --home <DSH_HOME>`，再看 `docs/FEEDBACK.md` |
 
 ## 与其他记录的关系

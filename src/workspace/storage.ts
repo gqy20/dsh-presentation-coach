@@ -41,6 +41,23 @@ export async function read<T>(key: string): Promise<T | undefined> {
     r.onerror = () => reject(r.error)
   })
 }
+export async function assetUsage(){
+  const db=await database
+  return new Promise<{count:number;bytes:number}>((resolve,reject)=>{
+    const transaction=db.transaction('local','readonly')
+    const cursor=transaction.objectStore('local').openCursor(IDBKeyRange.bound('studio:asset:','studio:asset:~'))
+    let count=0,bytes=0
+    cursor.onsuccess=()=>{
+      const row=cursor.result
+      if(!row)return
+      count++
+      if(typeof row.value==='string')bytes+=row.value.length
+      row.continue()
+    }
+    transaction.oncomplete=()=>resolve({count,bytes})
+    transaction.onabort=()=>reject(transaction.error??Error('读取素材失败'))
+  })
+}
 export async function update<T,U>(key:string,index:string,fn:(a:T|undefined,b?:U)=>[T,U],assets?:Map<string,string>){
   const db=await database
   return new Promise<void>((resolve,reject)=>{

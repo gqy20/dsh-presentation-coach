@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { IconSettingsOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 const glyph = {
   warning:'M12 3L2 21h20L12 3ZM12 9v5m0 3v.5',
@@ -9,8 +10,7 @@ const glyph = {
   photo:'M3 4h18v16H3zM4 17l5-6 4 4 3-3 5 5M15 8h1',
   save:'M4 4h13l3 3v13H4zM8 4v6h8V4M8 20v-6h8v6',
   file:'M3 8V5a1 1 0 0 1 1-1h6l2 2h8a1 1 0 0 1 1 1v2M3 9h18l-1.4 10H4.4L3 9Z',
-  down:'m6 9 6 6 6-6', left:'m15 5-7 7 7 7',right:'m9 5 7 7-7 7',
-  tick:'m4.5 12.5 5 5 10-11',
+  left:'m15 5-7 7 7 7',right:'m9 5 7 7-7 7',
   undo:'M9 5 3 11l6 6M4 11h10a6 6 0 0 1 6 6v2',
   redo:'m15 5 6 6-6 6m5-6H10a6 6 0 0 0-6 6v2',
   add:'M12 5v14M5 12h14',
@@ -39,11 +39,15 @@ type MenuProps={disabled:boolean;children:ReactNode}
 export function FileMenu(props:MenuProps){
   return <ToolbarMenu {...props} label="文件" tip="文件与项目"/>
 }
-export function ExportMenu({disabled,onExport}:{disabled:boolean;onExport:(format:'pptx'|'pdf'|'both')=>void}){
+export function SettingsButton({disabled,open,onClick}:{disabled:boolean;open:boolean;onClick:()=>void}){
+  return <button className="draft-settings" type="button" aria-label="设置" data-tip="设置" aria-haspopup="dialog" aria-expanded={open} disabled={disabled} onClick={onClick}><IconSettingsOutlineRegular size={18}/></button>
+}
+export function ExportMenu({disabled,onExport,children}:MenuProps&{onExport:(format:'pptx'|'pdf'|'both')=>void}){
   return <ToolbarMenu disabled={disabled} label="导出" tip="导出" exporting>
     <button type="button" onClick={()=>onExport('pptx')}>PPT</button>
     <button type="button" onClick={()=>onExport('pdf')}>PDF</button>
     <button type="button" onClick={()=>onExport('both')}>PPT + PDF</button>
+    <div className="draft-pop-group">{children}</div>
   </ToolbarMenu>
 }
 function ToolbarMenu({disabled,children,label,tip,exporting}:MenuProps&{label:string;tip:string;exporting?:boolean}){
@@ -65,10 +69,11 @@ function ToolbarMenu({disabled,children,label,tip,exporting}:MenuProps&{label:st
   },[open])
   useEffect(()=>{if(disabled)setOpen(false)},[disabled])
   return <div className={exporting?'draft-export-menu':'draft-file'} ref={parent} onKeyDown={e=>{
+    if((e.target as Element).closest('dialog'))return
     if(open&&e.key==='Escape'){e.stopPropagation();setOpen(false);trigger.current?.focus()}
     if(open&&exporting&&(e.key==='ArrowDown'||e.key==='ArrowUp')){
       e.preventDefault()
-      const choices=Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('.draft-pop button'))
+      const choices=Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('.draft-pop button:not(dialog button)'))
       const index=choices.indexOf(e.target as HTMLButtonElement)
       const step=e.key==='ArrowDown'?1:-1
       choices[index<0?(step>0?0:choices.length-1):(index+step+choices.length)%choices.length]?.focus()
@@ -76,7 +81,7 @@ function ToolbarMenu({disabled,children,label,tip,exporting}:MenuProps&{label:st
   }}>
     <button type="button" ref={trigger} className={exporting?'draft-export':undefined} aria-label={label} data-tip={open?undefined:tip} aria-expanded={open}
       disabled={disabled} onClick={()=>setOpen(!open)}>
-      {exporting?<Icon name="export" size={18}/>:<><Icon name="file" size={18}/><Icon name="down" size={13}/></>}
+      <Icon name={exporting?"export":"file"} size={18}/>
     </button>
     <div className="draft-pop" hidden={!open} role="group" aria-label={exporting?'导出格式':tip}
       onClick={e=>{if((e.target as Element).closest('button')){setOpen(false);trigger.current?.focus()}}}

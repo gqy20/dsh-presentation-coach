@@ -1,20 +1,20 @@
 import { useRef, type ReactNode } from 'react'
-import { Button, Modal, IconCloseOutlineRegular, IconPlayOutlineRegular, IconFolderOpenOutlineRegular, IconEditOutlineRegular, IconNewChatOutlineRegular, IconSearchOutlineRegular, IconBranchOutlineRegular, IconChecklistOutlineRegular, IconCodeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, Modal, IconCloseOutlineRegular, IconPlayOutlineRegular, IconFolderOpenOutlineRegular, IconEditOutlineRegular, IconChecklistOutlineRegular, IconCodeOutlineRegular, IconMicrophoneOutlineRegular, IconSettingsOutlineRegular, IconClockOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Feedback } from './progress'
 import { SpeechSettings } from './speech-settings'
-import { IconMicrophoneOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { DefinitionPanel } from './definition-panel'
 import type { DefinitionId } from './definitions'
+import { Diagnostics, ProjectSettings, StorageSettings, type ProjectControls } from './settings-panels'
 
 const pages = [
-  {id:null, label:'材料', icon:IconFolderOpenOutlineRegular},
+  {id:'deck', label:'演示文稿', icon:IconPlayOutlineRegular},
+  {id:'agent', label:'智能体', icon:IconSettingsOutlineRegular},
+  {id:null, label:'试讲材料', icon:IconFolderOpenOutlineRegular},
   {id:'speech', label:'语音识别', icon:IconMicrophoneOutlineRegular},
-  {id:'session', label:'本场规则', icon:IconEditOutlineRegular},
-  {id:'question', label:'现场分析', icon:IconNewChatOutlineRegular},
-  {id:'research', label:'深入研读', icon:IconSearchOutlineRegular},
-  {id:'hooks', label:'事件钩子', icon:IconBranchOutlineRegular},
-  {id:'evidence', label:'引文核对', icon:IconChecklistOutlineRegular},
-  {id:'project', label:'开发约定', icon:IconCodeOutlineRegular},
+  {id:'session', label:'试讲规则', icon:IconEditOutlineRegular},
+  {id:'storage',label:'存储管理',icon:IconChecklistOutlineRegular},
+  {id:'diagnostics',label:'日志与诊断',icon:IconClockOutlineRegular},
+  {id:'about',label:'关于',icon:IconCodeOutlineRegular},
 ] as const
 
 type FileRowProps = {
@@ -48,9 +48,20 @@ function FileRow({label, name, hint, accept, disabled, onSelect, children}: File
   </div>
 }
 
-type Props = {
-  definition: DefinitionId | 'speech' | null
-  onDefinition: (id: DefinitionId | 'speech' | null) => void
+function SessionToggle({label,hint,checked,change}:{label:string;hint:string;checked:boolean;change:(enabled:boolean)=>void}){
+  return <label className="draft-preference">
+    <span>{label}<small>{hint}</small></span>
+    <input type="checkbox" role="switch" checked={checked} aria-label={label} aria-description={hint} onChange={event=>change(event.currentTarget.checked)}/>
+  </label>
+}
+
+const definitions={session:'本场规则',question:'现场分析',research:'深入研读',hooks:'事件钩子',evidence:'引文核对',project:'开发约定'}
+export type SettingsPage = DefinitionId | typeof pages[number]['id']
+export type SettingsProps = {
+  definition: SettingsPage
+  onDefinition: (id: SettingsPage) => void
+  project:ProjectControls
+  agent?:{autoApply:boolean;feedback:boolean;onApply:(value:boolean)=>void;onFeedback:(value:boolean)=>void}
   open: boolean
   onClose: () => void
   rules: string
@@ -67,27 +78,38 @@ type Props = {
   onPlay: () => void
 }
 
-export function CoachSettings(props: Props) {
-  const heading = props.definition ? pages.find(page => page.id === props.definition)!.label : '演讲材料'
-  return <Modal headless open={props.open} onClose={props.onClose} title="演讲设置" className="coach-settings-modal">
-    <h2 className="coach-settings-title">演讲设置</h2>
+export function CoachSettings(props: SettingsProps) {
+  const active=props.definition&&Object.hasOwn(definitions,props.definition)?'session':props.definition
+  const heading=pages.find(page=>page.id===active)!.label
+  return <Modal headless open={props.open} onClose={props.onClose} title="演讲搭子设置" className="coach-settings-modal">
+    <h2 className="coach-settings-title">演讲搭子设置</h2>
     <h3 className="coach-section-title">{heading}</h3>
     <Button className="coach-settings-close" size="sm" icon={<IconCloseOutlineRegular size={16}/>}
       aria-label="关闭" title="关闭" onClick={props.onClose}/>
-    <select className="coach-def-select" aria-label="设置页面" value={props.definition ?? 'materials'}
+    <select className="coach-def-select" aria-label="设置页面" value={active ?? 'materials'}
       onChange={e => props.onDefinition(pages.find(page => page.id === e.currentTarget.value)?.id ?? null)}>
       {pages.map(page => <option key={page.label} value={page.id ?? 'materials'}>{page.label}</option>)}
     </select>
     <nav className="coach-settings-nav" aria-label="设置导航">
       {pages.map(({id,label,icon: Icon}) => <button key={label} type="button"
-        className={id === 'question' ? 'start-definitions' : undefined}
-        aria-current={props.definition === id ? 'page' : undefined} onClick={() => props.onDefinition(id)}>
+        className={id === 'storage' ? 'start-definitions' : undefined}
+        aria-current={active === id ? 'page' : undefined} onClick={() => props.onDefinition(id)}>
         <Icon size={16}/><span>{label}</span>
       </button>)}
     </nav>
-    <div key={props.definition ?? 'materials'} className="coach-settings-scroll" tabIndex={0} role="region"
+    <div key={active ?? 'materials'} className="coach-settings-scroll" tabIndex={0} role="region"
       aria-label={heading}>
-      {props.definition === 'speech' ? (props.open && <SpeechSettings locked={props.locked}/>) : props.definition ? <DefinitionPanel id={props.definition} rules={props.rules} locked={props.locked} edit={props.onRules}/> :
+      {!props.open?null:props.definition==='deck'?<ProjectSettings {...props.project}/>:props.definition==='agent'?
+        props.agent?<section className="coach-def-body"><small>仅当前会话</small>
+          <SessionToggle label="自动应用" hint="授权范围内直接保存，可撤销" checked={props.agent.autoApply} change={props.agent.onApply}/>
+          <SessionToggle label="允许反馈" hint="允许智能体向本机记录问题" checked={props.agent.feedback} change={props.agent.onFeedback}/>
+        </section>:<p>请在 DSH 会话右栏中设置智能体权限。</p>:
+      props.definition==='storage'?<StorageSettings {...props.project} disabled={props.locked||props.project.disabled}/>:
+      props.definition==='diagnostics'||props.definition==='about'?<Diagnostics about={props.definition==='about'}/>:
+      props.definition==='speech'?<SpeechSettings locked={props.locked}/>:props.definition?<>
+        <div className="coach-rule-tabs">{Object.entries(definitions).map(([id,label])=><button type="button" key={id} aria-pressed={props.definition===id} onClick={()=>props.onDefinition(id as DefinitionId)}>{label}</button>)}</div>
+        <DefinitionPanel id={props.definition} rules={props.rules} locked={props.locked} edit={props.onRules}/>
+      </> :
       <section className="coach-def-body">
         <p className="muted">追问、研读与独立核查使用 DSH 默认模型；语音识别使用千问。</p>
         <FileRow label="参考文献" name={props.reading ? '读取中…' : props.materialName} hint="PDF、Markdown 或文本"
@@ -95,7 +117,7 @@ export function CoachSettings(props: Props) {
         <Feedback progress={props.reading?'正在读取文献':''} error={props.materialError} dismiss={props.dismissMaterialError}/>
         <FileRow label="示例音频" name={props.sample?.name} hint="本地录音" accept="audio/*"
           disabled={props.locked} onSelect={props.onSample}>
-          {props.sample && <Button aria-label="播放样音" title="播放样音" icon={<IconPlayOutlineRegular/>}
+          {props.sample && props.canPlay && <Button aria-label="播放样音" title="播放样音" icon={<IconPlayOutlineRegular/>}
             disabled={!props.canPlay} onClick={props.onPlay}/>}
         </FileRow>
       </section>}

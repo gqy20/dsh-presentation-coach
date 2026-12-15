@@ -14,21 +14,22 @@ import { LinkedSource } from './LinkedSource'
 import { chooseSource,readSource,type Source } from './source'
 import { Hints } from '../workspace/Home'
 import { Feedback, useSessionWork, type FeedbackProps } from '../workspace/progress'
-import { ExportMenu,FileMenu,Icon,Tool } from './Tools'
+import type { ProjectControls } from '../workspace/settings-panels'
+import { ExportMenu,FileMenu,SettingsButton,Icon,Tool } from './Tools'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {Session} from './Conversation'
-import {cleanAssets,stamp,type Report} from '../workspace/storage'
+import {stamp,type Report} from '../workspace/storage'
 import {createProject,projects,getProject} from './library'
 import {
   type Page, type Deck, type Project, type Binding, type Layout,
-  themes,footers,footerOf,paragraphGaps,pageFonts,layouts,blank,empty,bind,duration,splitPage,lines,noteSeconds,diffDecks,
-  heading,continuation,checkpoint,changePage,markdown,maxPages,uid
+  themes,paragraphGaps,pageFonts,layouts,blank,empty,bind,duration,splitPage,lines,noteSeconds,diffDecks,
+  heading,continuation,checkpoint,changePage,markdown,maxPages
 } from './model'
 import { layout, draftPlanner } from './layout'
 import { PageOutline } from './PageOutline'
 import { Preview } from './Preview'
 import { downloadSource,newDraft, readProject, courseFolders, attachImages, download, picture } from './actions'
-import { classify, courseKinds, paperKinds, type Reference } from './course'
+import { courseKinds, paperKinds, type Reference } from './course'
 import {assetId} from './assets'
 import { ScopePicker, type Grant } from './Scope'
 import { useStudioPanel } from './launch'
@@ -41,9 +42,10 @@ type Props={
   projectId?:string
   session?:Session
   autoApply?:string
-  onAutoApplyChange?:(grant:string|undefined)=>void
+  settings:(project:ProjectControls,id?:string)=>React.ReactNode
+  settingsOpen:boolean
+  openSettings:()=>void
   feedbackEnabled?:boolean
-  onFeedbackChange?:(value:boolean)=>void
   onClose:()=>void
   onRehearse:(draft:Deck,link:Binding)=>Promise<void>
   report?:Report
@@ -159,7 +161,7 @@ export function Studio(props:Props){
       {!selected && <option value="" disabled>本机项目</option>}
       {list.map(it=><option key={it.id} value={it.id}>{it.id===selected?.id ? selected.draft.name : it.name}</option>)}
     </select></label>}
-    <MultiExport list={list} current={selected}/>
+    {!selected&&<MultiExport list={list}/>}
     <div className="draft-entry-actions">
     <button className="draft-new" onClick={()=>void run(()=>create(empty()))}><Icon name="add"/>新建项目</button>
     <InputFile label="导入" accept=".md,.json" multiple onPick={files=>void run(()=>importFiles(files),'导入汇报')}/>
@@ -211,7 +213,7 @@ export function Studio(props:Props){
       {courses.folders.map(folder=><button key={folder} onClick={()=>importCourse(courses.files,folder)}>{folder}</button>)}
       <button onClick={()=>chooseCourse(undefined)}>取消</button>
     </div>}
-    {!creation&&(selected?<Editor key={selected.id} folder={folderLink?.id===selected.id?folderLink.directory:undefined} feedbackProps={feedback} generated={generated===selected.id} blocked={blocked} source={connection?.id===selected.id?connection.source:undefined} detach={()=>connect(undefined)} {...props} p={selected} busy={busy} run={run} picker={picker}
+    {!creation&&(selected?<Editor list={list} key={selected.id} folder={folderLink?.id===selected.id?folderLink.directory:undefined} feedbackProps={feedback} generated={generated===selected.id} blocked={blocked} source={connection?.id===selected.id?connection.source:undefined} detach={()=>connect(undefined)} {...props} p={selected} busy={busy} run={run} picker={picker}
        onSaved={item=>{
          setSelected(item)
          setList(prev=>prev.map(e=>e.id===item.id?{...e,name:item.draft.name}:e))
@@ -221,6 +223,8 @@ export function Studio(props:Props){
       {!busy&&<>
         <div className="draft-welcome-mark"><Icon name="play" size={26}/></div>
         <h1>制作汇报</h1>
+        <SettingsButton disabled={busy} open={props.settingsOpen} onClick={props.openSettings}/>
+        {props.settings({disabled:busy})}
         {picker}
         <small>也可拖入 Markdown 以关联源文件</small>
         <p>{props.session?'当前页将关联到左侧对话。':'在会话右栏打开「PPT 制作」即可对话改稿。'}</p>
@@ -229,12 +233,14 @@ export function Studio(props:Props){
   </div>
 }
 type EditorProps=Props & {
+  list:Awaited<ReturnType<typeof projects>>
   feedbackProps:FeedbackProps
   generated:boolean;blocked:React.MutableRefObject<boolean>
   folder?:Directory; p:Project; busy:boolean; picker:React.ReactNode; source?:Source;detach:()=>void
   onSaved:(p:Project)=>void; run:(fn:()=>Promise<void>,name?:string)=>Promise<void>
 }
-function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedbackEnabled,onFeedbackChange,p:initial,initial:position,report,link,onClose,onRehearse,busy,picker,onSaved,run,generated,blocked,feedbackProps}:EditorProps){
+
+function Editor({list,folder,source,detach,session,autoApply,settings,settingsOpen,openSettings,feedbackEnabled,p:initial,initial:position,report,link,onClose,onRehearse,busy,picker,onSaved,run,generated,blocked,feedbackProps}:EditorProps){
   const bodyId=useId()
   const state=useProjectDraft(initial,folder,onSaved,link,position)
   const {p,set,current,persisted,id,select,queue,confirmation,setConfirmation,applied,undo,remember,redo,forward,
@@ -275,9 +281,10 @@ function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedba
   const autoNow=useRef(autoApply)
   autoNow.current=autoApply
   const [epoch,refresh]=useState(0)
-  const {sections,results,errors:allInvalid}=useMemo(()=>planner(draft,idx),[planner,draft,idx,epoch,mathReady])
+  const {sections,results}=useMemo(()=>planner(draft,idx),[planner,draft,idx,epoch,mathReady])
   const audit=results[idx].sheet!
-  const invalid=allInvalid.filter(error=>!redundantNotice(error))
+  const otherErrors=results.flatMap(({sheet,pending},index)=>pending||index===idx?[]:
+    (sheet?.errors??[]).filter(error=>!redundantNotice(error)).map(error=>({id:draft.pages[index].id,index,error})))
   const shownErrors=audit.errors.filter(error=>!redundantNotice(error))
   const outline=useRef<HTMLDivElement>(null)
   useEffect(()=>{
@@ -458,34 +465,22 @@ function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedba
     change({...p,draft:target},false)
     if(!target.pages.some(t=>t.id===id))go(target.pages[Math.min(idx,target.pages.length-1)].id)
   }
+  const notesHeading=<span className="draft-notes-head">讲稿
+    <small title="预计时长 / 计划时长" data-over={noteSeconds(page)>page.seconds}>
+      {page.notes.trim()&&<>{stamp(noteSeconds(page)*1000)} / </>}{stamp(page.seconds*1000)}
+    </small>
+  </span>
   const notesField=<label className="draft-notes">
-          <span className="draft-notes-head">讲稿
-            <small title="按每分钟 180 字估算，右侧为计划时长" data-over={noteSeconds(page)>page.seconds}>
-              <Icon name="clock" size={14}/>{page.notes.trim()&&<>预计 {stamp(noteSeconds(page)*1000)} · </>}计划 {stamp(page.seconds*1000)}
-            </small>
-          </span>
+          {session&&expanded&&notesHeading}
           <textarea aria-label="讲者备注" value={page.notes} maxLength={16000} rows={4} placeholder="写下这页要讲的话" onChange={e=>update({notes:e.target.value})}/>
         </label>
   const beforeIndex=proposal?.native?proposal.index:idx
   const before=draft.pages[beforeIndex]
   const after=proposal?.deck.pages[proposal.index]
-  const autoApplySwitch=onAutoApplyChange&&<label className="draft-auto-apply"
-    title="自动应用 · 仅限本会话发送时授权的范围">
-    <input type="checkbox" role="switch" checked={!!autoApply} aria-label="自动应用"
-      aria-description="默认开启。仅在发送时授权的范围内自动应用，保留改前版本并可撤销"
-      onChange={event=>onAutoApplyChange(event.currentTarget.checked?uid():undefined)}/>
-    <span className="draft-auto-label" aria-hidden="true">自动应用</span>
-    <span className="draft-auto-short" aria-hidden="true">自动</span>
-  </label>
-  const feedbackSwitch=onFeedbackChange&&<label className="draft-auto-apply"
-    title="允许反馈 · 仅本会话">
-    <input type="checkbox" role="switch" checked={!!feedbackEnabled} aria-label="允许反馈"
-      aria-description="默认开启。允许会话智能体把发现的问题提交到本机反馈收件箱"
-      onChange={event=>onFeedbackChange(event.currentTarget.checked)}/>
-    <span className="draft-auto-label" aria-hidden="true">允许反馈</span>
-    <span className="draft-auto-short" aria-hidden="true">反馈</span>
-  </label>
   return <div ref={binding.anchor} onKeyDown={navigatePages} className={'draft-editor'+(session?' draft-native':'')+(expanded?' expanded':'')}>
+    {settings({draft,edit,disabled:busy||pendingSave||!!exporting||!!proposal||!!conflict,
+      clearCache:()=>cache.clear(),folder:folderName,branch,
+      readBranch:async()=>showBranch(await gitHead(directory.current!.root))},p.id)}
     {!proposal&&<header className="draft-toolbar">
       {!session&&<Tool icon="left" label="返回演讲" disabled={busy} onClick={()=>void run(async()=>{
         if(pendingSave)await flush(p)
@@ -493,36 +488,56 @@ function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedba
       })}/>}
       <FileMenu disabled={busy}>
         <fieldset disabled={pendingSave}>{picker}</fieldset>
-        <div className="draft-pop-group">
-          <label className="draft-footer-choice">全稿页脚
-            <select value={footerOf(draft)} onChange={event=>edit({footer:event.target.value as Deck['footer']})}>
-              {Object.entries(footers).map(([key,label])=><option key={key} value={key}>{label}</option>)}
-            </select>
-          </label>
-          <button onClick={()=>{change(checkpoint(p,'手动保存'),false);setTab('versions');expand(true)}}>存为版本</button>
-          {!source&&<button disabled={pendingSave} onClick={()=>void run(saveAsFolder,'保存源稿目录')}>另存并双向同步 <small>选择空目录</small></button>}
-          {folderName&&<button onClick={()=>void run(async()=>{try{showBranch(await gitHead(directory.current!.root))}catch{throw Error('未识别到可读取的 Git 分支')}})}>查看 Git 分支</button>}
-          <button disabled={pendingSave||!!exporting} onClick={()=>void run(async()=>{
-            const count=await cleanAssets()
-            cache.clear();setConfirmation({text:'已清空导出缓存，清理 '+count+' 份未引用素材'})
-          },'清理本地缓存')}>清理缓存与未引用素材 <small>仅插件存储</small></button>
-          <button onClick={()=>void run(()=>downloadSource(draft),'打包源稿与素材')}>导出源稿包 <small>ZIP · Markdown 与素材</small></button>
-          <button aria-label="导出项目" onClick={()=>download(draft,JSON.stringify(draft),'.json')}>导出项目 <small>JSON · 含配图</small></button>
-          <button aria-label="导出 Markdown" onClick={()=>download(draft,markdown(draft),'.md')}>导出 Markdown <small>仅文字</small></button>
-        </div>
+        {!source&&<div className="draft-pop-group">
+          <button disabled={pendingSave} onClick={()=>void run(saveAsFolder,'保存源稿目录')}>另存并双向同步 <small>选择空目录</small></button>
+        </div>}
       </FileMenu>
-      <input className="draft-name" aria-label="项目名" title={draft.name+' · 点击重命名'} disabled={busy}
+      <input className="draft-name" aria-label="项目名" title={draft.name+' · '+saveStatus+' · 点击重命名'} disabled={busy}
         placeholder="项目名" maxLength={120} value={draft.name} onChange={e=>edit({name:e.target.value})}/>
       <span className="draft-state" role="status" aria-label={saveStatus} title={applied||saveStatus}
         data-applied={!!applied&&saveStatus==='已保存'}>
         {saveStatus==='保存中…'?<i className="draft-saving" aria-hidden="true"/>:
-          saveStatus==='未保存'?<Icon name="warning"/>:<Icon name="tick" size={14}/>}
+          saveStatus==='未保存'?<Icon name="warning"/>:null}
       </span>
+        <fieldset className="draft-tools" disabled={busy}>
+          <div className="draft-actions">
+            {binding.button}
+            <Tool label="重新排版" icon="reflow" onClick={formatAll}/>
+            <label className="draft-theme" title="主题">
+              <i data-theme={draft.theme} aria-hidden="true"/>
+              <span>{themes[draft.theme]}</span>
+              <select aria-label="主题" value={draft.theme} onChange={e=>edit({theme:e.target.value as Deck['theme']})}>
+                {Object.entries(themes).map(([k,v])=><option value={k} key={k}>{v}</option>)}
+              </select>
+            </label>
+          </div>
+          <div className="draft-turn">
+            <Tool label="上一张" icon="left" disabled={!idx} onClick={()=>go(draft.pages[idx-1].id)}/>
+            <label className="draft-jump" title="跳转到幻灯片">
+              <b>{idx+1}</b> / {draft.pages.length}
+              <select aria-label="选择幻灯片" value={page.id} onChange={e=>go(e.target.value)}>
+                {draft.pages.map((s,i)=><option key={s.id} value={s.id}>{i+1}　{sections[i]} {s.title||'未命名页'}</option>)}
+              </select>
+            </label>
+            <Tool label="下一张" icon="right" disabled={idx===draft.pages.length-1} onClick={()=>go(draft.pages[idx+1].id)}/>
+          </div>
+          <div className="draft-actions">
+            <Tool label="撤销" icon="undo" disabled={!undo.length} onClick={()=>history(true)}/>
+            <Tool label="重做" icon="redo" disabled={!redo.length} onClick={()=>history(false)}/>
+            {session&&<button className="draft-add" aria-label="加页" onClick={()=>{insert(false);expand(true)}} disabled={draft.pages.length>=maxPages}>
+              <Icon name="add"/>
+            </button>}
+          </div>
+        </fieldset>
       <div className="draft-actions">
         {session&&<ScopePicker draft={draft} grant={grant} change={setGrant}/>}
-        {autoApplySwitch}
-        {feedbackSwitch}
-        <ExportMenu disabled={busy||!!exporting} onExport={format=>void output(format).catch(()=>{})}/>
+        <SettingsButton disabled={busy} open={settingsOpen} onClick={openSettings}/>
+        <ExportMenu disabled={busy||!!exporting} onExport={format=>void output(format).catch(()=>{})}>
+          <button onClick={()=>void run(()=>downloadSource(draft),'打包源稿与素材')}>源稿包 <small>ZIP · 含素材</small></button>
+          <button aria-label="导出项目" onClick={()=>download(draft,JSON.stringify(draft),'.json')}>项目 <small>JSON · 含配图</small></button>
+          <button aria-label="导出 Markdown" onClick={()=>download(draft,markdown(draft),'.md')}>Markdown <small>仅文字</small></button>
+          <MultiExport list={list} current={p}/>
+        </ExportMenu>
         <Button size="sm" className="draft-primary" aria-label="进入试讲" variant="primary" disabled={busy}
           icon={<Icon name="play"/>} onClick={()=>void run(play,'准备试讲')}>试讲</Button>
       </div>
@@ -553,7 +568,6 @@ function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedba
     {proposal ?
       <div className="draft-diff">
         <div className="draft-row draft-decision"><h2>{proposal.native&&!proposal.batch?'第 '+(proposal.index+1)+' 页 · '+sections[proposal.index]:proposal.reason}</h2>
-          {autoApplySwitch}
           <button disabled={busy} onClick={()=>{reset(x=>x+1);preview(undefined)}}>取消</button>
           <Button size="sm" variant="primary" disabled={busy} className="draft-primary" onClick={()=>accept(proposal)}>接受修改</Button>
         </div>
@@ -594,36 +608,6 @@ function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedba
       </nav>
 
       <div className="draft-main">
-        <div className="draft-tools">
-          <div className="draft-actions">
-            {binding.button}
-            <Tool label="重新排版" icon="reflow" onClick={formatAll}/>
-            <label className="draft-theme" title="主题">
-              <i data-theme={draft.theme} aria-hidden="true"/>
-              <span>{themes[draft.theme]}</span><Icon name="down" size={13}/>
-              <select aria-label="主题" value={draft.theme} onChange={e=>edit({theme:e.target.value as Deck['theme']})}>
-                {Object.entries(themes).map(([k,v])=><option value={k} key={k}>{v}</option>)}
-              </select>
-            </label>
-          </div>
-          <div className="draft-turn">
-            <Tool label="上一张" icon="left" disabled={!idx} onClick={()=>go(draft.pages[idx-1].id)}/>
-            <label className="draft-jump" title="跳转到幻灯片">
-              <b>{idx+1}</b> / {draft.pages.length}<Icon name="down" size={12}/>
-              <select aria-label="选择幻灯片" value={page.id} onChange={e=>go(e.target.value)}>
-                {draft.pages.map((s,i)=><option key={s.id} value={s.id}>{i+1}　{sections[i]} {s.title||'未命名页'}</option>)}
-              </select>
-            </label>
-            <Tool label="下一张" icon="right" disabled={idx===draft.pages.length-1} onClick={()=>go(draft.pages[idx+1].id)}/>
-          </div>
-          <div className="draft-actions">
-            <Tool label="撤销" icon="undo" disabled={!undo.length} onClick={()=>history(true)}/>
-            <Tool label="重做" icon="redo" disabled={!redo.length} onClick={()=>history(false)}/>
-            {session&&<button className="draft-add" aria-label="加页" onClick={()=>{insert(false);expand(true)}} disabled={draft.pages.length>=maxPages}>
-              <Icon name="add"/>
-            </button>}
-          </div>
-        </div>
         <div className="draft-paper" tabIndex={session?0:undefined}
           role={session?'region':undefined} aria-label={session?'幻灯片预览':undefined}
           aria-keyshortcuts={session?'ArrowLeft ArrowUp ArrowRight ArrowDown':undefined}>
@@ -642,8 +626,9 @@ function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedba
         </div>
         <div className="draft-pagebar">
           {session?<button className="draft-expand" aria-label={expanded?'收起编辑':'编辑与版本'} title={expanded?'收起编辑':'编辑、试讲反馈与版本'}
-            aria-expanded={expanded} onClick={()=>expand(!expanded)}><Icon name="edit"/><Icon name="down" size={13}/></button>:
+            aria-expanded={expanded} onClick={()=>expand(!expanded)}><Icon name="edit"/></button>:
             <span className="draft-layout"><Icon name="slide"/>{page.layout==='course'&&page.course?courseKinds[page.course.kind]:layouts[page.layout]}</span>}
+          {(!session||!expanded)&&notesHeading}
           <div className="draft-actions" role="group" aria-label="页面操作">
             <Tool label="上移" icon="up" disabled={idx===0} onClick={()=>move(-1)}/>
             <Tool label="下移" icon="lower" disabled={idx===draft.pages.length-1} onClick={()=>move(1)}/>
@@ -656,8 +641,10 @@ function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedba
         {(!session||!expanded)&&notesField}
         {shownErrors.length>0&&<p role="alert">{shownErrors.join(' · ')}</p>}
         {audit.warnings.length>0&&<small className="draft-warning">{audit.warnings.join(' · ')}</small>}
-        {invalid.length>shownErrors.length&&<details><summary>其他页面 · {invalid.length-shownErrors.length} 处待调整</summary>
-          {invalid.filter(s=>!s.startsWith('第 '+(idx+1)+' 页 · ')).map(s=><p key={s}>{s}</p>)}</details>}
+        {!!otherErrors.length&&<select className="draft-issues" aria-label="跳转到排版问题" value="" onChange={event=>go(event.target.value)}>
+          <option value="" disabled>其他页面 · {otherErrors.length} 处待调整</option>
+          {otherErrors.map(({id,index,error},key)=><option key={key} value={id}>第 {index+1} 页 · {error}</option>)}
+        </select>}
       </div>
       <div ref={fields} className="draft-side">
         <div className="draft-tabs">
@@ -667,19 +654,18 @@ function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedba
         </div>
         {tab==='edit'?<>
           <div className="draft-fields">
-            <div className="layout-options" role="group" aria-label="版式">
-              {Object.entries(layouts).map(([k,v])=><button key={k} aria-label={v} aria-pressed={k===page.layout}
-                onClick={()=>update(k==='course'&&!page.course?{layout:'course',course:{kind:classify(lines(page)),images:[]}}:{layout:k as Layout})}>
-                {k==='course'?'更多':<svg viewBox="0 0 72 40" width="72" aria-hidden="true">
-                  {k==='cover'?<><rect x="13" y="15" width="46" height="4"/><rect x="23" y="24" width="26" height="2"/></>:
-                  <><rect x="7" y="6" width="32" height="3"/>
-                  {k==='compare'?<><rect x="7" y="14" width="27" height="20" opacity=".42"/><rect x="38" y="14" width="27" height="20" opacity=".42"/></>:
-                  <>{k==='figure'&&<path d="M7 14h28v20H7zM8 31l8-8 5 5 5-6 8 9" fillRule="evenodd" opacity=".5"/>}
-                  {[14,22,30].map(y=><rect key={y} x={k==='figure'?40:7} y={y} width={k==='figure'?25:58} height="3" opacity=".55"/>)}</>}
-                  </>}
-                </svg>}
-              </button>)}
-            </div>
+            <label className="draft-layout-choice">版式
+              <select aria-label="内容版式" value={page.layout==='course'?page.course?.kind??'text':'base:'+page.layout}
+                onChange={event=>{
+                  const value=event.target.value
+                  if(value.startsWith('base:'))update({layout:value.slice(5) as Layout})
+                  else chooseKind(value as keyof typeof courseKinds)
+                }}>
+                <optgroup label="基础">{Object.entries(layouts).filter(([key])=>key!=='course').map(([key,label])=><option key={key} value={'base:'+key}>{label}</option>)}</optgroup>
+                <optgroup label="科研">{Object.entries(paperKinds).map(([key,label])=><option key={key} value={key}>{label}</option>)}</optgroup>
+                <optgroup label="课程">{Object.entries(courseKinds).filter(([key])=>!Object.hasOwn(paperKinds,key)).map(([key,label])=><option key={key} value={key}>{label}</option>)}</optgroup>
+              </select>
+            </label>
             <label>时长（秒）<input aria-label="预计秒数" type="number" min="1" max="3600" value={page.seconds||''}
               onChange={e=>update({seconds:Number(e.currentTarget.value)})}/></label>
             <label>编号方式<select aria-label="编号方式" value={page.section!==undefined?'manual':page.chapter?'chapter':page.group?'group':'auto'} onChange={e=>{
@@ -696,15 +682,9 @@ function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedba
             <label>节号<input aria-label="标题节号" readOnly={page.section===undefined} value={page.section??sections[idx]}
               maxLength={7} placeholder="2.3" onChange={e=>update({section:e.target.value})}/></label>
           </div>
-          <label className="draft-footer-choice">内容版式
-            <select aria-label="内容版式" value={page.layout==='course'?page.course?.kind??'text':''} onChange={event=>chooseKind(event.target.value as keyof typeof courseKinds)}>
-              <option disabled value="">科研与课程版式</option>
-              {Object.entries(courseKinds).map(([kind,label])=><option key={kind} value={kind}>{label}</option>)}
-            </select>
-          </label>
           <label>标题<input aria-label="页面标题" maxLength={160} value={page.title} placeholder="这页要讲清什么？"
             onChange={e=>update({title:e.target.value})} onBlur={e=>{const h=heading(e.target.value);if(h.section)update({...h,chapter:undefined,group:undefined})}}/></label>
-          {(page.layout==='figure'||page.layout==='course'&&['poster','plate'].includes(page.course?.kind??''))&&<div className="draft-row">
+          {(page.layout==='figure'||page.layout==='course'&&['poster','plate'].includes(page.course?.kind??''))&&<div className="draft-row">配图
             <InputFile label={page.picture?'更换图片':'添加图片'} accept="image/png,image/jpeg,image/svg+xml" onPick={files=>void run(async()=>update({picture:await picture(files[0])}))}/>
             {page.picture&&<button onClick={()=>update({picture:undefined,imageRef:undefined})}>移除图片</button>}
           </div>}
@@ -735,8 +715,18 @@ function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedba
             })}
           </div>}
           <div className="draft-body-field">
-            <div className="draft-row">
+            <div className="draft-row draft-typography">
               <label htmlFor={bodyId}>{page.layout==='cover'?'副标题':'正文'}</label>
+          {(page.layout!=='course'||Object.hasOwn(paperKinds,page.course?.kind??'')||['columns','flow','code','plate','text','cycle','branch','context'].includes(page.course?.kind??''))&&<>
+            <select aria-label="正文字体" value={page.font??''} onChange={e=>update({font:e.target.value||undefined})}>
+              <option value="">默认字体</option>{pageFonts.map(font=><option key={font}>{font}</option>)}
+            </select>
+            {page.layout!=='cover'&&page.layout!=='compare'&&page.course?.kind!=='context'&&<select aria-label="正文字号" value={page.textSize??''} onChange={e=>update({textSize:Number(e.target.value)||undefined})}>
+              <option value="">自动字号</option>{Array.from({length:19},(_,i)=><option key={i} value={14+i}>{14+i} 磅</option>)}
+            </select>}
+            <input type="color" aria-label="正文颜色" value={'#'+(page.textColor??'263C40')} onChange={e=>update({textColor:e.target.value.slice(1)})}/>
+            {page.textColor&&<button onClick={()=>update({textColor:undefined})}>还原颜色</button>}
+          </>}
               {page.layout!=='compare'&&!(page.layout==='course'&&['table','chart','poster','agenda','divider','summary','closing'].includes(page.course?.kind??''))&&
                 <label className="draft-spacing">段距<select aria-label="段距" value={page.paragraphGap??''}
                   onChange={event=>update({paragraphGap:event.target.value===''?undefined:Number(event.target.value)})}>
@@ -748,16 +738,6 @@ function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedba
               placeholder={page.layout==='course'?'### 小标题，**结论** 单独成行':page.layout==='compare'?'分两行写，例如\n观察：记录到了什么\n推断：证据支持什么':'每行一条，自动编号'}
               onChange={e=>update({body:e.target.value})}/>
           </div>
-          {(page.layout!=='course'||Object.hasOwn(paperKinds,page.course?.kind??'')||['columns','flow','code','plate','text','cycle','branch','context'].includes(page.course?.kind??''))&&<div className="draft-row draft-style">
-            <select aria-label="正文字体" value={page.font??''} onChange={e=>update({font:e.target.value||undefined})}>
-              <option value="">默认字体</option>{pageFonts.map(font=><option key={font}>{font}</option>)}
-            </select>
-            {page.layout!=='cover'&&page.layout!=='compare'&&page.course?.kind!=='context'&&<select aria-label="正文字号" value={page.textSize??''} onChange={e=>update({textSize:Number(e.target.value)||undefined})}>
-              <option value="">自动字号</option>{Array.from({length:19},(_,i)=><option key={i} value={14+i}>{14+i} 磅</option>)}
-            </select>}
-            <input type="color" aria-label="正文颜色" value={'#'+(page.textColor??'263C40')} onChange={e=>update({textColor:e.target.value.slice(1)})}/>
-            {page.textColor&&<button onClick={()=>update({textColor:undefined})}>还原颜色</button>}
-          </div>}
           <div className="draft-row draft-style">
             <select aria-label="PPT 动画" value={page.effect??''} onChange={e=>update({effect:e.target.value as Page['effect']||undefined})}>
               <option value="">无动画</option><option value="fade">淡入转场</option><option value="appear">末行点击出现</option>
@@ -814,7 +794,7 @@ function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedba
       </div>
     </fieldset>}
     <div className="coach-feedback-anchor">
-      <Feedback {...feedbackProps} progress={feedbackProps.progress||exporting} result={confirmation?.text}
+      <Feedback {...feedbackProps} progress={feedbackProps.progress||exporting} result={confirmation?.applied?undefined:confirmation?.text}
         error={(!conflict&&saveError)||exportError||feedbackProps.error}
         dismiss={()=>{fail('');setExportError('');feedbackProps.dismiss()}}
         retry={!conflict&&saveError&&saveStatus==='未保存'?()=>void run(()=>flush(p),'重试保存'):undefined}/>

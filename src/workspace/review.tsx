@@ -161,9 +161,9 @@ export function Review({initialId,entries,currentId,current,onReturn,onOpen,onRe
   const title = (split >= 0 ? name.slice(0,split) : name).replace(/\.(pptx?|pdf)$/i,'')
   return <section className="review" aria-label="报告记录">
     <header className="review-head">
-      <div><h1>{title || '演讲记录'}</h1>{split >= 0 && <p className="meta">{name.slice(split+3)}</p>}</div>
+      <div className="review-title"><h1>{title || '演讲记录'}</h1>{split >= 0 && <p className="meta">{name.slice(split+3)}</p>}</div>
       <div className="actions">
-        {entries.length > 1 && <label className="switch-report">切换报告 ▾
+        {entries.length > 1 && <label className="switch-report">切换报告
           <select aria-label="切换报告" value={entry?.id ?? ''} onChange={e=>setChosen(e.currentTarget.value)}>
             {entries.map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
           </select></label>}

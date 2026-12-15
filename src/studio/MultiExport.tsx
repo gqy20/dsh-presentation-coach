@@ -50,10 +50,10 @@ export function MultiExport({list,current}:{list:{id:string;name:string}[];curre
   return <>
     <button onClick={e=>{e.stopPropagation();dialog.current?.showModal()}}>批量导出 PPT</button>
     <dialog className="draft-multi" ref={dialog} aria-label="批量导出 PPT" onClick={e=>e.stopPropagation()} onChange={e=>e.stopPropagation()}>
-      <strong>批量导出 PPT</strong>
+      <strong>批量导出 PPT · 已选 {selected.length} / {list.length}</strong>
       <div className="draft-multi-list">{list.map(item=><label key={item.id}><input type="checkbox" disabled={working} checked={selected.includes(item.id)}
         onChange={e=>pick(e.target.checked?[...selected,item.id]:selected.filter(id=>id!==item.id))}/>{item.name}</label>)}</div>
-      <div className="coach-feedback-anchor"><Feedback error={error} progress={working?'正在打包 PPT':''} dismiss={()=>fail('')}/></div>
+      <div className="coach-feedback-anchor"><Feedback error={error} progress="" dismiss={()=>fail('')}/></div>
       <div className="draft-row"><button onClick={()=>dialog.current?.close()}>关闭</button>
         <button disabled={working||!selected.length} onClick={()=>void run()}>{working?'生成中…':'下载 ZIP'}</button></div>
     </dialog>

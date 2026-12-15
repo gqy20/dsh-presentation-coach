@@ -20,6 +20,22 @@ function example(){
 }
 
 
+test('项目字体与段距随源稿和版本保留，单页覆盖优先',()=>{
+  const draft=model.empty()
+  draft.pages=[{...model.blank('正文','points'),body:'第一段\n第二段'}]
+  const styled={...draft,defaultFont:'Georgia',defaultGap:0}
+  const restored=model.parseMarkdown(model.markdown(styled))
+  assert.equal(restored.defaultFont,'Georgia')
+  assert.equal(restored.defaultGap,0)
+  const body=deck=>layout(deck,0).items.filter(item=>item.kind==='text'&&item.value.includes('段'))
+  assert.equal(body(restored)[0].font,'Georgia')
+  const override={...styled,pages:[{...styled.pages[0],font:'Arial',paragraphGap:24}]}
+  assert.equal(body(override)[0].font,'Arial')
+  assert.ok(body(override)[1].y-body(override)[0].y>body(styled)[1].y-body(styled)[0].y)
+  assert.equal(model.checkpoint({draft:styled,versions:[{deck:draft}]},'排版').versions.length,2)
+  assert.throws(()=>model.parseBackup(JSON.stringify({...draft,defaultGap:-1})))
+})
+
 test('编辑仅重排变化页，并在节号、页码、主题和页脚变化时刷新',()=>{
   const plan=createPlanner()
   const d=example()

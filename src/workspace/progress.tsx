@@ -8,7 +8,7 @@ export function useSessionWork(session:Session|undefined, key:string, text:strin
   },[session,key,status,text])
 }
 const progressDelay=400
-const resultDuration=2800
+const resultDuration=2200
 
 type Confirmation={text:string;applied?:boolean}
 export function useConfirmation(){
@@ -40,6 +40,7 @@ export function Feedback({progress,error,dismiss,retry,result}:FeedbackProps){
   if(!text)return null
   return <div className="coach-feedback" role={error?'alert':'status'} aria-atomic="true">
     {!error&&progress&&<i aria-hidden="true"/>}
+    {error&&<b aria-hidden="true">!</b>}
     <span>{text}</span>
     {error&&(retry?<button type="button" disabled={!!progress} onClick={retry}>重试保存</button>:
       <button type="button" aria-label="关闭提示" onClick={dismiss}>×</button>)}

@@ -128,7 +128,7 @@ function delta(old:Deck,next:Deck,beforeSheets:Sheet[],afterSheets:Sheet[]){
   if([beforeSheets,afterSheets].some(sheets=>sheets.some(sheet=>sheet.items.some(item=>item.kind==='image'&&item.data.startsWith(vectorPrefix)))))return
   if(mathPages(old).some(hasMath)||mathPages(next).some(hasMath))return
   const images=(sheet:Sheet)=>sheet.items.flatMap(node=>node.kind==='image'?[node.data]:[])
-  if(old.assets!==next.assets||old.name!==next.name||old.theme!==next.theme||old.footer!==next.footer||
+  if(old.assets!==next.assets||old.name!==next.name||old.theme!==next.theme||old.footer!==next.footer||old.defaultFont!==next.defaultFont||old.defaultGap!==next.defaultGap||
     old.pages.length!==next.pages.length)return
   const changed:number[]=[]
   for(const [index,page] of next.pages.entries()){

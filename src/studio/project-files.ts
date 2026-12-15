@@ -46,7 +46,7 @@ export async function projectFiles(deck:Deck){
 }
 export function changes(before:Deck,after:Deck){
   const result:string[]=[]
-  if(before.name!==after.name||before.theme!==after.theme||before.footer!==after.footer)result.push('全稿设置')
+  if(before.name!==after.name||before.theme!==after.theme||before.footer!==after.footer||before.defaultFont!==after.defaultFont||before.defaultGap!==after.defaultGap)result.push('全稿设置')
   const positions=new Map(before.pages.map((page,index)=>[page.id,index]))
   const removed=before.pages.filter(page=>!after.pages.some(item=>item.id===page.id))
   if(removed.length)result.push('删除 '+removed.length+' 页')

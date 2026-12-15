@@ -16,6 +16,8 @@ const base = '/dsh-presentation-coach/workspace'
 const asrModel = 'qwen-audio-3.0-realtime-plus'
 
 export type HostLogger = {
+  recent?: () => unknown[]
+  level?: () => string
   debug(category: string, message: string, fields?: Record<string, unknown>): void
   info(category: string, message: string, fields?: Record<string, unknown>): void
   warn(category: string, message: string, fields?: Record<string, unknown>): void
@@ -269,6 +271,9 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
           (origin && origin !== 'dsh-app://app' && origin !== 'http://' + req.headers.host && origin !== 'https://' + req.headers.host)) {
         reqLog.warn('route', 'rejected', { reason: 'origin or method' })
         json({ error: '需要从插件工作区操作' }, 403); return
+      }
+      if(op==='diagnostics'){
+        json({level:log.level?.(),events:log.recent?.()??[],metrics:metrics.recent?.()??[],node:process.version,platform:process.platform});return
       }
       if(op==='performance'){
         const events=JSON.parse((await body(req,32768)).toString())

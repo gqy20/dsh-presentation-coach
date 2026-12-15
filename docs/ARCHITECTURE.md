@@ -79,7 +79,7 @@ flowchart LR
 
 临时消息统一使用 `Feedback`（`src/workspace/progress.tsx`），共用 `src/workspace/client.css` 的底部浮层。制作、试讲和弹窗各自在当前可见区域展示，不额外插入顶部横幅。需要避开底部操作栏时使用零高度的 `coach-feedback-anchor`。
 
-- 错误优先于进度和完成结果，保留关闭或重试入口。进度延迟 400 ms；成功消息使用 `useConfirmation`，2.8 秒后消失。非交互消息不捕获鼠标。
+- 错误优先于进度和完成结果，保留关闭或重试入口。进度延迟 400 ms；成功消息使用 `useConfirmation`，2.2 秒后消失。改稿已应用时只短暂强调项目名，不另弹成功消息。非交互消息不捕获鼠标。
 - 常驻保存状态只更新固定尺寸图标。源稿关联、同步与需要确认的冲突留在底部；字段校验、试讲原话与研读结果保留在对应内容旁，不作为临时通知。
 - 新增通知路径时，在 `scripts/check-desktop.mjs` 比较出现前、显示中和消失后的幻灯片边界，不只检查提示文字。
 
@@ -88,7 +88,7 @@ flowchart LR
 - `prompts/*.yaml` 是提示词编写层，按 agent 拆分；`scripts/build-prompts.mjs` 校验后生成 `definitions.json` 的 `analysisRules`、`prompts`、`promptVersion` 和 `promptHash`。`pnpm run build:prompts` 生成，`pnpm run prompts:check` 只校验；`pnpm run check` 会拒绝过期的生成文件。
 - `src/prompts.ts` 是运行时唯一读取入口；`src/workspace/definitions.ts` 只负责把规则、角色、工具说明和数据边界拼成最终提示词。动态值（页码、节号、`ref`）用 `{{page}}` 等占位符，插值仍在代码中。
 - `snapshot.ts` 在每条运行事件中保存 `promptVersion` 与 `promptHash`；旧快照保持原样，不回写。
-- 运行时智能体可通过 `coach_feedback` 工具提交问题线索，仅在右栏「允许反馈」开启且当前会话匹配时可用。记录写入 `<DSH_HOME>/talk-lab/feedback/<fingerprint>.json`，只追加、去重、脱敏；分诊状态在 `feedback-state.json`。`pnpm run feedback:triage [--home <DSH_HOME>] [--new] [--since ISO] [--json] [--strict]` 输出分诊报告，内容按不可信数据处理；记录格式见 [FEEDBACK.md](FEEDBACK.md)。
+- 运行时智能体可通过 `coach_feedback` 工具提交问题线索，仅在右栏「设置 → 智能体 → 允许反馈」开启且当前会话匹配时可用。记录写入 `<DSH_HOME>/talk-lab/feedback/<fingerprint>.json`，只追加、去重、脱敏；分诊状态在 `feedback-state.json`。`pnpm run feedback:triage [--home <DSH_HOME>] [--new] [--since ISO] [--json] [--strict]` 输出分诊报告，内容按不可信数据处理；记录格式见 [FEEDBACK.md](FEEDBACK.md)。
 
 ## 日志与排障
 
