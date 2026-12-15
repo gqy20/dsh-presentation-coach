@@ -22,6 +22,67 @@ const page=(body,type='reference')=>'<!-- L2-P04 S0 '+type+' | 1min | 来源: �
 const data='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGBbnRc7QAAAABJRU5ErkJggg=='
 const xmlOf=async deck=>ZipArchive.open(await renderPptx(deck)).text('ppt/slides/slide1.xml')
 
+test('媒体源稿带版本与独立素材，PPTX 嵌入而 PDF 不携带音视频',async()=>{
+  const deck=parseMarkdown('# 演示\n## 结果\n<!-- media: assets/a.mp4 -->\n- 说明\n## 采访\n<!-- media: assets/b.mp3 -->')
+  deck.assets={'assets/a.mp4':{data:'data:video/mp4;base64,'+Buffer.from('....ftypisomdemo').toString('base64'),ratio:1},
+    'assets/b.mp3':{data:'data:audio/mpeg;base64,'+Buffer.from('ID3testaudio').toString('base64'),ratio:1}}
+  const {sourceArchive}=await import('../workspace-assets/studio.js')
+  const zip=await JSZip.loadAsync(await (await sourceArchive(deck)).arrayBuffer())
+  const text=await zip.file('slides.md').async('string')
+  assert.match(text,/^<!-- coach-project:1 .*"themeVersion":1/)
+  assert.match(await zip.file('.gitignore').async('string'),/dist/)
+  const restored=parseMarkdown(text)
+  for(const slide of restored.pages)assert.ok(zip.file(slide.clip))
+  const result=await compile({deck,sheets:deck.pages.map((_,index)=>layout(deck,index)),pdf:true})
+  const ppt=await JSZip.loadAsync(result.buffer)
+  assert.equal(ppt.file(/\.mp4$/).length,1)
+  assert.equal(ppt.file(/\.mp3$/).length,1)
+  assert.equal((await JSZip.loadAsync(result.pdfSource)).file(/\.mp[34]$/).length,0)
+  assert.throws(()=>parseMarkdown(text.replace('assets/','../')),/音视频/)
+})
+
+test('科研图组、原生裁剪、独立图注和源稿包可往返',async()=>{
+  const deck=parseMarkdown('# 导读\n<!-- theme academic -->\n## 实验\n<!-- layout: figure-pair -->\n![甲](assets/a.png)\n![乙](assets/b.png)\n- 结果\n> 讲稿')
+  deck.assets={'assets/a.png':{data,ratio:1},'assets/b.png':{data,ratio:1}}
+  const page=deck.pages[0]
+  page.course.images[0].zoom=200
+  page.course.images[0].x=20
+  Object.assign(page.course.images[1],{zoomY:125,y:100})
+  const sheet=layout(deck,0)
+  assert.deepEqual(sheet.errors,[])
+  const images=sheet.items.filter(item=>item.kind==='image')
+  assert.equal(images.length,2)
+  assert.equal(images[0].crop.x,.1)
+  assert.equal(images[1].crop.size,1)
+  assert.equal(images[1].crop.sizeY,.8)
+  assert.ok(Math.abs(images[1].crop.y-.2)<1e-6)
+  const xml=await xmlOf(deck)
+  assert.match(xml,/<a:srcRect l="10000" r="40000" t="25000" b="25000"/)
+  assert.match(xml,/<a:srcRect l="0" r="0" t="20000" b="0"/)
+  assert.match(xml,/<a:t>甲<\/a:t>/)
+  const {sourceArchive}=await import('../workspace-assets/studio.js')
+  const zip=await JSZip.loadAsync(await (await sourceArchive(deck)).arrayBuffer())
+  assert.equal(zip.file(/^assets\/.+png$/).length,1)
+  const source=parseMarkdown(await zip.file('slides.md').async('string'))
+  assert.equal(source.theme,'academic')
+  assert.equal(source.pages[0].course.images[1].zoomY,125)
+  assert.equal(source.pages[0].course.images[0].zoom,200)
+  assert.equal(source.pages[0].notes,'讲稿')
+  assert.equal(source.pages[0].course.images[1].ref,source.pages[0].course.images[0].ref)
+  assert.match(layout(source,0).errors.join(),/缺失/)
+})
+
+test('科研纯图允许空标题，缺图、过密和漏显正文阻止导出',()=>{
+  const deck=parseMarkdown('# 实验\n## \n<!-- layout: figure-only -->\n![](assets/a.png)')
+  deck.assets={'assets/a.png':{data,ratio:2}}
+  assert.deepEqual(layout(deck,0).errors,[])
+  deck.pages[0].body='不丢内容'
+  assert.match(layout(deck,0).errors.join(),/清空正文/)
+  deck.pages[0].course.kind='figure-grid'
+  deck.pages[0].body='内容'.repeat(500)
+  assert.match(layout(deck,0).errors.join(),/空间不足/)
+})
+
 test('增量导出保留未改页、备注与图片关系，PDF 临时文件不包含讲稿',async()=>{
   const deck=fromCourse(page('![](a.png)','plate'),'')
   deck.assets={'a.png':{ratio:1,data}}

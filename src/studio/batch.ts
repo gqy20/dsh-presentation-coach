@@ -1,16 +1,19 @@
+import {prune} from './project-files'
+import {clipType} from './clips'
 import {styleKeys,blank, checkedPage, footers, fromCourse, heading, maxPages, normalizePage, parseBackup,
   parseMarkdown, themes, type Deck, type Page} from './model'
-import {classify, courseMetadata, type Course} from './course'
+import {classify, courseMetadata, paperKinds, type Course, type Reference} from './course'
 import {layout} from './layout'
 
 export type Scope='page'|'selected'|'all'
 export type Access={scope:Scope;numbers:number[]}
-export type Snapshot={number:number;section:string;title:string;layout:Page['layout'];body:string;notes:string;seconds:number;source:string;hasPicture:boolean}
+export type Snapshot={clip?:string;number:number;section:string;title:string;layout:Page['layout'];body:string;notes:string;seconds:number;source:string;hasPicture:boolean;course?:Course}
 type Fields=Partial<Pick<Page,typeof styleKeys[number]|'paragraphGap'|'layout'|'title'|'body'|'notes'|'seconds'>>
-type NewPage=Fields&{source?:string;section?:string;picture?:Page['picture'];course?:Page['course'];image?:string}
+type NewPage=Fields&{clip?:string;source?:string;section?:string;picture?:Page['picture'];course?:Page['course'];image?:string}
 type Settings={theme?:Deck['theme'];footer?:Deck['footer'];name?:string}
 export type Batch=Settings&{
-  updates?:(Fields&{number:number;imageFrom?:number;variant?:Course['kind']})[]
+  directory?:string
+  updates?:(Fields&{source?:string;clip?:string|null;number:number;imageFrom?:number;variant?:Course['kind'];images?:Reference[]})[]
   insert?:(NewPage&{after:number})[]
   delete?:number[]
   order?:number[]
@@ -41,7 +44,7 @@ function settings(input:Settings){
   return {...(name&&{name}),...(theme&&{theme}),...(footer&&{footer})}
 }
 const editable=[...styleKeys,'paragraphGap','layout','title','body','notes','seconds']
-const newFields=[...editable,'source','section','picture','course']
+const newFields=[...editable,'source','clip','section','picture','course']
 function newPage({image,...input}:NewPage,index:number){
   fields(input,newFields)
   const value={...blank(),...input}
@@ -84,7 +87,7 @@ export function allowed(number:number,access:Access){
   if(!Number.isInteger(number)||!access.numbers.includes(number))throw Error('页码不在本轮授权范围内')
 }
 export function validateBatch(input:Batch,access:Access,total:number){
-  fields(input,['name','theme','footer','updates','delete','insert','order'])
+  fields(input,['name','theme','footer','directory','updates','delete','insert','order'])
   const global=Object.keys(settings(input)).length>0
   if(access.scope!=='all'&&(global||input.order!==undefined||input.insert!==undefined||input.delete!==undefined))
     throw Error('增删、重排和全稿设置需要「整份项目」授权')
@@ -93,8 +96,11 @@ export function validateBatch(input:Batch,access:Access,total:number){
   }
   const seen=new Set<number>()
   for(const update of input.updates??[]){
-    fields(update,[...editable,'number','imageFrom','variant'])
+    fields(update,[...editable,'source','clip','number','imageFrom','variant','images'])
     allowed(update.number,access)
+    if(update.source!==undefined&&(typeof update.source!=='string'||update.source.length>500||/[\r\n]/.test(update.source)))throw Error('来源须为 500 字以内的单行文字')
+    if(update.clip!=null)clipType(update.clip)
+    if(update.images!==undefined)courseMetadata({kind:update.variant??'figure-top',images:update.images})
     if(update.imageFrom!==undefined)allowed(update.imageFrom,access)
     if(seen.has(update.number)||Object.keys(update).length<2)throw Error('页码重复或没有修改内容')
     seen.add(update.number)
@@ -119,22 +125,53 @@ export function validateBatch(input:Batch,access:Access,total:number){
   if(!global&&!seen.size&&!removed.size&&!input.insert?.length&&!input.order)throw Error('未提供任何修改')
 }
 
-export function applyBatch(deck:Deck,input:Batch,access:Access){
+export function batchRefs(input:Batch){
+  const refs=new Set<string>()
+  for(const update of input.updates??[])for(const image of update.images??[])refs.add(image.ref)
+  for(const update of input.updates??[])if(update.clip)refs.add(update.clip)
+  for(const added of input.insert??[]){
+    if(added.clip)refs.add(added.clip)
+    if(added.image)refs.add(added.image)
+    if(added.course)for(const image of courseMetadata(added.course).images)refs.add(image.ref)
+  }
+  return refs
+}
+export function applyBatch(deck:Deck,input:Batch,access:Access,imported?:Deck['assets']){
   validateBatch(input,access,deck.pages.length)
   const pages=deck.pages.slice()
   const changed=new Set<string>()
   let followId:string|undefined
-  for(const {number,imageFrom,variant,...patch} of input.updates??[]){
+  const refs=new Set(access.numbers.flatMap(number=>deck.pages[number-1].course?.images.map(item=>item.ref)??[]))
+  for(const number of access.numbers){const clip=deck.pages[number-1].clip;if(clip)refs.add(clip)}
+  const assets=imported?{...deck.assets}:deck.assets
+  if(imported&&assets){
+    for(const [ref,picture] of Object.entries(imported)){
+      if(Object.hasOwn(assets,ref)&&assets[ref].data!==picture.data)throw Error('素材同名，请改用新的文件名')
+      assets[ref]=picture
+      refs.add(ref)
+    }
+    if(Object.values(assets).reduce((sum,pic)=>sum+pic.data.length,0)>35e6)throw Error('图片合计过大')
+  }
+  for(const {number,imageFrom,variant,images,clip,...patch} of input.updates??[]){
     const original=deck.pages[number-1]
     const value={...original,...patch}
+    if(variant&&!patch.layout&&Object.hasOwn(paperKinds,variant))value.layout='course'
+    if(images!==undefined){
+      if(value.layout!=='course'||images.some(item=>!refs.has(item.ref)))throw Error('仅可引用授权页的图片')
+      if(!Object.hasOwn(paperKinds,variant??original.course?.kind??''))throw Error('请使用科研版式调整图片')
+    }
     if(original.layout==='course'&&value.layout!=='course')throw Error('请保留课程页结构')
     const page=checkedPage(value,original)
+    if(patch.source!==undefined)page.source=patch.source
+    if(clip===null)delete page.clip
+    else if(clip){if(!refs.has(clip))throw Error('仅可使用授权的音视频');page.clip=clip}
+    if(images!==undefined)delete page.picture
     if(!Number.isInteger(value.seconds)||value.seconds<1||value.seconds>3600)throw Error('预计时长应为 1 至 3600 秒')
     page.seconds=value.seconds
     page.title=heading(page.title).title
     if(variant!==undefined&&page.layout!=='course')throw Error('课程版式需指定 layout 为 course')
     if(page.layout==='course')page.course=courseMetadata({
-      ...page.course,kind:variant??page.course?.kind??classify(page.body.split('\n')),images:page.course?.images??[]
+      ...page.course,kind:variant??page.course?.kind??classify(page.body.split('\n')),images:images??page.course?.images??[]
     })
     if(imageFrom!==undefined){
       const source=deck.pages[imageFrom-1]
@@ -143,9 +180,9 @@ export function applyBatch(deck:Deck,input:Batch,access:Access){
       if(!picture||page.layout!=='figure')throw Error('图文页需要可用的原稿配图')
       page.picture=picture
     }
-    if(page.paragraphGap===original.paragraphGap&&styleKeys.every(k=>page[k]===original[k])&&page.layout===original.layout&&page.title===original.title&&page.body===original.body&&
+    if(page.source===original.source&&page.clip===original.clip&&page.paragraphGap===original.paragraphGap&&styleKeys.every(k=>page[k]===original[k])&&page.layout===original.layout&&page.title===original.title&&page.body===original.body&&
       page.notes===original.notes&&page.seconds===original.seconds&&page.picture===original.picture&&
-      page.course?.kind===original.course?.kind)continue
+      JSON.stringify(page.course)===JSON.stringify(original.course))continue
     pages[number-1]=page
     changed.add(page.id)
     followId=page.id
@@ -163,7 +200,7 @@ export function applyBatch(deck:Deck,input:Batch,access:Access){
     if(number)result.push(pages[number-1])
     result.push(...(additions.get(number)??[]))
   }
-  const next={...deck,...settings(input),pages:result}
+  const next=prune({...deck,...settings(input),pages:result,...(assets&&{assets})})
   const indices=result.flatMap((page,index)=>changed.has(page.id)?[index]:[])
   checkDeck(next,access.scope==='all'?undefined:indices)
   return {deck:next,followId}

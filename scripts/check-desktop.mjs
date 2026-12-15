@@ -15,8 +15,11 @@ const dir=await mkdtemp(resolve('.build-tmp/desktop-'))
 const home=join(dir,'home')
 const profile=join(home,'profiles/desktop')
 await mkdir(profile,{recursive:true})
-const run=(...args)=>execFileSync(process.execPath,args,{stdio:'inherit'})
-run(pnpm,'pack','--pack-destination',dir)
+// pnpm 12 exposes a native executable. Older releases expose a Node script.
+const runPnpm=(...args)=>/\.[cm]?js$/i.test(pnpm)
+  ?execFileSync(process.execPath,[pnpm,...args],{stdio:'inherit'})
+  :execFileSync(pnpm,args,{stdio:'inherit'})
+runPnpm('pack','--pack-destination',dir)
 const file=(await readdir(dir)).find(name=>name.endsWith('.tgz'))
 assert.ok(file)
 await writeFile(join(profile,'package.json'),JSON.stringify({
@@ -26,8 +29,8 @@ await writeFile(join(profile,'package.json'),JSON.stringify({
 }))
 await writeFile(join(profile,'cordis.yml'),'[]\n')
 await writeFile(join(profile,'pnpm-workspace.yaml'),'packages: ["."]\nnodeLinker: hoisted\nautoInstallPeers: false\n')
-run(pnpm,'--dir',profile,'add',join(dir,file),'--offline','--ignore-scripts')
-run('scripts/check-install.mjs',profile)
+runPnpm('--dir',profile,'add',join(dir,file),'--offline','--ignore-scripts')
+execFileSync(process.execPath,['scripts/check-install.mjs',profile],{stdio:'inherit'})
 
 let sequence=0
 let turns=[]
@@ -100,7 +103,10 @@ try{
   }
   assert.equal(await ui.count(),0)
   const pages=Array.from({length:20},(_,index)=>({title:'示例'+(index+1),body:'测试正文',notes:'讲稿'}))
-  await send('直接新建二十页',[['create',{directory:'.',name:'批量测试',pages}]])
+  const figure={role:'figure',ref:'assets/test.png',caption:'实验图'}
+  pages[1].course={kind:'figure-top',images:[figure]}
+  const assets={[figure.ref]:{ratio:1,data:await page.evaluate(()=>{const image=document.createElement('canvas');image.width=image.height=64;image.getContext('2d').fillRect(0,0,64,64);return image.toDataURL()})}}
+  await send('直接新建二十页',[['create',{name:'批量测试',assets,pages}]])
   await online()
   assert.equal(await ui.getByLabel('选择幻灯片',{exact:true}).locator('option').count(),20)
   const scope=ui.getByLabel('关联范围',{exact:true})
@@ -113,6 +119,12 @@ try{
   await online()
   assert.equal(await ui.getByLabel('主题',{exact:true}).inputValue(),'indigo')
   console.log('batch OK')
+  await send('局部放大',[['read',[2]],['batch',{updates:[{number:2,variant:'figure-focus',images:[{...figure,caption:'细节',zoom:250}]}],theme:'academic'}]])
+  const canvas=ui.locator('.draft-paper svg.draft-canvas:visible').filter({hasText:'细节'}).first()
+  await canvas.waitFor()
+  assert.equal(await canvas.locator('image').count(),2)
+  await online()
+  assert.equal(await ui.getByLabel('主题',{exact:true}).inputValue(),'academic')
   await page.evaluate(()=>{
     const orig=HTMLAnchorElement.prototype.click
     HTMLAnchorElement.prototype.click=function(){
@@ -127,9 +139,73 @@ try{
   assert.equal(zip.file(/^ppt\/slides\/slide\d+\.xml$/).length,20)
   for(let n=1;n<=20;n++){
     const xml=await zip.file('ppt/slides/slide'+n+'.xml').async('string')
+    if(n===2)assert.match(xml,/<a:srcRect l="30000"/)
     const title=(n>=5&&n<=12?'批改':'示例')+n
     assert.ok(xml.includes(title+'</a:t>'),'第 '+n+' 页标题不匹配')
   }
+  await page.evaluate(async()=>{
+    const root=await navigator.storage.getDirectory()
+    window.nativePicker=typeof window.showDirectoryPicker
+    window.testRoot=await root.getDirectoryHandle('coach-'+crypto.randomUUID(),{create:true})
+    window.showDirectoryPicker=async()=>window.testRoot
+  })
+  await ui.getByRole('button',{name:'文件',exact:true}).click()
+  await ui.getByText('另存并双向同步',{exact:false}).first().click()
+  await ui.getByLabel('源稿目录').waitFor()
+  await online()
+  await send('更新来源',[['read',[2]],['batch',{updates:[{number:2,source:'Test, 2026, Fig. 2'}],footer:'source'}]])
+  await page.waitForFunction(async()=> (await (await (await window.testRoot.getFileHandle('slides.md')).getFile()).text()).includes('Test, 2026, Fig. 2'))
+  await ui.locator('.draft-paper svg.draft-canvas').filter({hasText:'Test, 2026, Fig. 2'}).first().waitFor()
+  await ui.getByLabel('源稿目录').getByRole('status').filter({hasText:'双向同步'}).waitFor()
+  await online()
+  await page.evaluate(async()=>{
+    const file=await window.testRoot.getFileHandle('slides.md')
+    const text=await (await file.getFile()).text()
+    const stream=await file.createWritable()
+    await stream.write(text.replace('示例3','目录联动'))
+    await stream.close()
+  })
+  await ui.locator('.draft-paper svg.draft-canvas').filter({hasText:'目录联动'}).first().waitFor().catch(async error=>{
+    console.log('目录同步检查',await ui.getByLabel('源稿目录').innerText(),await ui.getByLabel('选择幻灯片',{exact:true}).evaluate(el=>el.selectedIndex))
+    throw error
+  })
+  const projectName=ui.getByLabel('项目名',{exact:true})
+  await projectName.evaluate(async input=>{
+    const file=await window.testRoot.getFileHandle('slides.md')
+    const text=await (await file.getFile()).text()
+    const stream=await file.createWritable()
+    await stream.write(text.replace('目录联动','外部保留'))
+    await stream.close()
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'本地改名')
+    input.dispatchEvent(new Event('input',{bubbles:true}))
+  })
+  const adopt=ui.getByText('采用目录并保留旧稿')
+  await adopt.waitFor()
+  assert.equal(await projectName.inputValue(),'本地改名')
+  assert.ok(await page.evaluate(async()=> (await (await (await window.testRoot.getFileHandle('slides.md')).getFile()).text()).includes('外部保留')))
+  await adopt.click()
+  await ui.locator('.draft-paper svg.draft-canvas').filter({hasText:'外部保留'}).first().waitFor()
+  await online()
+  await send('导出目录稿',[['outline'],['export','pptx']])
+  await page.waitForFunction(async()=>{
+    const folder=await window.testRoot.getDirectoryHandle('dist').catch(()=>null)
+    if(folder)for await(const file of folder.values())if(file.name.endsWith('.pptx')&&(await file.getFile()).size>1000)return true
+    return false
+  })
+  await online()
+  await ui.getByRole('button',{name:'文件',exact:true}).click()
+  await ui.getByText('清理缓存与未引用素材',{exact:false}).first().click()
+  await ui.getByText(/已清空导出缓存/).first().waitFor()
+  console.log('dist 导出与缓存清理 OK')
+  console.log('源稿目录 OK · 写回、外部定位、冲突保留及采用，原生选择器：',await page.evaluate(()=>window.nativePicker))
   await assertWelcomeHidden(app)
   console.log('DSH OK · 创建 20 页，批改 5–12 页，定位与 PPTX 内容已核对')
-}finally{stub.close();await app?.close()}
+}finally{
+  try{
+    if(app){
+      for(const window of app.windows())window.on('dialog',dialog=>dialog.accept().catch(()=>{}))
+      const timeout=setTimeout(()=>void app.evaluate(({app})=>app.exit(0)).catch(()=>{}),8000)
+      try{await app.close()}finally{clearTimeout(timeout)}
+    }
+  }finally{stub.close();stub.closeAllConnections()}
+}

@@ -4,7 +4,7 @@ import type { Report } from './storage'
 // Independent format versions for the three local record kinds. Reading never
 // rewrites storage: a failed upgrade leaves the original record untouched, and
 // a newer format is refused instead of being guessed at.
-export const projectFormat = 1
+export const projectFormat = 2
 export const reportFormat = 1
 
 export type Envelope<T> = { format: number; data: T }
@@ -54,7 +54,7 @@ export function packPending(base: number, draft: Deck): Pending {
 
 export function unpackPending(raw: unknown): Pending | undefined {
   const p = raw as Pending
-  if (!p || p.format !== projectFormat || !Number.isInteger(p.base) ||
+  if (!p || (p.format !== 1 && p.format !== projectFormat) || !Number.isInteger(p.base) ||
     !p.draft || !Array.isArray(p.draft.pages) || !p.draft.pages.length) return undefined
   return { ...p, draft: upgradeDeck(p.draft) }
 }

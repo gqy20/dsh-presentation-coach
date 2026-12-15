@@ -2,7 +2,7 @@ import type {Deck} from './model'
 
 export function assetPath(folder:string,ref:string){
   if(folder&&(/[/\\:]/.test(folder)||folder.startsWith('.')))return
-  if(!ref||ref.startsWith('/')||/[:?#\\%\x00-\x1f]/.test(ref)||!/\.(png|jpe?g|svg)$/i.test(ref))return
+  if(!ref||ref.startsWith('/')||/[:?#\\%\x00-\x1f]/.test(ref)||!/\.(png|jpe?g|svg|mp4|mp3)$/i.test(ref))return
   const parts=folder?[folder]:[]
   for(const segment of ref.split('/')){
     if(segment==='..'){
@@ -21,5 +21,7 @@ export function imageLimits(deck:Deck){
       page.course?.kind==='cover'||ref.includes('/illustrations/')?700:1800
     limits.set(ref,Math.max(limit,limits.get(ref)??0))
   }
+  for(const page of deck.pages)if(page.imageRef?.startsWith('assets/')&&!page.picture)limits.set(page.imageRef,2000)
+  for(const page of deck.pages)if(page.clip)limits.set(page.clip,0)
   return limits
 }

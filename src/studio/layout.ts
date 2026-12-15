@@ -3,6 +3,8 @@ import { validLink, footerOf, numbers, sectionPattern, lines, noteSeconds, type 
 // Same 1280×720 coordinate space and academic palette as Harness Lab courses/pptx/spec.json.
 // All geometry, including wrapping, is shared by the SVG and editable PPTX painters.
 import { palettes, typography, units, wrap, type Element } from './geometry'
+import {drawAcademic} from './academic'
+import {paperKinds} from './course'
 import { drawCourse } from './course-layout'
 export type {Element} from './geometry'
 const {ink,muted}=typography
@@ -27,12 +29,23 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
   const body=lines(p)
   const page=String(index+1).padStart(2,'0')
   if(!sectionPattern.test(section))errors.push('请填写有效的章.节编号，如 2.3')
-  if(!p.title.trim())errors.push('请填写标题')
+  const paper=p.layout==='course'&&!!p.course&&Object.hasOwn(paperKinds,p.course.kind)
+  const academic=paper||deck.theme==='academic'&&['cover','points','figure'].includes(p.layout)
+  if(!p.title.trim()&&!(paper&&p.course?.kind==='figure-only'||p.layout==='figure'&&p.picture&&!body.length))errors.push('请填写标题')
   if(!Number.isInteger(p.seconds)||p.seconds<1||p.seconds>3600)errors.push('预计时长应在 1 至 3600 秒之间')
   if(p.notes.trim() && noteSeconds(p)>p.seconds)warnings.push('讲稿预计超时 '+(noteSeconds(p)-p.seconds)+' 秒')
-  if(p.picture && p.layout!=='figure'&&!(p.layout==='course'&&['poster','plate'].includes(p.course?.kind??'')))warnings.push('此版式不会导出配图')
+  if(p.picture && !academic && p.layout!=='figure'&&!(p.layout==='course'&&['poster','plate'].includes(p.course?.kind??'')))warnings.push('此版式不会导出配图')
   rect(0,0,1280,720,'FFFFFF')
-  if(p.layout==='course'){
+  if(p.clip){
+    if(!deck.assets?.[p.clip])errors.push('缺少音视频：'+p.clip)
+    if(p.course?.images.length||p.picture)errors.push('音视频请单独放一页，移除配图后重试')
+    block(p.title,68,22,1144,36,1,accent,true)
+    rect(192,84,896,504,wash)
+    label(/\.mp4$/i.test(p.clip)?'▶  视频':'▶  音频',576,314,240,28,accent,true)
+    block(body.join(' · '),68,592,1144,22,1)
+  }else if(academic){
+    drawAcademic(deck,p,items,errors,warnings)
+  }else if(p.layout==='course'){
     drawCourse(deck,p,section,items,errors,warnings)
   }else if(p.layout==='cover'){
     rect(0,0,1280,720,dark)
@@ -104,13 +117,13 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
       }
     }
   }
-  if(p.font||p.textColor)for(const item of items){
+  if(!academic&&(p.font||p.textColor))for(const item of items){
     if(item.kind==='text'&&!item.bold&&(!item.font||item.font===typography.font)&&item.y>120&&!(p.course?.kind==='context'&&item.x>=552)&&!(p.course?.kind==='code'&&item.x>=552)){
       item.font=p.font??item.font
       item.color=p.textColor??item.color
     }
   }
-  const color=p.layout==='cover'?'B7E3DF':muted
+  const color=!p.clip&&!academic&&p.layout==='cover'?'B7E3DF':muted
   const footer=footerOf(deck)
   if(footer==='ruled')rect(68,637,1144,2,p.layout==='cover'?light:wash)
   if(footer==='ruled'||footer==='source'){

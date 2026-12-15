@@ -1,3 +1,4 @@
+import {hydrate,separate} from './assets'
 import { read, update } from '../workspace/storage'
 import { packProject, unpackProject } from '../workspace/formats'
 import { checkpoint, project, type Project, type Deck } from './model'
@@ -9,7 +10,7 @@ export async function projects(){
   return (await read<Entry[]>(listKey))??[]
 }
 export async function getProject(id:string) {
-  return unpackProject(await read<unknown>(key(id)))
+  return hydrate(unpackProject(await read<unknown>(key(id))),read<string>)
 }
 export class Conflict extends Error {
   constructor(public saved:Project){
@@ -19,11 +20,17 @@ export class Conflict extends Error {
 // Keep the index and project in one transaction. Two open windows may not overwrite each other.
 export async function storeProject(p:Project){
   const next={...p,revision:p.revision+1}
-  await update<unknown,Entry[]>(key(p.id),listKey,(prev,list=[])=>{
-    const saved=prev===undefined?undefined:unpackProject(prev)
-    if((saved?.revision??0)!==p.revision)throw new Conflict(saved??next)
-    return [packProject(next),[{id:p.id,name:p.draft.name,date:Date.now()},...list.filter(x=>x.id!==p.id)]]
-  })
+  const packed=await separate(next)
+  try{
+    await update<unknown,Entry[]>(key(p.id),listKey,(prev,list=[])=>{
+      const saved=prev===undefined?undefined:unpackProject(prev)
+      if((saved?.revision??0)!==p.revision)throw new Conflict(saved??next)
+      return [packProject(packed.project),[{id:p.id,name:p.draft.name,date:Date.now()},...list.filter(x=>x.id!==p.id)]]
+    },packed.records)
+  }catch(error){
+    if(error instanceof Conflict)throw new Conflict(await hydrate(error.saved,read<string>))
+    throw error
+  }
   return next
 }
 export async function createProject(deck:Deck,reason?:string){

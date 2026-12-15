@@ -1,7 +1,7 @@
 export type Element =
   | {kind:'text';x:number;y:number;w:number;h:number;value:string;size:number;color:string;bold:boolean;align?:'center'|'right';font?:string;tracking?:number;runs?:Run[]}
   | {kind:'rect';x:number;y:number;w:number;h:number;color:string}
-  | {kind:'image';x:number;y:number;w:number;h:number;data:string}
+  | {kind:'image';x:number;y:number;w:number;h:number;data:string;crop?:{x:number;y:number;size:number;sizeY:number}}
   | {kind:'chart';x:number;y:number;w:number;h:number;name:string;values:number[];labels:string[];color:string}
   | {kind:'table';x:number;y:number;w:number;h:number;widths:number[];heights:number[];cells:Cell[][];line:string}
 export type Cell={lines:string[];size:number;bold:boolean;color:string;align?:'center'}
@@ -47,6 +47,7 @@ export function drawables(items:Element[]):Drawable[]{
   return result
 }
 export const palettes={
+  academic:['204A77','DDE6EF','17273B','6D87A0'],
   jade:['006A70','E1EBEA','173D41','479FA1'],
   indigo:['354D95','E9EDFA','182752','6379B5']
 }

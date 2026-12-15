@@ -1,8 +1,10 @@
+import {renderer} from './renderer'
+import {clipType,clipData} from './clips'
 import type { Line, Report } from '../workspace/storage'
-import { classify, courseDraft, courseMetadata, type Course } from './course'
+import { classify, courseDraft, courseMetadata, paperKinds, type Course } from './course'
 
 export const layouts = { cover:'封面', points:'要点', compare:'对照', figure:'图文', course:'课程' }
-export const themes = { jade:'松石', indigo:'靛蓝' }
+export const themes = { jade:'松石', indigo:'靛蓝', academic:'学术' }
 export const pageFonts=['Microsoft YaHei','思源黑体 CN','Noto Serif SC','Arial','Georgia','Consolas']
 export const styleKeys=['font','textSize','textColor','effect','link'] as const
 export function validLink(value:string){
@@ -15,7 +17,7 @@ export type Layout = keyof typeof layouts
 export type Picture = { data:string; ratio:number }
 export type Page = {
   id:string; layout:Layout; title:string; body:string; notes:string; source:string; seconds:number
-  picture?: Picture; imageRef?:string
+  picture?: Picture; imageRef?:string; clip?:string
   course?:Course
   paragraphGap?:number
   font?:string;textSize?:number;textColor?:string;effect?:'fade'|'appear';link?:string
@@ -23,8 +25,8 @@ export type Page = {
 }
 export type Deck = { name:string; pages:Page[]; theme:keyof typeof themes; footer?:keyof typeof footers; assets?:Record<string,Picture> }
 export const sameAssets=(left:Deck,right:Deck)=>left.assets===right.assets || JSON.stringify(left.assets)===JSON.stringify(right.assets)
-export const footerOf = (deck:Deck) => deck.footer ?? 'ruled'
-export type Version = { id:string; date:number; reason:string; deck:Deck }
+export const footerOf = (deck:Deck) => deck.footer ?? (deck.theme==='academic'?'page':'ruled')
+export type Version = { renderer?:{version:string;build:string;themeVersion:number}; id:string; date:number; reason:string; deck:Deck }
 export type Project = { id:string; revision:number; draft:Deck; versions:Version[]; schema?:number }
 export type Binding = { project:string; version:string; pages:string[] }
 export const uid = () => crypto.randomUUID()
@@ -83,7 +85,7 @@ export function checkpoint(p:Project, reason:string): Project {
       const {picture:a,...left}=page, {picture:b,...right}=other
       return a?.ratio===b?.ratio && a?.data===b?.data && JSON.stringify(left)===JSON.stringify(right)
     })))return p
-  const v = {id:uid(), date:Date.now(), reason, deck:p.draft}
+  const v = {renderer,id:uid(), date:Date.now(), reason, deck:p.draft}
   return {...p,versions:[v,...p.versions]}
 }
 export function bind(p:Project): Binding {
@@ -138,7 +140,7 @@ export function mergeDecks(local:Deck, saved:Deck, choices:Record<string,'local'
     placed.add(page.id)
   }
   if(!pages.length||pages.length>maxPages)throw Error('合并结果须有 1 至 100 页')
-  return {...local,pages}
+  return {...local,pages,...((saved.assets||local.assets)&&{assets:{...saved.assets,...local.assets}})}
 }
 export function feedback(report:Report|undefined, projectId:string, pageId:string):Line[] {
   const b=report?.studio
@@ -240,6 +242,7 @@ export function parseBackup(text:string):Deck {
     ids.add(val.id)
     if(!Number.isInteger(val.seconds)||val.seconds<1||val.seconds>3600||typeof val.source!=='string'||val.source.length>500)
       throw Error('请检查预计时长或来源')
+    if(val.clip!==undefined){clipType(val.clip);page.clip=val.clip}
     if(typeof val.imageRef==='string')page.imageRef=val.imageRef.slice(0,512)
     if(val.picture)page.picture=checkedPicture(val.picture)
     if(val.course)page.course=courseMetadata(val.course)
@@ -266,6 +269,13 @@ export function parseBackup(text:string):Deck {
       bytes+=assets[ref].data.length
       if(bytes>35e6)throw Error('图片合计过大')
     }
+    for(const {clip} of deck.pages)if(clip&&Object.hasOwn(data.assets,clip)&&!assets[clip]){
+      const dataUrl=data.assets[clip]?.data
+      if(typeof dataUrl!=='string'||!dataUrl.startsWith('data:'+clipType(clip)+';base64,'))throw Error('音视频格式错误')
+      assets[clip]=clipData(clip,dataUrl.split(',')[1])
+      bytes+=dataUrl.length
+      if(bytes>35e6)throw Error('素材合计过大')
+    }
     deck.assets=assets
   }
   return deck
@@ -276,7 +286,11 @@ export function markdown(d:Deck) {
   const footer=d.footer?'\n<!-- footer '+d.footer+' -->':''
   return '# '+d.name+'\n<!-- theme '+d.theme+' -->'+footer+'\n\n'+d.pages.map(p=>[
     '<!-- page '+p.id+' '+p.layout+' '+p.seconds+(p.chapter?' chapter':p.group?' group-'+p.group:'')+' -->','## '+(p.section?p.section+' ':'')+p.title,
-    ...(p.course?['<!-- course '+encodeURIComponent(JSON.stringify(p.course))+' -->']:[]),
+    ...(p.clip?['<!-- media: '+p.clip+' -->']:[]),
+    ...(p.imageRef?['<!-- picture '+encodeURIComponent(p.imageRef)+' -->']:[]),
+    ...(p.course&&Object.hasOwn(paperKinds,p.course.kind)?[
+      '<!-- layout: '+p.course.kind+' -->',...p.course.images.map(image=>'<!-- image: '+JSON.stringify(image).replaceAll('-->', '--\\u003e')+' -->')
+    ]:p.course?['<!-- course '+encodeURIComponent(JSON.stringify(p.course))+' -->']:[]),
     ...(styleKeys.some(k=>p[k]!==undefined)?['<!-- style '+encodeURIComponent(JSON.stringify(Object.fromEntries(styleKeys.map(k=>[k,p[k]]))))+' -->']:[]),
     ...(p.paragraphGap===undefined?[]:['<!-- paragraph-gap '+p.paragraphGap+' -->']),
     ...p.body.split('\n').map(t=>'- '+t),...p.notes.split('\n').map(t=>'> '+t),
@@ -286,14 +300,15 @@ export function markdown(d:Deck) {
 export function parseMarkdown(input:string, fallback='汇报'):Deck {
   const text=input.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n')
   const name=text.match(/^# (.+)$/m)?.[1]?.trim() || fallback
-  const theme=text.includes('<!-- theme indigo -->')?'indigo':'jade'
+  const theme=text.includes('<!-- theme academic -->')?'academic':text.includes('<!-- theme indigo -->')?'indigo':'jade'
   const footer=text.match(/^<!-- footer (\w+) -->$/m)?.[1]
   const pages:Page[]=[]
   let p:Page|undefined, meta:string[]|undefined
   let body:string[]=[],notes:string[]=[]
   let raw=false,code=false
   const flush=()=>{
-    if(p&&raw&&body.some(line=>/^### |^\||\x60|\*\*|<br\s*\/?>/i.test(line))){
+    if(p&&raw&&p.course&&Object.hasOwn(paperKinds,p.course.kind))p.layout='course'
+    else if(p&&raw&&body.some(line=>/^### |^\||\x60|\*\*|<br\s*\/?>/i.test(line))){
       p.layout='course'
       p.course={kind:classify(body),images:[],...(p.course?.highlight!==undefined?{highlight:p.course.highlight}:{})}
       let inside=false
@@ -319,7 +334,21 @@ export function parseMarkdown(input:string, fallback='汇报'):Deck {
       raw=!meta
       if(meta){p.id=meta[1];p.layout=meta[2] as Layout;p.seconds=Number(meta[3]);if(meta[4]==='chapter')p.chapter=true;else if(meta[4])p.group=meta[4].slice(6);meta=undefined}
     }else if(p){
-      if(row.startsWith('<!-- course ')&&row.endsWith(' -->'))p.course=courseMetadata(JSON.parse(decodeURIComponent(row.slice(12,-4))))
+      const variant=row.match(/^<!--\s*layout:\s*([\w-]+)\s*-->$/)
+      const image=raw&&row.match(/^!\[([^\]]*)\]\(([^)]+)\)$/)
+      if(row.startsWith('<!-- media: ')&&row.endsWith(' -->')){
+        if(p.clip)throw Error('每页最多一个音视频')
+        p.clip=row.slice(12,-4)
+      }else if(variant){
+        if(!Object.hasOwn(paperKinds,variant[1]))throw Error('未知科研版式')
+        p.course={kind:variant[1] as Course['kind'],images:p.course?.images??[]}
+      }else if(row.startsWith('<!-- image: ')&&row.endsWith(' -->')&&p.course){
+        p.course.images.push(JSON.parse(row.slice(12,-4)))
+      }else if(image){
+        p.course??={kind:'figure-top',images:[]}
+        p.course.images.push({role:'figure',ref:image[2],caption:image[1]})
+      }else if(row.startsWith('<!-- course ')&&row.endsWith(' -->'))p.course=courseMetadata(JSON.parse(decodeURIComponent(row.slice(12,-4))))
+      else if(row.startsWith('<!-- picture ')&&row.endsWith(' -->'))p.imageRef=decodeURIComponent(row.slice(13,-4))
       else if(row.startsWith('<!-- style ')&&row.endsWith(' -->')){
         const style=JSON.parse(decodeURIComponent(row.slice(11,-4)))
         for(const k of styleKeys)if(Object.hasOwn(style,k))Object.assign(p,{[k]:style[k]})

@@ -2,19 +2,20 @@ import { createHash, randomUUID } from 'node:crypto'
 import { styleKeys,checkedPage, blank, heading, localEdit, sectionPattern, type Page } from './model'
 import { layout } from './layout'
 import { Commands } from './commands'
-import { fromWorkspace, type WorkspaceFiles } from './workspace-files'
+import { batchMedia,fromWorkspace, type WorkspaceFiles } from './workspace-files'
+import {courseMetadata,type Course} from './course'
 import { imageLimits } from './media'
-import { allowed, checkDeck, createDeck, validateBatch, type Access, type Snapshot } from './batch'
+import { batchRefs,allowed, checkDeck, createDeck, validateBatch, type Access, type Snapshot } from './batch'
 
 export type Editable=Pick<Page,typeof styleKeys[number]|'paragraphGap'|'layout'|'title'|'body'|'notes'|'seconds'>
 export type Selection={
   project:string; revision:string; pageId:string; index:number; total:number; section:string
   name:string; page:Editable; hasPicture:boolean; source:string
   remarks?:string; candidate?:Editable[]; autoApply?:string; feedback?:boolean
-  scope?:Access['scope']; snapshots?:Snapshot[]; theme?:string; footer?:string
+  clip?:string; course?:Course; scope?:Access['scope']; snapshots?:Snapshot[]; theme?:string; footer?:string
 }
 export type Suggestion=Pick<Selection,'project'|'revision'|'pageId'|'index'> & {
-  cursor:number; pages:Editable[]; reason:string; autoApply?:string
+  cursor:number; media?:Record<string,string>; pages:Editable[]; reason:string; autoApply?:string
   format?:'pptx'|'pdf'|'both'; batch?:import('./batch').Batch; receipt?:string; access?:Access
 }
 type Focus={sessionId:string;token:string;target:Selection;expires:number}
@@ -64,11 +65,11 @@ function validateTarget(t:Selection):Selection {
     snapshots=rows.map(row=>{
       if(!Number.isInteger(row.number)||row.number<1||row.number>t.total||!sectionPattern.test(row.section)||
         typeof row.source!=='string'||row.source.length>500)throw Error('授权页面无效')
-      return {...editable(row),number:row.number,section:row.section,source:row.source,hasPicture:!!row.hasPicture}
+      return {...editable(row),clip:row.clip,...(row.course&&{course:courseMetadata(row.course)}),number:row.number,section:row.section,source:row.source,hasPicture:!!row.hasPicture}
     })
   }
   return {project:t.project,revision:t.revision,pageId:t.pageId,index:t.index,total:t.total,scope,snapshots,theme:t.theme,footer:t.footer,
-    name:t.name.slice(0,120),section:t.section,page:editable(t.page),source:t.source.slice(0,500),
+    clip:t.clip,name:t.name.slice(0,120),section:t.section,page:editable(t.page),...(t.course&&{course:courseMetadata(t.course)}),source:t.source.slice(0,500),
     hasPicture:!!t.hasPicture,remarks:typeof t.remarks==='string'?t.remarks.slice(0,5000):undefined,
     candidate:t.candidate?.slice(0,2).map(editable),
     autoApply:typeof t.autoApply==='string'&&/^[a-f0-9-]{36}$/.test(t.autoApply)?t.autoApply:undefined,
@@ -198,7 +199,7 @@ export class SlideBridge {
         throw Error(expired)
       }
       const target=t.target
-      const snapshots=target.snapshots??[{number:target.index+1,section:target.section,...target.page,source:target.source,hasPicture:target.hasPicture}]
+      const snapshots=target.snapshots??[{number:target.index+1,section:target.section,...target.page,course:target.course,clip:target.clip,source:target.source,hasPicture:target.hasPicture}]
       const access:Access={scope:target.scope??'page',numbers:snapshots.map(row=>row.number)}
       if(action==='outline'){
         t.read=true
@@ -218,7 +219,7 @@ export class SlideBridge {
         this.log?.debug('studio','context read',{
           ref:sessionTag(ref),session:sessionTag(t.sessionId),page:index+1,autoApply:!!target.autoApply,
         })
-        return JSON.stringify({number:index+1,section,name,total,page,source,hasPicture,remarks,candidate,access,
+        return JSON.stringify({number:index+1,section,name,total,page,course:target.course,clip:target.clip,source,hasPicture,remarks,candidate,access,
           autoApply:!!target.autoApply})
       }
       if(!t.read || t.submitted)throw Error('请先读取本页，每轮只能提交一次候选。')
@@ -228,8 +229,19 @@ export class SlideBridge {
         if(exporting&&(access.scope!=='all'||!['pptx','pdf','both'].includes(payload)))throw Error('导出需要整份项目授权和 pptx、pdf 或 both 格式')
         const batch=exporting?{}:JSON.parse(payload)
         if(!exporting)validateBatch(batch,access,target.total)
+        let media:Record<string,string>|undefined
+        if(batch.directory!==undefined){
+          if(!this.workspace||!exec.agent)throw Error('宿主未提供工作区文件服务')
+          const refs=batchRefs(batch)
+          for(const row of snapshots){
+            if(row.clip)refs.delete(row.clip)
+            for(const image of row.course?.images??[])refs.delete(image.ref)
+          }
+          media=await batchMedia(this.workspace,exec.agent,exec.signal,batch.directory,refs)
+          if(this.resolve(session,ref)!==t||t.submitted)throw Error(expired)
+        }
         const {project,revision,pageId,index,autoApply}=target
-        const answer:Suggestion={project,revision,pageId,index,autoApply,access,batch,
+        const answer:Suggestion={project,revision,pageId,index,autoApply,access,batch,media,
           format:exporting?payload as Suggestion['format']:undefined,cursor:++this.sequence,pages:[],reason:'会话批量改稿'}
         this.answers.set(t.sessionId,answer)
         t.submitted=true
@@ -250,7 +262,7 @@ export class SlideBridge {
       if(action==='edit'){
         const base=target.candidate?.[0]??target.page
         const result=localEdit({...blank(),...base},payload)
-        if(!result || result[0].source)throw Error('请使用 propose 提交结构化改稿。来源须由讲者修改。')
+        if(!result || result[0].source)throw Error('请使用 propose 提交结构化改稿。来源请用 batch 的 source 字段修改。')
         proposed=result.length===1 && target.candidate?.length===2?[result[0],target.candidate[1]]:result
       }else if(action==='propose')proposed=JSON.parse(payload)
       else throw Error('未知操作')
@@ -262,7 +274,7 @@ export class SlideBridge {
         throw Error('课程改稿请保留原版式和页面结构')
       const warnings:string[]=[]
       for(const [i,p] of pages.entries()){
-        if(!p.title.trim() || (p.layout==='figure' && (i!==0||!target.hasPicture)))throw Error('标题为空或没有配图')
+        if((!p.title.trim()&&target.course?.kind!=='figure-only'&&!(p.layout==='figure'&&target.hasPicture&&!p.body.trim())) || (p.layout==='figure' && (i!==0||!target.hasPicture)))throw Error('标题为空或没有配图')
         if(p.layout==='course')continue
         if(p.layout==='compare' && p.body.split('\n').filter(s=>s.trim()).length!==2)throw Error('对照页需要两行正文')
         const audit=layout({name:target.name,theme:'jade',pages:[{...blank(),...p,section:target.section,source:target.source}]},0)

@@ -15,6 +15,34 @@ const all={scope:'all',numbers:pageRange('1-20',20)}
 const selected={scope:'selected',numbers:pageRange('5-12',20)}
 const updates=selected.numbers.map(number=>({number,title:'2.2 改后'+number}))
 
+test('按授权更新文献来源，留版记录渲染器',()=>{
+  const original=createDeck({pages})
+  const update=number=>applyBatch(original,{updates:[{number,source:'Test, 2026, Fig. 2'}]},selected).deck
+  assert.throws(()=>update(4))
+  const next=update(5)
+  assert.equal(next.pages[4].source,'Test, 2026, Fig. 2')
+  assert.equal(original.pages[4].source,'来源')
+  assert.ok(checkpoint(project(next),'修改来源').versions[0].renderer.version)
+})
+
+test('科研版式按授权引用图片，修改图注保留原稿并拒绝非法参数',()=>{
+  const img={role:'figure',ref:'assets/a.png'}
+  const deck=createDeck({theme:'academic',pages:[{course:{kind:'figure-only',images:[img]}},{title:'第二页',body:'发现'}]})
+  deck.assets={[img.ref]:{data:'test',ratio:2}}
+  checkDeck(deck)
+  const batch={updates:[{number:2,variant:'figure-focus',images:[{...img,caption:'局部',zoom:240,x:30}]}]}
+  assert.throws(()=>applyBatch(deck,batch,{scope:'page',numbers:[2]}),/授权页/)
+  const next=applyBatch(deck,batch,{scope:'all',numbers:[1,2]}).deck
+  assert.equal(next.pages[1].course.images[0].zoom,240)
+  assert.equal(deck.pages[0].course.images[0].zoom,undefined)
+  const update=images=>applyBatch(next,{updates:[{number:2,images}]},{scope:'page',numbers:[2]})
+  assert.equal(update([{...img,caption:'新'}]).deck.pages[1].course.images[0].caption,'新')
+  assert.throws(()=>update([{...img,x:-1}]),/超出/)
+  assert.throws(()=>update([{...img,zoom:501}]),/超出/)
+  assert.throws(()=>update([]),/需要/)
+  assert.throws(()=>applyBatch(deck,batch,{scope:'page',numbers:[2]},{[img.ref]:{data:'other',ratio:2}}),/同名/)
+})
+
 test('批量改稿固定原页码，保留片号、节号、来源与改前版本',()=>{
   const original=createDeck({pages})
   const before=checkpoint(project(original),'生成')
@@ -53,7 +81,7 @@ test('越权、未知字段、无效版面、重复改写和页数越界均不�
   const deck=createDeck({pages})
   const copy=structuredClone(deck)
   for(const input of [{updates:[...updates,{number:4,body:'越界'}]}, {theme:'indigo'}, {delete:[6]},
-    {insert:[{after:5,title:'插入'}]}, {order:[5,6]}, {updates:[{number:5,source:'新来源'}]},
+    {insert:[{after:5,title:'插入'}]}, {order:[5,6]}, {updates:[{number:5,source:'来源\n## 注入'}]},
     {updates:[updates[0],updates[0]]},{updates:[{number:5,title:'改稿'},{number:6,body:'仅一行',layout:'compare'}]},
     {updates:[{number:6,layout:'figure',imageFrom:4}]}])assert.throws(()=>applyBatch(deck,input,selected))
   assert.deepEqual(deck,copy)

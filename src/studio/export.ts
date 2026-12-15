@@ -1,5 +1,6 @@
 import PptxGenJS from 'pptxgenjs'
 import JSZip from 'jszip'
+import {projectFiles,ignores} from './project-files'
 import { validLink, type Deck } from './model'
 import { createPlanner,problems,type Sheet } from './layout'
 import { typography } from './geometry'
@@ -20,7 +21,11 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
       if(node.kind==='rect'){
         slide.addShape(pptx.ShapeType.rect,{...box,line:{transparency:100},fill:{color:node.color}})
       }else if(node.kind==='image'){
-        slide.addImage({...box,data:node.data})
+        if(node.crop){
+          const {x,y,size,sizeY}=node.crop
+          const w=box.w/size,h=box.h/sizeY
+          slide.addImage({...box,w,h,data:node.data,sizing:{type:'crop',x:x*w,y:y*h,w:box.w,h:box.h}})
+        }else slide.addImage({...box,data:node.data})
       }else if(node.kind==='chart'){
         slide.addChart(pptx.ChartType.bar,[{name:node.name,labels:[...node.labels].reverse(),values:[...node.values].reverse()}],
           {...box,barDir:'bar',chartColors:[node.color],showValue:true,showLegend:false,
@@ -41,6 +46,10 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
           bold:node.bold,margin:0,paraSpaceAfter:0,paraSpaceBefore:0,align:node.align??'left',valign:'top',
           wrap:false,lang:'zh-CN',charSpacing:node.tracking===undefined?undefined:node.tracking*.75,objectName:'coach-'+page.id})
       }
+    }
+    if(page.clip){
+      const video=/\.mp4$/i.test(page.clip)
+      slide.addMedia({type:video?'video':'audio',extn:video?'mp4':'mp3',data:deck.assets![page.clip].data,x:2,y:.875,w:896/96,h:504/96})
     }
     if(includeNotes)slide.addNotes(page.notes)
   }
@@ -120,6 +129,14 @@ function appear(id:string){
     group(3,'fill="hold"',group(4,'fill="hold"',click))+'</p:childTnLst></p:cTn>'+event('prev')+event('next')+'</p:seq></p:childTnLst></p:cTn></p:par></p:tnLst><p:bldLst><p:bldP spid="'+id+'" grpId="0"/></p:bldLst></p:timing>'
 }
 
+export async function sourceArchive(deck:Deck){
+  const zip=new JSZip()
+  const {files,text}=await projectFiles(deck)
+  for(const [path,data] of files)zip.file(path,data.split(',')[1],{base64:true})
+  zip.file('slides.md',text)
+  zip.file('.gitignore',ignores)
+  return zip.generateAsync({type:'blob',compression:'STORE'})
+}
 export async function archive(files:File[]){
   const zip=new JSZip()
   for(const [i,file] of files.entries())zip.file((i+1)+'-'+file.name,await file.arrayBuffer())
@@ -145,7 +162,9 @@ export async function compile(job:Job){
     buffer=await base.generateAsync({type:'arraybuffer',compression:'DEFLATE'})
   }else buffer=previous&&!changed?await previous.arrayBuffer():await renderPptx(deck,sheets)
   let pdfSource:ArrayBuffer|undefined
-  if(job.pdf){
+  if(job.pdf&&deck.pages.some(page=>page.clip)){
+    pdfSource=await renderPptx({...deck,pages:deck.pages.map(page=>({...page,clip:undefined}))},sheets,false)
+  }else if(job.pdf){
     const zip=await JSZip.loadAsync(buffer)
     for(const part of zip.file(/^ppt\/notesSlides\/notesSlide\d+\.xml$/)){
       const xml=await part.async('string')

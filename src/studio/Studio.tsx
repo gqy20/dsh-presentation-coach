@@ -1,3 +1,7 @@
+import {openDirectory,saveDirectory,pickRoot,gitHead,outputFiles,type Directory} from './directory'
+import {changes,prune} from './project-files'
+import {clipData,readClip} from './clips'
+import {lastSourceEdit} from './source'
 import {MultiExport} from './MultiExport'
 import {startMetric,measured} from './performance'
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
@@ -8,19 +12,20 @@ import { Feedback, useSessionWork, type FeedbackProps } from '../workspace/progr
 import { ExportMenu,FileMenu,Icon,Tool } from './Tools'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useConversation,textOf,type Session } from './Conversation'
-import { read, remove, save, stamp, type Report } from '../workspace/storage'
+import { cleanAssets,read, remove, save, stamp, type Report } from '../workspace/storage'
 import { packPending, pendingKey, sameDeck, unpackPending } from '../workspace/formats'
 import { createProject, projects, getProject, Conflict } from './library'
 import {
   type Page, type Deck, type Project, type Binding, type Layout,
   themes,footers,footerOf,paragraphGaps,pageFonts,layouts,blank,empty,bind,duration,splitPage,lines,noteSeconds,feedback,suggestions,diffDecks,mergeDecks,
-  checkedPage,heading,sectionPattern,continuation,checkpoint,changePage,markdown,maxPages,uid
+  parseMarkdown,checkedPage,heading,sectionPattern,continuation,checkpoint,changePage,markdown,maxPages,uid
 } from './model'
 import { layout, draftPlanner } from './layout'
 import { PageOutline } from './PageOutline'
 import { Preview } from './Preview'
-import { newDraft, readProject, courseFolders, attachImages, download, ExportCache, type OutputFormat, picture, DraftQueue } from './actions'
-import { classify, courseKinds } from './course'
+import { downloadSource,newDraft, readProject, courseFolders, attachImages, download, ExportCache, type OutputFormat, picture, DraftQueue } from './actions'
+import { classify, courseKinds, paperKinds, type Reference } from './course'
+import {assetId} from './assets'
 import { ScopePicker, type Grant } from './Scope'
 import { acknowledge, useStudioPanel } from './launch'
 import { applyBatch, checkDeck, type Access } from './batch'
@@ -60,6 +65,7 @@ function InputFile({label,accept,multiple,directory,onPick}:{label:string;accept
 
 export function Studio(props:Props){
   const [list,setList]=useState<Awaited<ReturnType<typeof projects>>>([])
+  const [folderLink,linkFolder]=useState<{id:string;directory:Directory}>()
   const [connection,connect]=useState<{id:string;source:Source}>()
   const [selected,setSelected]=useState<Project>()
   const [courses,chooseCourse]=useState<{files:File[];folders:string[]}>()
@@ -107,9 +113,10 @@ export function Studio(props:Props){
   const [generated,generatedId]=useState<string>()
   const [creation,stage]=useState<Deck>()
   const blocked=useRef(false)
-  async function create(d:Deck,source?:Source,generated=false){
+  async function create(d:Deck,source?:Source,generated=false,directory?:Directory){
     const p=await createProject(d,generated?'会话创建':undefined)
     generatedId(generated?p.id:undefined)
+    linkFolder(directory?{id:p.id,directory}:undefined)
     connect(source?{id:p.id,source}:undefined)
     setSelected(p); setList(await projects())
     return p.id
@@ -125,7 +132,7 @@ export function Studio(props:Props){
       const deck=command.media?await attachImages(command.deck,ref=>{
         const bytes=command.media?.[ref]
         if(!bytes)return
-        const type=/\.png$/i.test(ref)?'image/png':/\.svg$/i.test(ref)?'image/svg+xml':'image/jpeg'
+        const type=/\.mp4$/i.test(ref)?'video/mp4':/\.mp3$/i.test(ref)?'audio/mpeg':/\.png$/i.test(ref)?'image/png':/\.svg$/i.test(ref)?'image/svg+xml':'image/jpeg'
         return new File([Uint8Array.from(atob(bytes),char=>char.charCodeAt(0))],ref,{type})
       },true):command.deck
       checkDeck(deck)
@@ -142,7 +149,7 @@ export function Studio(props:Props){
   const picker=<div className="draft-picker">
     {list.length>0&&<label>本机项目<select aria-label="切换项目" value={selected?.id??''} onChange={e=>{
       const id=e.currentTarget.value
-      void run(async()=>{const item=await getProject(id);connect(undefined);generatedId(undefined);setSelected(item)})
+      void run(async()=>{const item=await getProject(id);linkFolder(undefined);connect(undefined);generatedId(undefined);setSelected(item)})
     }}>
       {!selected && <option value="" disabled>本机项目</option>}
       {list.map(it=><option key={it.id} value={it.id}>{it.id===selected?.id ? selected.draft.name : it.name}</option>)}
@@ -153,6 +160,12 @@ export function Studio(props:Props){
     <InputFile label="导入" accept=".md,.json" multiple onPick={files=>void run(()=>importFiles(files),'导入汇报')}/>
     <InputFile label="导入课程目录" accept="" directory multiple onPick={files=>importCourse(files)}/>
     </div>
+    <button disabled={busy} onClick={()=>void run(async()=>{
+      try{
+        const directory=await openDirectory(await pickRoot())
+        await create(directory.deck,undefined,false,directory)
+      }catch(error){if(!(error instanceof DOMException&&error.name==='AbortError'))throw error}
+    },'打开双向同步目录')}>打开源稿目录（双向同步）</button>
     <button title="打开为独立项目，制作期间自动读取文件改动" onClick={()=>void run(async()=>{
       try{const source=await chooseSource();await create(source.deck,source)}
       catch(e){if(!(e instanceof DOMException && e.name==='AbortError'))throw e}
@@ -193,7 +206,7 @@ export function Studio(props:Props){
       {courses.folders.map(folder=><button key={folder} onClick={()=>importCourse(courses.files,folder)}>{folder}</button>)}
       <button onClick={()=>chooseCourse(undefined)}>取消</button>
     </div>}
-    {!creation&&(selected?<Editor key={selected.id} feedbackProps={feedback} generated={generated===selected.id} blocked={blocked} source={connection?.id===selected.id?connection.source:undefined} detach={()=>connect(undefined)} {...props} p={selected} busy={busy} run={run} picker={picker}
+    {!creation&&(selected?<Editor key={selected.id} folder={folderLink?.id===selected.id?folderLink.directory:undefined} feedbackProps={feedback} generated={generated===selected.id} blocked={blocked} source={connection?.id===selected.id?connection.source:undefined} detach={()=>connect(undefined)} {...props} p={selected} busy={busy} run={run} picker={picker}
        onSaved={item=>{
          setSelected(item)
          setList(prev=>prev.map(e=>e.id===item.id?{...e,name:item.draft.name}:e))
@@ -213,12 +226,18 @@ export function Studio(props:Props){
 type EditorProps=Props & {
   feedbackProps:FeedbackProps
   generated:boolean;blocked:React.MutableRefObject<boolean>
-  p:Project; busy:boolean; picker:React.ReactNode; source?:Source;detach:()=>void
+  folder?:Directory; p:Project; busy:boolean; picker:React.ReactNode; source?:Source;detach:()=>void
   onSaved:(p:Project)=>void; run:(fn:()=>Promise<void>,name?:string)=>Promise<void>
 }
-function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabled,onFeedbackChange,p:initial,initial:position,report,link,onClose,onRehearse,busy,picker,onSaved,run,generated,blocked,feedbackProps}:EditorProps){
+function Editor({folder,source,detach,session,autoApply,onAutoApplyChange,feedbackEnabled,onFeedbackChange,p:initial,initial:position,report,link,onClose,onRehearse,busy,picker,onSaved,run,generated,blocked,feedbackProps}:EditorProps){
   const bodyId=useId()
   const [p,set]=useState(initial)
+  const directory=useRef(folder)
+  const [folderName,showFolder]=useState(folder?.root.name)
+  const [syncError,syncFail]=useState('')
+  const [branch,showBranch]=useState('')
+  const [incoming,reviewDirectory]=useState<Directory>()
+  const writing=useRef(Promise.resolve())
   const [queue]=useState(()=>new DraftQueue(initial))
   const [id,select]=useState(()=>link?.project===p.id && p.draft.pages.some(s=>s.id===link.pages[position-1])?
     link.pages[position-1]:p.draft.pages[0].id)
@@ -309,11 +328,11 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
   },[confirmation])
   useSessionWork(session,'candidate',proposal?proposal.reason+' · 改稿待确认':'','attention')
   const pendingSave=saveStatus!=='已保存'
-  blocked.current=pendingSave||!!proposal||!!conflict
+  blocked.current=!!incoming||!!syncError||pendingSave||!!proposal||!!conflict
   const revision=useMemo(()=>uid(),[draft,generation,grant])
   const snapshots=useMemo(()=>grant.scope==='page'?undefined:draft.pages.flatMap((item,index)=>
     grant.scope==='all'||grant.ids?.includes(item.id)?[{...textOf(item),number:index+1,section:sections[index],
-      source:item.source,hasPicture:!!item.picture||!!item.course?.images.some(image=>image.role==='figure')}]:[]),[draft,grant,sections])
+      clip:item.clip,course:item.course,source:item.source,hasPicture:!!item.picture||!!item.course?.images.some(image=>image.role==='figure')}]:[]),[draft,grant,sections])
   const selectedIndex=proposal?.native?proposal.index:
     grant.scope==='selected'&&!grant.ids?.includes(page.id)&&snapshots?.length?snapshots[0].number-1:idx
   const active=draft.pages[selectedIndex]
@@ -321,10 +340,10 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
   const binding=useConversation(session,{
     scope:grant.scope,snapshots,theme:draft.theme,footer:footerOf(draft),
     project:p.id,revision,pageId:active.id,index:selectedIndex,total:draft.pages.length,section:sections[selectedIndex],
-    name:draft.name,page:textOf(active),hasPicture:!!active.picture,source:active.source,autoApply,feedback:feedbackEnabled,
+    name:draft.name,page:textOf(active),clip:active.clip,course:active.course,hasPicture:!!active.picture||!!active.course?.images.some(item=>item.role==='figure'),source:active.source,autoApply,feedback:feedbackEnabled,
     candidate:proposal?.native?proposal.deck.pages.slice(proposal.index,proposal.index+proposal.count).map(textOf):undefined,
     remarks:tab==='review'?feedback(report,p.id,active.id).slice(-6).map(l=>[l.text,l.question,...suggestions([l]).map(c=>c.text)].filter(Boolean).join(' · ')).join('\n'):undefined
-  },busy||pendingSave||!!proposal?.batch||!!(proposal&&!proposal.native)||!access.numbers.length||!sectionPattern.test(sections[selectedIndex]),answer=>{
+  },busy||!!incoming||!!syncError||pendingSave||!!proposal?.batch||!!(proposal&&!proposal.native)||!access.numbers.length||!sectionPattern.test(sections[selectedIndex]),answer=>{
     if(answer.batch&&answer.receipt&&session){
       void acknowledge(session.sessionId,answer.receipt,async()=>{
         if(answer.project!==p.id||answer.revision!==revision||current.current!==p||busy||pendingSave||proposal||
@@ -335,7 +354,15 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
           if(access.scope!=='all')throw Error('需要整份项目授权')
           return output(answer.format,true)
         }
-        const {deck,followId}=await measured('batch',async()=>applyBatch(draft,answer.batch!,access.scope==='page'?{scope:'page',numbers:[answer.index+1]}:access),p.id,draft)
+        const imported:NonNullable<Deck['assets']>=Object.create(null)
+        if(answer.media)for(const [ref,bytes] of Object.entries(answer.media)){
+          if(!bytes)throw Error('没有找到配图')
+          if(/\.mp[34]$/i.test(ref)){imported[ref]=clipData(ref,bytes);continue}
+          const type=/\.png$/i.test(ref)?'image/png':/\.svg$/i.test(ref)?'image/svg+xml':'image/jpeg'
+          imported[ref]=await picture(new File([Uint8Array.from(atob(bytes),char=>char.charCodeAt(0))],ref,{type}),1800)
+        }
+        if(!live.current||current.current!==p||scopeNow.current!==grant||autoNow.current!==autoApply)throw Error('项目或权限已变化，请重新发送')
+        const {deck,followId}=await measured('batch',async()=>applyBatch(draft,answer.batch!,access.scope==='page'?{scope:'page',numbers:[answer.index+1]}:access,answer.media?imported:undefined),p.id,draft)
         const allPages=draft.name!==deck.name||draft.theme!==deck.theme||draft.footer!==deck.footer||draft.pages.length!==deck.pages.length
         const batch=Array.from({length:Math.max(deck.pages.length,draft.pages.length)},(_,index)=>index)
           .filter(index=>allPages||draft.pages[index]!==deck.pages[index])
@@ -347,6 +374,7 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
         const result:Proposal={deck,index:0,count:deck.pages.length,reason:'批量改稿 · '+deck.pages.length+' 页',native:true,batch,detail,followId}
         if(autoApply&&answer.autoApply===autoApply){
           await saveNative(result,true)
+          if(directory.current&&directory.current.deck!==result.deck)return '仅已保存到本机，源稿目录同步暂停，请在右栏处理。'
           return '整批已保存，共 '+deck.pages.length+' 页，已保留修改前版本，可一次撤销。'
         }
         setCompare('both');preview(result)
@@ -376,6 +404,20 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
       }
     }catch(e){fail(message(e))}
   })
+  function syncDraft(value:Deck){
+    const save=async()=>{
+      const base=directory.current
+      if(!base||base.deck===value||current.current.draft!==value)return
+      try{
+        const next=await saveDirectory(base.root,value,base,()=>directory.current===base&&current.current.draft===value)
+        if(directory.current===base){directory.current=next;syncFail('');reviewDirectory(undefined)}
+      }catch(error){
+        if(directory.current===base&&current.current.draft===value)syncFail(message(error))
+      }
+    }
+    writing.current=writing.current.then(save,save)
+    return writing.current
+  }
   async function flush(value:Project){
     clearTimeout(timeout.current)
     timeout.current=undefined
@@ -384,6 +426,7 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
       await measured('save',()=>queue.save(value),value.id,value.draft)
       await remove(pendingKey(value.id)).catch(()=>{})
       persisted.current=value
+      if(directory.current)await syncDraft(value.draft)
       if(current.current===value){status('已保存');fail('');resolveConflict(undefined);onSaved(value)}
     }catch(e){
       if(e instanceof Conflict && current.current===value){
@@ -435,6 +478,8 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
     if(track && next.draft!==p.draft){
       remember(prev=>[p.draft,...prev].slice(0,50));forward([])
     }
+    const clean=prune(next.draft)
+    if(clean!==next.draft)next={...next,draft:clean}
     setConfirmation(undefined);current.current=next;set(next);status('保存中…')
     // Journal first: closing events never carry the final durability guarantee.
     void save(pendingKey(next.id),packPending(queue.base,next.draft)).catch(()=>{})
@@ -477,6 +522,38 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
   function update(diff:Partial<Page>){
     previewMetric.current=startMetric('preview',p.id,draft)
     edit(changePage(draft,page,[newDraft(page,diff)]))
+  }
+  const figures=page.course?.images.filter(item=>item.role==='figure')??[]
+  function chooseKind(kind:keyof typeof courseKinds){
+    const course={...page.course,kind,images:page.course?.images??[]}
+    if(!kind.startsWith('figure-')||!page.picture||figures.length)return update({layout:'course',course})
+    const ref='assets/'+crypto.randomUUID()+(page.picture.data.startsWith('data:image/png')?'.png':'.jpg')
+    const assets={...draft.assets,[ref]:page.picture}
+    const next=newDraft(page,{layout:'course',picture:undefined,course:{...course,images:[...course.images,{role:'figure',ref}]}})
+    edit({...changePage(draft,page,[next]),assets})
+  }
+  function setFigures(images:Reference[],assets=draft.assets){
+    if(!page.course)return
+    if(page.course.images.filter(item=>item.role!=='figure').length+images.length>32)throw Error('页面素材超过上限')
+    const course={...page.course,images:[...page.course.images.filter(item=>item.role!=='figure'),...images]}
+    const next=changePage(draft,page,[{...page,course,picture:undefined}])
+    const used=new Set(next.pages.flatMap(item=>[...(item.course?.images.map(image=>image.ref)??[]),item.clip,item.imageRef]))
+    const kept=assets===draft.assets&&Object.keys(assets??{}).every(ref=>used.has(ref))?assets:assets&&Object.fromEntries(Object.entries(assets).filter(([ref])=>used.has(ref)))
+    if(Object.values(kept??{}).reduce((sum,pic)=>sum+pic.data.length,0)>35e6)throw Error('图片合计过大，请缩小后重试')
+    edit({...next,assets:kept})
+  }
+  async function addFigures(files:File[],replace?:number){
+    const assets={...draft.assets},images=figures.slice()
+    if(files.length+images.length-(replace===undefined?0:1)>6)throw Error('每组最多六张图')
+    for(const file of files){
+      const pic=await picture(file,2400)
+      const ref='assets/'+await assetId(pic)+(pic.data.startsWith('data:image/png')?'.png':'.jpg')
+      assets[ref]=pic
+      if(replace===undefined)images.push({role:'figure',ref})
+      else images[replace]={...images[replace],ref}
+    }
+    if(current.current.draft!==draft)throw Error('页面已更新，请重新添加图片')
+    setFigures(images,assets)
   }
   function go(target:string){select(target)}
   function followEdit(next:Deck,followId?:string){
@@ -533,6 +610,7 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
       await queue.save(next)
       saved=true
       persisted.current=next;current.current=next;set(next);onSaved(next)
+      if(directory.current)await syncDraft(next.draft)
       remember(previous=>[draft,...previous].slice(0,50));forward([])
       followEdit(next.draft,result.followId)
       if(!automatic)setTab('edit')
@@ -547,9 +625,48 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
   const [exportError,setExportError]=useState('')
   useSessionWork(session,'export',exporting||(exportError?'导出未完成':''),exporting?'running':'attention')
   const live=useRef(true)
+  const autoNow=useRef(autoApply)
+  autoNow.current=autoApply
   const scopeNow=useRef(grant)
   scopeNow.current=grant
   useEffect(()=>{live.current=true;return ()=>{live.current=false}},[])
+  function adopt(next:Directory){
+    const before=checkpoint(current.current,'目录更新前')
+    const previous=parseMarkdown(directory.current!.text)
+    directory.current=next
+    syncFail('');reviewDirectory(undefined)
+    change(checkpoint({...before,draft:next.deck},'同步源稿'))
+    followEdit(next.deck,lastSourceEdit(previous,parseMarkdown(next.text)))
+  }
+  useEffect(()=>{
+    if(!folderName||busy||pendingSave||proposal||conflict||incoming||exporting)return
+    let closed=false,checking=false
+    const timer=setInterval(async()=>{
+      const base=directory.current
+      if(!base||checking||document.hidden)return
+      checking=true
+      try{
+        const next=await openDirectory(base.root,base)
+        if(closed||directory.current!==base||current.current!==p)return
+        if(next===base){if(base.deck===draft)syncFail('');return}
+        await new Promise(resolve=>setTimeout(resolve,300))
+        if(await openDirectory(base.root,next)!==next||closed||directory.current!==base||current.current!==p)return
+        if(base.deck!==draft&&!sameDeck(base.deck,draft)||base.deck.pages.some(old=>!next.deck.pages.some(item=>item.id===old.id)))reviewDirectory(next)
+        else adopt(next)
+      }catch(error){if(!closed)syncFail(message(error))}
+      finally{checking=false}
+    },1100)
+    return ()=>{closed=true;clearInterval(timer)}
+  },[folderName,p,busy,pendingSave,proposal,conflict,incoming,exporting])
+  function disconnect(){directory.current=undefined;showFolder(undefined);syncFail('');reviewDirectory(undefined);showBranch('')}
+  async function saveAsFolder(){
+    try{
+      const root=await pickRoot()
+      const next=await saveDirectory(root,draft,undefined,()=>current.current===p&&live.current)
+      directory.current=next;showFolder(root.name);showBranch('');syncFail('');reviewDirectory(undefined)
+      change(checkpoint(p,'另存源稿目录'),false)
+    }catch(error){if(!(error instanceof DOMException&&error.name==='AbortError'))throw error}
+  }
   async function play(){
     if(!draft.name.trim())throw Error('请填写项目名')
     if(audit.errors.length)throw Error('第 '+(idx+1)+' 页 · '+audit.errors[0])
@@ -577,6 +694,14 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
         current.current=next;set(next);await flush(next)
       }
       if(!live.current||current.current.draft!==draft||agent&&scopeNow.current!==grant)throw Error('项目或权限已变化，请重新导出')
+      if(directory.current){
+        const base=directory.current
+        if(base.deck!==draft&&!sameDeck(base.deck,draft)||await openDirectory(base.root,base)!==base)throw Error('源稿尚未同步，请先处理目录冲突')
+        await outputFiles(base,files)
+        finish(true,stats)
+        setConfirmation({text:label+' 已写入 dist/'})
+        return label+' 已写入源稿目录的 dist/'
+      }
       for(const file of files)download(draft,file,'.'+file.name.split('.').pop())
       const status=stats.imageOnly?'已触发下载，PDF 为图片版，文字不可复制':'已触发 '+label+' 下载'
       if(stats.imageOnly)setConfirmation({text:status})
@@ -636,6 +761,13 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
             </select>
           </label>
           <button onClick={()=>{change(checkpoint(p,'手动保存'),false);setTab('versions');expand(true)}}>存为版本</button>
+          {!source&&<button disabled={pendingSave} onClick={()=>void run(saveAsFolder,'保存源稿目录')}>另存并双向同步 <small>选择空目录</small></button>}
+          {folderName&&<button onClick={()=>void run(async()=>{try{showBranch(await gitHead(directory.current!.root))}catch{throw Error('未识别到可读取的 Git 分支')}})}>查看 Git 分支</button>}
+          <button disabled={pendingSave||!!exporting} onClick={()=>void run(async()=>{
+            const count=await cleanAssets()
+            cache.clear();setConfirmation({text:'已清空导出缓存，清理 '+count+' 份未引用素材'})
+          },'清理本地缓存')}>清理缓存与未引用素材 <small>仅插件存储</small></button>
+          <button onClick={()=>void run(()=>downloadSource(draft),'打包源稿与素材')}>导出源稿包 <small>ZIP · Markdown 与素材</small></button>
           <button aria-label="导出项目" onClick={()=>download(draft,JSON.stringify(draft),'.json')}>导出项目 <small>JSON · 含配图</small></button>
           <button aria-label="导出 Markdown" onClick={()=>download(draft,markdown(draft),'.md')}>导出 Markdown <small>仅文字</small></button>
         </div>
@@ -657,6 +789,15 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
           icon={<Icon name="play"/>} onClick={()=>void run(play,'准备试讲')}>试讲</Button>
       </div>
     </header>}
+    {folderName&&<div className="draft-source" aria-label="源稿目录">
+      <span role="status">{folderName}{branch?' · '+branch:''} · {incoming?(directory.current?.deck!==draft?'目录与本地均有修改':'目录删除了页面'):syncError?'仅本机保存 · '+syncError:pendingSave?'同步中':'双向同步'}</span>
+      {incoming?<button disabled={busy||pendingSave||!!proposal} onClick={()=>void run(async()=>{
+        const latest=await openDirectory(incoming.root,incoming)
+        if(latest!==incoming||current.current!==p){reviewDirectory(latest);throw Error('内容再次变化，请核对后确认')}
+        adopt(latest)
+      })}>采用目录并保留旧稿</button>:syncError&&<button disabled={busy||pendingSave} onClick={()=>void syncDraft(draft)}>重试</button>}
+      <button disabled={busy||pendingSave} onClick={disconnect}>{incoming?'保留本地并断开':'断开'}</button>
+    </div>}
     {source&&<LinkedSource source={source} draft={draft} blocked={busy||!!proposal||pendingSave||current.current!==p}
       detach={detach} apply={(next,manual,followId)=>{
         const prior=manual?checkpoint(current.current,'外部更新前'):current.current
@@ -767,7 +908,7 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
         <div className="draft-paper" tabIndex={session?0:undefined}
           role={session?'region':undefined} aria-label={session?'幻灯片预览':undefined}
           aria-keyshortcuts={session?'ArrowLeft ArrowUp ArrowRight ArrowDown':undefined}>
-          <Preview deck={draft} index={idx} sheet={audit}/>
+          <Preview playable deck={draft} index={idx} sheet={audit}/>
         </div>
         <div className="draft-pagebar">
           {session?<button className="draft-expand" aria-label={expanded?'收起编辑':'编辑与版本'} title={expanded?'收起编辑':'编辑、试讲反馈与版本'}
@@ -799,7 +940,7 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
             <div className="layout-options" role="group" aria-label="版式">
               {Object.entries(layouts).map(([k,v])=><button key={k} aria-label={v} aria-pressed={k===page.layout}
                 onClick={()=>update(k==='course'&&!page.course?{layout:'course',course:{kind:classify(lines(page)),images:[]}}:{layout:k as Layout})}>
-                {k==='course'?v:<svg viewBox="0 0 72 40" width="72" aria-hidden="true">
+                {k==='course'?'更多':<svg viewBox="0 0 72 40" width="72" aria-hidden="true">
                   {k==='cover'?<><rect x="13" y="15" width="46" height="4"/><rect x="23" y="24" width="26" height="2"/></>:
                   <><rect x="7" y="6" width="32" height="3"/>
                   {k==='compare'?<><rect x="7" y="14" width="27" height="20" opacity=".42"/><rect x="38" y="14" width="27" height="20" opacity=".42"/></>:
@@ -825,18 +966,43 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
             <label>节号<input aria-label="标题节号" readOnly={page.section===undefined} value={page.section??sections[idx]}
               maxLength={7} placeholder="2.3" onChange={e=>update({section:e.target.value})}/></label>
           </div>
-          {page.layout==='course'&&<label className="draft-footer-choice">课程版式
-            <select value={page.course?.kind??'text'} onChange={event=>update({course:{
-              ...page.course,kind:event.target.value as keyof typeof courseKinds,images:page.course?.images??[]
-            }})}>
+          <label className="draft-footer-choice">内容版式
+            <select aria-label="内容版式" value={page.layout==='course'?page.course?.kind??'text':''} onChange={event=>chooseKind(event.target.value as keyof typeof courseKinds)}>
+              <option disabled value="">科研与课程版式</option>
               {Object.entries(courseKinds).map(([kind,label])=><option key={kind} value={kind}>{label}</option>)}
             </select>
-          </label>}
+          </label>
           <label>标题<input aria-label="页面标题" maxLength={160} value={page.title} placeholder="这页要讲清什么？"
             onChange={e=>update({title:e.target.value})} onBlur={e=>{const h=heading(e.target.value);if(h.section)update({...h,chapter:undefined,group:undefined})}}/></label>
           {(page.layout==='figure'||page.layout==='course'&&['poster','plate'].includes(page.course?.kind??''))&&<div className="draft-row">
             <InputFile label={page.picture?'更换图片':'添加图片'} accept="image/png,image/jpeg,image/svg+xml" onPick={files=>void run(async()=>update({picture:await picture(files[0])}))}/>
-            {page.picture&&<button onClick={()=>update({picture:undefined})}>移除图片</button>}
+            {page.picture&&<button onClick={()=>update({picture:undefined,imageRef:undefined})}>移除图片</button>}
+          </div>}
+          {page.layout==='course'&&page.course?.kind.startsWith('figure-')&&<div>
+            <div className="draft-row">科研配图 · {figures.length}
+              <InputFile label="添加科研图片" multiple accept="image/png,image/jpeg,image/svg+xml" onPick={files=>void run(()=>addFigures(files))}/>
+              {page.picture&&!figures.length&&<button onClick={()=>update({picture:undefined})}>移除原图</button>}
+            </div>
+            {figures.map((image,index)=>{
+              const modify=(diff:Partial<Reference>)=>setFigures(figures.map((item,at)=>at===index?{...item,...diff}:item))
+              const zoom=image.zoom??(page.course?.kind==='figure-focus'?200:100)
+              return <div key={index} className="draft-figure">
+                <div className="draft-row">
+                  {draft.assets?.[image.ref]&&<img src={draft.assets[image.ref].data} alt={'图 '+(index+1)}/>}
+                  <InputFile label={'替换图 '+(index+1)} accept="image/png,image/jpeg,image/svg+xml" onPick={files=>void run(()=>addFigures(files,index))}/>
+                  {index>0&&<button onClick={()=>{const next=figures.slice();next.splice(index,1);next.splice(index-1,0,image);setFigures(next)}}>前移</button>}
+                  <button onClick={()=>modify({x:50,y:50,scale:100,zoom:undefined,zoomY:undefined})}>重置</button>
+                  <button onClick={()=>setFigures(figures.filter((_,at)=>at!==index))}>移除</button>
+                </div>
+                <input aria-label={'图注 '+(index+1)} placeholder={'图 '+(index+1)+' · 图注'} maxLength={200} value={image.caption??''} onChange={event=>modify({caption:event.target.value})}/>
+                <input aria-label={'图片来源 '+(index+1)} placeholder="来源 · 作者、年份、图号" maxLength={200} value={image.source??''} onChange={event=>modify({source:event.target.value})}/>
+                {(['zoom','zoomY','scale','x','y'] as const).map(key=>{
+                  const value=key==='zoom'?zoom:key==='zoomY'?image.zoomY??zoom:image[key]??(key==='scale'?100:50)
+                  const label={zoom:'裁剪放大',zoomY:'纵向裁剪',scale:'尺寸',x:'水平位置',y:'垂直位置'}[key]
+                  return <label key={key}>{label} {value}%<input type="range" aria-label={label+' '+(index+1)} min={key.startsWith('zoom')?100:key==='scale'?20:0} max={key.startsWith('zoom')?500:100} value={value} onChange={event=>modify({[key]:Number(event.target.value),...(key==='zoom'&&{zoomY:undefined})})}/></label>
+                })}
+              </div>
+            })}
           </div>}
           <div className="draft-body-field">
             <div className="draft-row">
@@ -852,7 +1018,7 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
               placeholder={page.layout==='course'?'### 小标题，**结论** 单独成行':page.layout==='compare'?'分两行写，例如\n观察：记录到了什么\n推断：证据支持什么':'每行一条，自动编号'}
               onChange={e=>update({body:e.target.value})}/>
           </div>
-          {(page.layout!=='course'||['columns','flow','code','plate','text','cycle','branch','context'].includes(page.course?.kind??''))&&<div className="draft-row draft-style">
+          {(page.layout!=='course'||Object.hasOwn(paperKinds,page.course?.kind??'')||['columns','flow','code','plate','text','cycle','branch','context'].includes(page.course?.kind??''))&&<div className="draft-row draft-style">
             <select aria-label="正文字体" value={page.font??''} onChange={e=>update({font:e.target.value||undefined})}>
               <option value="">默认字体</option>{pageFonts.map(font=><option key={font}>{font}</option>)}
             </select>
@@ -871,6 +1037,17 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
           {page.imageRef && !page.picture&&<small>原稿配图 {page.imageRef.split('/').pop()}。请用图文版式补图。</small>}
           {page.layout==='compare'&&page.body.trim()&&!page.body.includes('：')&&<small>用「标签：内容」设置栏标题。</small>}
           {session&&expanded&&notesField}
+          <div className="draft-row">音视频
+            <InputFile label="插入音视频" accept=".mp4,.mp3" onPick={files=>void run(async()=>{
+              const pic=await readClip(files[0])
+              const clip='assets/'+await assetId(pic)+(pic.data.startsWith('data:video/')?'.mp4':'.mp3')
+              if(current.current.draft!==draft)throw Error('项目已变化，请重新选择')
+              const next=prune({...changePage(draft,page,[{...page,clip}]),assets:{...draft.assets,[clip]:pic}})
+              if(Object.values(next.assets??{}).reduce((total,item)=>total+item.data.length,0)>35e6)throw Error('素材合计过大')
+              edit(next)
+            },'读取音视频')}/>
+            {page.clip&&<button onClick={()=>update({clip:undefined})}>移除 {page.clip.slice(-3).toUpperCase()}</button>}
+          </div>
           <label>来源<input maxLength={500} placeholder="图号、文献或 DOI" value={page.source} onChange={e=>update({source:e.target.value})}/></label>
           <button aria-label="拆成两页并预览" disabled={lines(page).length<2 || draft.pages.length>=maxPages || page.layout==='figure'||page.layout==='course'}
             onClick={()=>propose(splitPage(page),'拆分预览','讲稿保留在第一页。')}>预览拆页</button>
@@ -897,6 +1074,8 @@ function Editor({source,detach,session,autoApply,onAutoApplyChange,feedbackEnabl
             return <div className="draft-feedback" key={v.id}>
               <strong>V{p.versions.length-i} · {v.reason}</strong>
               <small>{new Date(v.date).toLocaleString()} · {v.deck.pages.length} 页</small>
+              {v.renderer&&<small>渲染器 {v.renderer.version} · {v.renderer.build} · 主题 v{v.renderer.themeVersion}</small>}
+              <small>{changes(v.deck,draft).join('；')||'与当前稿一致'}</small>
               <button onClick={()=>preview({deck:v.deck,reason:'恢复版本 V'+(p.versions.length-i),index:n,count:1,
                 detail:'恢复整份草稿，当前版本会保留。'+(v.deck.pages[n].id!==page.id?'此版本没有当前页，以首页对照。':'')})}>对比并恢复</button>
             </div>

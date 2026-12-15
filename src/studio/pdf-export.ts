@@ -33,7 +33,8 @@ async function rasterPage(ctx:CanvasRenderingContext2D,sheet:Sheet){
       const image=new Image()
       image.src=node.data
       await image.decode()
-      ctx.drawImage(image,node.x,node.y,node.w,node.h)
+      const {x,y,size,sizeY}=node.crop??{x:0,y:0,size:1,sizeY:1}
+      ctx.drawImage(image,x*image.width,y*image.height,size*image.width,sizeY*image.height,node.x,node.y,node.w,node.h)
     }else drawText(ctx,node)
   }
   const blob=await new Promise<Blob>((resolve,reject)=>ctx.canvas.toBlob(

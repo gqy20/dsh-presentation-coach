@@ -3,13 +3,24 @@ import {layout,type Sheet} from './layout'
 import type { Deck } from './model'
 import {drawables,fontFamily} from './geometry'
 
-export function Preview({deck,index,sheet}:{deck:Deck;index:number;sheet?:Sheet}){
-  return <Canvas sheet={sheet??layout(deck,index)} title={deck.pages[index].title} index={index}/>
+export function Preview({deck,index,sheet,playable}:{deck:Deck;index:number;sheet?:Sheet;playable?:boolean}){
+  const page=deck.pages[index]
+  const canvas=<Canvas sheet={sheet??layout(deck,index)} title={page.title} index={index}/>
+  const data=playable&&page.clip&&deck.assets?.[page.clip]?.data
+  if(!data)return canvas
+  const Player=data.startsWith('data:video/')?'video':'audio'
+  return <div style={{position:'relative',width:'100%'}}>{canvas}
+    <Player key={page.id} controls preload="metadata" src={data} onKeyDown={event=>event.stopPropagation()} onClick={event=>event.stopPropagation()}
+      style={{position:'absolute',left:'15%',top:'11.6667%',width:'70%',height:'70%',background:'#192e33'}}/>
+  </div>
 }
 const Canvas=memo(function Canvas({sheet,title,index}:{sheet:Sheet;title:string;index:number}){
   return <svg className="draft-canvas" viewBox="0 0 1280 720" role="img"
     aria-label={'预览第 '+(index+1)+' 页 '+title}>
     {drawables(sheet.items).map((n,i)=>{
+      if(n.kind==='image'&&n.crop)return <svg key={i} x={n.x} y={n.y} width={n.w} height={n.h} overflow="hidden">
+        <image x={-n.crop.x*n.w/n.crop.size} y={-n.crop.y*n.h/n.crop.sizeY} width={n.w/n.crop.size} height={n.h/n.crop.sizeY} href={n.data}/>
+      </svg>
       if(n.kind==='image')return <image key={i} x={n.x} y={n.y} width={n.w} height={n.h} href={n.data}/>
       if(n.kind==='rect')return <rect key={i} x={n.x} y={n.y} width={n.w} height={n.h} fill={'#'+n.color}/>
       return <text key={i} x={n.x+(n.align==='right'?n.w:n.align?n.w/2:0)} textAnchor={n.align==='right'?'end':n.align?'middle':'start'} y={n.y+n.size} fill={'#'+n.color} fontSize={n.size}

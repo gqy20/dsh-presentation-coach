@@ -41,7 +41,7 @@ export async function read<T>(key: string): Promise<T | undefined> {
     r.onerror = () => reject(r.error)
   })
 }
-export async function update<T,U>(key:string,index:string,fn:(a:T|undefined,b?:U)=>[T,U]){
+export async function update<T,U>(key:string,index:string,fn:(a:T|undefined,b?:U)=>[T,U],assets?:Map<string,string>){
   const db=await database
   return new Promise<void>((resolve,reject)=>{
     const tx=db.transaction('local','readwrite')
@@ -50,6 +50,10 @@ export async function update<T,U>(key:string,index:string,fn:(a:T|undefined,b?:U
     list.onsuccess=()=>{
       try{
         const [next,entries]=fn(record.result,list.result)
+        assets?.forEach((value,id)=>{
+          const existing=store.getKey?store.getKey(id):store.get(id)
+          existing.onsuccess=()=>{if(existing.result===undefined)store.put(value,id)}
+        })
         store.put(next,key)
         store.put(entries,index)
       }catch(error){reject(error);tx.abort()}
@@ -66,6 +70,40 @@ export async function save(key: string, value: unknown) {
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error)
     tx.onabort = () => reject(tx.error ?? Error('本地写入未完成'))
+  })
+}
+export async function cleanAssets(){
+  const db=await database
+  return new Promise<number>((resolve,reject)=>{
+    const transaction=db.transaction('local','readwrite')
+    const store=transaction.objectStore('local')
+    const used=new Set<string>()
+    const keys=store.getAllKeys()
+    let count=0
+    keys.onsuccess=()=>{
+      for(const key of keys.result){
+        if(typeof key!=='string'||!key.startsWith('studio:project:'))continue
+        const request=store.get(key)
+        request.onsuccess=()=>{
+          const record=request.result
+          if(record.format>2){transaction.abort();return}
+          const project=record.data??record
+          if(!project?.draft||!Array.isArray(project.versions)){transaction.abort();return}
+          for(const deck of [project.draft,...project.versions.map((version:{deck:unknown})=>version.deck)]){
+            for(const item of Object.values(deck.assets??{}) as {data:string}[])used.add(item.data)
+            for(const page of deck.pages)if(page.picture)used.add(page.picture.data)
+          }
+        }
+      }
+      const assets=store.getAllKeys(IDBKeyRange.bound('studio:asset:','studio:asset:~'))
+      assets.onsuccess=()=>{
+        for(const key of assets.result)if(typeof key==='string'&&/^studio:asset:[a-f0-9]{64}$/.test(key)&&!used.has(key)){
+          store.delete(key);count++
+        }
+      }
+    }
+    transaction.oncomplete=()=>resolve(count)
+    transaction.onabort=()=>reject(transaction.error??Error('无法确认素材引用，已取消清理'))
   })
 }
 export async function remove(key: string) {

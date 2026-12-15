@@ -21,7 +21,7 @@ const assets = resolve(root, 'workspace-assets');
 const outfile = resolve(assets, 'client.js');
 await mkdir(assets, { recursive: true });
 await Promise.all([
-  build({entryPoints:['src/studio/export.ts'],bundle:true,platform:'browser',format:'esm',
+  build({entryPoints:['src/studio/export.ts'],define:{coachBuild:JSON.stringify(buildId)},bundle:true,platform:'browser',format:'esm',
     target:'chrome120',outfile:resolve(assets,'studio.js')}),
   build({entryPoints:['src/studio/pdf-export.ts'],bundle:true,platform:'browser',format:'esm',
     target:'chrome120',outfile:resolve(assets,'pdf-export.js')}),
@@ -47,6 +47,7 @@ const result = await build({
   external: ['react', 'react/jsx-runtime', 'react-dom/client', '@deepseek-ai/dsh-client-ui-primitives/client'],
   jsx: 'automatic',
   define: {
+    coachBuild:JSON.stringify(buildId),
     coachHookSource: JSON.stringify(await readFile(resolve(root,'src/workspace/hooks.ts'),'utf8')),
     coachEvidenceSource: JSON.stringify(await readFile(resolve(root,'src/workspace/evidence.ts'),'utf8')),
     coachProjectText: JSON.stringify(await readFile(resolve(root,'AGENTS.md'),'utf8')),

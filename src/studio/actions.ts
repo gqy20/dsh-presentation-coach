@@ -2,6 +2,7 @@ import { type Deck, type Page, type Picture, type Project, normalizePage, blank,
 
 import type { Sheet } from './layout'
 import { storeProject } from './library'
+import {readClip} from './clips'
 import {assetPath,imageLimits} from './media'
 export {assetPath} from './media'
 
@@ -17,16 +18,22 @@ export async function attachImages(deck:Deck,lookup:(ref:string)=>File|undefined
   let bytes=0
   for(const [ref,limit] of imageLimits(deck)){
     const file=lookup(ref)
-    if(!file)continue
-    try{assets[ref]=await picture(file,limit)}catch(error){
-      if(strict)throw Error('无法解码课程配图，请核对素材格式')
+    if(!file){
+      if(strict&&!assets[ref])throw Error('缺少配图，请核对源稿目录')
+      continue
+    }
+    try{assets[ref]=limit?await picture(file,limit):await readClip(file)}catch(error){
+      if(!limit)throw error
+      if(strict)throw Error('无法解码课程配图：'+ref+'（'+(error instanceof Error?error.message:'格式错误')+'）')
       if(error instanceof DOMException&&error.name==='AbortError')throw error
       continue
     }
     bytes+=assets[ref].data.length
-    if(bytes>35e6)throw Error('图片合计过大，请缩小配图后重试')
+    if(bytes>35e6)throw Error('素材合计过大，请缩小后重试')
   }
-  return {...deck,assets}
+  const pages=deck.pages.map(page=>page.imageRef&&assets[page.imageRef]&&!page.picture?
+    {...page,picture:assets[page.imageRef]}:page)
+  return {...deck,assets,pages}
 }
 
 export async function readProject(files:File[],folder=''){
@@ -36,8 +43,9 @@ export async function readProject(files:File[],folder=''){
   const script=byPath.get(prefix+'script.md')
   if(slides && slides.size<=2e6 && (!script||script.size<=2e6)){
     const md=await slides.text()
-    if(/<!--\s*L\d+-P/.test(md)){
-      const deck=fromCourse(md,await script?.text()??'')
+    const course=/<!--\s*L\d+-P/.test(md)
+    if(course||!script){
+      const deck=course?fromCourse(md,await script?.text()??''):parseMarkdown(md)
       return attachImages(deck,ref=>{
         const path=assetPath(folder,ref)
         return path?byPath.get(path):undefined
@@ -63,11 +71,24 @@ async function svgImage(file:File){
   }finally{URL.revokeObjectURL(url)}
 }
 export async function picture(file:File,limit=2000):Promise<Picture>{
+  if(!file.type&&/\.(png|jpe?g)$/i.test(file.name))file=new File([file],file.name,{type:/\.png$/i.test(file.name)?'image/png':'image/jpeg'})
   const svg=/\.svg$/i.test(file.name)
   if((!svg&&!['image/jpeg','image/png'].includes(file.type))||file.size>12*1024*1024)throw Error('请选择 12 MiB 以内的 PNG、JPEG 或 SVG')
   const img=svg?await svgImage(file):await createImageBitmap(file)
   try{
     if(!img.width||!img.height)throw Error('图片尺寸无效')
+    if(!svg&&file.size<=4400000&&Math.max(img.width,img.height)<=limit){
+      const signature=new Uint8Array(await file.slice(0,8).arrayBuffer())
+      const magic=file.type==='image/png'?[137,80,78,71,13,10,26,10]:[255,216,255]
+      if(!magic.every((byte,index)=>signature[index]===byte))throw Error('图片内容与格式不符')
+      const data=await new Promise<string>((resolve,reject)=>{
+        const reader=new FileReader()
+        reader.onerror=()=>reject(reader.error)
+        reader.onload=()=>resolve(String(reader.result))
+        reader.readAsDataURL(file)
+      })
+      return {data,ratio:img.width/img.height}
+    }
     const canvas=document.createElement('canvas')
     const scale=Math.min(svg?2:1,limit/Math.max(img.width,img.height))
     canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale))
@@ -95,6 +116,10 @@ export type OutputFormat='pptx'|'pdf'|'both'
 type Job=Parameters<typeof import('./export').compile>[0]
 type Result=Awaited<ReturnType<typeof import('./export').compile>>
 const path='/dsh-presentation-coach/workspace/studio.js'
+export async function downloadSource(deck:Deck){
+  const engine:typeof import('./export')=await import(path)
+  download(deck,await engine.sourceArchive(deck),'.zip')
+}
 async function compile(job:Job,stats:Record<string,number|string|boolean>){
   let worker:Worker|undefined
   try{
@@ -123,6 +148,7 @@ function delta(old:Deck,next:Deck,beforeSheets:Sheet[],afterSheets:Sheet[]){
   const changed:number[]=[]
   for(const [index,page] of next.pages.entries()){
     const before=old.pages[index]
+    if(before.clip||page.clip)return
     if(before===page)continue
     if(page.link||before.link||page.course?.kind==='chart'||page.section!==before.section||page.chapter!==before.chapter||page.group!==before.group)return
     if(page.id!==before.id||page.picture!==before.picture||page.layout!==before.layout||
@@ -135,6 +161,7 @@ function delta(old:Deck,next:Deck,beforeSheets:Sheet[],afterSheets:Sheet[]){
 }
 export class ExportCache{
   private last?:Entry
+  clear(){this.last=undefined}
   async build(deck:Deck,sheets:Sheet[],format:OutputFormat,stats:Record<string,number|string|boolean>){
     const hit=this.last?.deck===deck
     const entry:Entry=hit?this.last!:{deck,sheets}

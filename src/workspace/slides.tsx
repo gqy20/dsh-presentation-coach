@@ -68,7 +68,7 @@ export const Slide=memo(function Slide({pdf, page}: {pdf: SlideDocument; page: n
   if('draft' in pdf){
     const sheet=layout(pdf.draft,page-1)
     return <div className="coach-draft-slide">
-      <Preview deck={pdf.draft} index={page-1} sheet={sheet}/>
+      <Preview playable deck={pdf.draft} index={page-1} sheet={sheet}/>
       {sheet.errors.length>0&&<small role="alert">本页需调整 · {sheet.errors[0]}</small>}
     </div>
   }

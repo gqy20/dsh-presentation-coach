@@ -13,8 +13,7 @@ export type WorkspaceFiles={
   }
 }
 
-export async function fromWorkspace(context:WorkspaceFiles,agent:AgentIdentity,signal:AbortSignal,input:Creation&{directory:string}){
-  const {directory,...data}=input
+async function reader(context:WorkspaceFiles,agent:AgentIdentity,signal:AbortSignal,directory:string){
   if(typeof directory!=='string'||!directory||directory.length>512||
     directory!=='.'&&directory.split('/').some(part=>!part||part.startsWith('.')||/[:\\%?#\x00-\x1f]/.test(part)))
     throw Error('请指定会话工作区内的相对目录')
@@ -35,21 +34,32 @@ export async function fromWorkspace(context:WorkspaceFiles,agent:AgentIdentity,s
     if(bytes.length>limit)throw Error('课程文件过大')
     return Buffer.from(bytes)
   }
+  return {folder,read}
+}
+export async function fromWorkspace(context:WorkspaceFiles,agent:AgentIdentity,signal:AbortSignal,input:Creation&{directory:string}){
+  const {directory,...data}=input
+  const {folder,read}=await reader(context,agent,signal,directory)
   if(!data.markdown&&!data.pages){
     const prefix=folder?folder+'/':''
     data.markdown=(await read(prefix+'slides.md',2e6))!.toString('utf8')
     data.script=(await read(prefix+'script.md',2e6,true))?.toString('utf8')
   }
   const deck=createDeck(data)
+  return {deck,media:await readMedia({folder,read},imageLimits(deck).keys())}
+}
+export async function batchMedia(context:WorkspaceFiles,agent:AgentIdentity,signal:AbortSignal,directory:string,refs:Set<string>){
+  return readMedia(await reader(context,agent,signal,directory),refs)
+}
+async function readMedia({folder,read}:Awaited<ReturnType<typeof reader>>,refs:Iterable<string>){
   const media:Record<string,string>=Object.create(null)
   let bytes=0
-  for(const ref of imageLimits(deck).keys()){
+  for(const ref of refs){
     const path=assetPath(folder,ref)
-    if(!path)throw Error('配图仅限课程或共享 assets、practice 目录下的 PNG、JPEG、SVG')
-    const file=(await read(path,12*1024*1024))!
+    if(!path)throw Error('配图仅限课程或共享 assets、practice 目录下的 PNG、JPEG、SVG、MP3、MP4')
+    const file=(await read(path,/\.mp[34]$/i.test(path)?18e6:12*1024*1024))!
     bytes+=file.length
     if(bytes>64*1024*1024)throw Error('原图合计超过 64 MiB，请缩小后提交')
     media[ref]=file.toString('base64')
   }
-  return {deck,media}
+  return media
 }

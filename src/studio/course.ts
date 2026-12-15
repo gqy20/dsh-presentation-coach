@@ -1,13 +1,38 @@
 import type { Deck, Page } from './model'
 
+export const paperKinds={
+  'paper-cover':'论文封面','paper-overview':'研究背景','figure-top':'大图解读','figure-pair':'双图对照',
+  'figure-grid':'实验图组','figure-focus':'局部放大','figure-only':'纯图片','paper-table':'科研表格',
+  'paper-discussion':'学术讨论','paper-summary':'研究总结'
+}
 export const courseKinds={
+  ...paperKinds,
   cover:'课程封面',agenda:'课程大纲',divider:'章节过渡',columns:'并列图文',flow:'步骤流程',
   cycle:'循环流程',branch:'判断分支',summary:'架构概览',chart:'条形图',table:'表格',code:'代码示例',
   plate:'图文展示',context:'记录对照',closing:'讨论',poster:'整页海报',text:'分组正文'
 }
 const roles=['logo','background','title','icon','figure','inset'] as const
 type Role=typeof roles[number]
-type Reference={role:Role;ref:string;slot?:number}
+export type Frame={source?:string;caption?:string;zoom?:number;zoomY?:number;x?:number;y?:number;scale?:number}
+export type Reference=Frame&{role:Role;ref:string;slot?:number}
+export function frame(item:Frame){
+  const result:Frame={}
+  if(item.source!==undefined){
+    if(typeof item.source!=='string'||item.source.length>200||/[\r\n]/.test(item.source))throw Error('图片来源须为 200 字以内的单行文字')
+    result.source=item.source
+  }
+  if(item.caption!==undefined){
+    if(typeof item.caption!=='string'||item.caption.length>200||/[\x00-\x1f]/.test(item.caption))throw Error('图注应为 200 字以内的单行文字')
+    result.caption=item.caption
+  }
+  for(const key of ['zoom','zoomY','x','y','scale'] as const){
+    const value=item[key]
+    if(value===undefined)continue
+    if(!Number.isInteger(value)||value<(key.startsWith('zoom')?100:key==='scale'?20:0)||value>(key.startsWith('zoom')?500:100))throw Error('图片缩放或位置超出范围')
+    result[key]=value
+  }
+  return result
+}
 export type Course={kind:keyof typeof courseKinds;images:Reference[];highlight?:number}
 export function courseMetadata(value:Course):Course{
   if(typeof value.kind!=='string'||!Object.hasOwn(courseKinds,value.kind)||!Array.isArray(value.images)||value.images.length>32)
@@ -15,7 +40,7 @@ export function courseMetadata(value:Course):Course{
   const images=value.images.map(item=>{
     if(!item||!roles.includes(item.role)||typeof item.ref!=='string'||!item.ref||item.ref.length>512||
       (item.slot!==undefined&&(!Number.isInteger(item.slot)||item.slot<0||item.slot>99)))throw Error('课程图片引用无效')
-    return {role:item.role,ref:item.ref,...(item.slot!==undefined?{slot:item.slot}:{})}
+    return {role:item.role,ref:item.ref,...(item.slot!==undefined?{slot:item.slot}:{}),...frame(item)}
   })
   const highlight=value.highlight
   if(highlight!==undefined&&(!Number.isSafeInteger(highlight)||highlight<1))throw Error('代码高亮行号无效')

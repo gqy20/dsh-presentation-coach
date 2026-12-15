@@ -85,6 +85,22 @@ function editPage(deck, index, diff) {
   return { ...deck, pages }
 }
 
+test('素材跨页和版本按内容去重，重开与冲突恢复不丢图',async()=>{
+  const draft=deckOf('图一','图二')
+  const pic={data:'data:image/png;base64,abcd',ratio:2}
+  draft.pages[0].picture=pic
+  draft.assets={figure:{...pic}}
+  const initial=await createProject(draft,'带图')
+  const raw=data.get('studio:project:'+initial.id)
+  assert.ok(!JSON.stringify(raw).includes('base64'))
+  assert.equal(raw.data.draft.pages[0].picture.data,raw.data.versions[0].deck.assets.figure.data)
+  assert.equal(data.get(raw.data.draft.assets.figure.data),pic.data)
+  assert.deepEqual((await getProject(initial.id)).draft.pages[0].picture,pic)
+  await assert.rejects(new DraftQueue({...initial,revision:0}).save(initial),error=>error.saved.draft.assets.figure.data===pic.data)
+  data.delete(raw.data.draft.assets.figure.data)
+  await assert.rejects(getProject(initial.id),/素材缺失/)
+})
+
 test('项目格式：旧裸记录可读，带版本信封往返，更新格式拒绝，损坏不猜测', () => {
   const legacy = model.project(deckOf('第一页'))
   const revived = formats.unpackProject(legacy)

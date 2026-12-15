@@ -21,7 +21,7 @@
 | 项 | 要求 |
 |---|---|
 | Node.js | 24（CONTRIBUTING 与 Actions 一致） |
-| pnpm | 10.13.1（`packageManager` 固定） |
+| pnpm | 开发环境由 `packageManager` 固定为 12.29.0。日常桌面配置沿用 DSH 自带版本（rc.2 为 11.28.5） |
 | TypeScript | 5.9，仅 `--noEmit` 检查，产物由 esbuild 0.25 生成 |
 | CI | ubuntu-latest；Windows 专属路径（PowerShell、PowerPoint）不在 CI 覆盖，需本地桌面验证 |
 
@@ -40,7 +40,7 @@
 
 | 存储 | 版本标识 | 兼容策略 |
 |---|---|---|
-| IndexedDB | 库名 `presentation-coach-v1`，库版本 1 | 项目带 `{format:1}` 信封（`workspace/formats.ts`），旧裸记录读取时升级不回写；更新格式拒绝打开 |
+| IndexedDB | 库名 `presentation-coach-v1`，库版本 1 | 项目使用 `{format:2}` 信封，草稿与版本按 SHA-256 共享独立图片记录。兼容裸记录与 v1，仅读取不回写；保存为 v2 后旧插件无法直接打开，降级前请备份。试讲记录仍为 v1。 |
 | 试讲快照 | `Snapshot.version: 2` | 重开时复验材料与规则 SHA-256，失败仍可回听 |
 | 规则覆盖 | `rules.json` `version: 1` | 只影响之后的发生，历史事件关联当时快照 |
 | 旧版磁盘报告 | `<DSH_HOME>/talk-lab/` | 保留可读，从「记录」打开；不迁移不重写 |
@@ -52,5 +52,6 @@
 - 会话直接新建和批改依赖已启用插件的 DSH 会话窗口及原生工具调用。目录模式另需 DSH 的 `workingDirectory`、`fs` 服务，仅读取会话工作区内的课程文件和引用素材，原图合计最多 64 MiB。手动导入不依赖这两个服务。
 - 课件每页提取前 5000 字符，最多 100 页；单次研读请求 ≤16 MiB；上传渲染 ≤160 MiB。
 - 文献每场一份，PDF / Markdown / 文本；扫描件无文字层时需提供文本。
+- 双向目录依赖安全上下文中的 `showDirectoryPicker` 和读写授权，源稿上限 200 万字节。仅支持插件生成的单文件源稿及其 `assets/` 直属素材；不支持分离的 `script.md`。不支持选择目录时可使用 ZIP 交换。Git 仅识别可读的 `.git/HEAD`，不执行 Git 命令。
 - Markdown 关联每份 ≤2 MiB，只读取文字和素材引用。导入课程目录时从所选根目录及其直接课程子目录的 `assets/`、`practice/` 读取引用的 PNG、JPEG 和静态 SVG。跨课引用需选择共同上级目录，拒绝越出根目录。单张 ≤12 MiB，去重后的内嵌图片数据合计最多 3500 万字符。
 - 课程使用 `course` 版式，项目 JSON 保存素材，Markdown 导出只带引用。旧插件不识别新课程版式。矩形表格最多 20 行、10 列，仍须通过版面检查。视频、动画、超链接和自定义 CSS 效果不保证保留。
