@@ -83,7 +83,7 @@ await page.getByText('开始使用',{exact:true}).first().waitFor({timeout:3000}
 await page.keyboard.press('Escape')
 await open()
 await btn('记录').click()
-await btn('打开到演讲').click()
+await btn('打开试讲').click()
 await ui.getByText('已确认解决',{exact:true}).waitFor()
 await ui.getByRole('tab',{name:'研读'}).click()
 await ui.locator('.analysis').waitFor()

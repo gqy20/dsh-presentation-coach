@@ -54,7 +54,7 @@ export function ExportMenu({disabled,onExport,children}:MenuProps&{onExport:(for
     <div className="draft-pop-group">{children}</div>
   </ToolbarMenu>
 }
-function ToolbarMenu({disabled,children,label,tip,exporting}:MenuProps&{label:string;tip:string;exporting?:boolean}){
+export function ToolbarMenu({disabled,children,label,tip,exporting,importing}:MenuProps&{label:string;tip:string;exporting?:boolean;importing?:'icon'|'text'}){
   const [open,setOpen]=useState(false)
   const parent=useRef<HTMLDivElement>(null)
   const trigger=useRef<HTMLButtonElement>(null)
@@ -72,10 +72,10 @@ function ToolbarMenu({disabled,children,label,tip,exporting}:MenuProps&{label:st
     }
   },[open])
   useEffect(()=>{if(disabled)setOpen(false)},[disabled])
-  return <div className={exporting?'draft-export-menu':'draft-file'} ref={parent} onKeyDown={e=>{
+  return <div className={importing?'draft-import-menu':exporting?'draft-export-menu':'draft-file'} ref={parent} onKeyDown={e=>{
     if((e.target as Element).closest('dialog'))return
     if(open&&e.key==='Escape'){e.stopPropagation();setOpen(false);trigger.current?.focus()}
-    if(open&&exporting&&(e.key==='ArrowDown'||e.key==='ArrowUp')){
+    if(open&&(exporting||importing)&&(e.key==='ArrowDown'||e.key==='ArrowUp')){
       e.preventDefault()
       const choices=Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('.draft-pop button:not(dialog button)'))
       const index=choices.indexOf(e.target as HTMLButtonElement)
@@ -85,7 +85,7 @@ function ToolbarMenu({disabled,children,label,tip,exporting}:MenuProps&{label:st
   }}>
     <button type="button" ref={trigger} className={exporting?'draft-export':undefined} aria-label={label} data-tip={open?undefined:tip} aria-expanded={open}
       disabled={disabled} onClick={()=>setOpen(!open)}>
-      <Icon name={exporting?"export":"file"} size={18}/>
+      <Icon name={importing?'upload':exporting?'export':'file'} size={18}/>{importing==='text'&&label}
     </button>
     <div className="draft-pop" hidden={!open} role="group" aria-label={exporting?'导出格式':tip}
       onClick={e=>{if((e.target as Element).closest('button')){setOpen(false);trigger.current?.focus()}}}

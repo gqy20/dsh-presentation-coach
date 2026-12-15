@@ -49,10 +49,10 @@
   .draft-toolbar .draft-actions button,.draft-decision button {height:var(--control);font-size:13px;border-radius:var(--coach-control)}
   .draft-toolbar .draft-export {border:1px solid var(--stroke)}
   .draft-toolbar .draft-export:enabled:hover {background:var(--wash)}
-  .draft-toolbar .draft-primary,.draft-decision .draft-primary,.draft-welcome .draft-new {
+  .draft-toolbar .draft-primary,.draft-decision .draft-primary,.draft-welcome[data-empty=true] .draft-new {
     color:white;background:var(--ink);border:1px solid var(--ink);padding-inline:13px
   }
-  .draft-toolbar .draft-primary:enabled:hover,.draft-decision .draft-primary:enabled:hover,.draft-welcome .draft-new:hover {
+  .draft-toolbar .draft-primary:enabled:hover,.draft-decision .draft-primary:enabled:hover,.draft-welcome[data-empty=true] .draft-new:hover {
     color:white;background:#255948
   }
   .draft-icon,.draft-file>button,.draft-binding,.draft-add,.draft-expand {
@@ -83,15 +83,29 @@
   .draft-pop button,.draft-picker button {justify-content:flex-start;gap:9px;padding-inline:10px;height:36px}
   .draft-pop button {border-color:transparent}
   .draft-pop small,.draft-picker small {margin-left:auto}
-  .draft-welcome {width:min(340px,100%);margin:auto;padding:24px;display:grid;gap:14px;text-align:center}
-  .draft-welcome>button {justify-self:start}
-  .draft-welcome-mark {display:grid;place-items:center;width:48px;height:48px;background:#e7f2ec;color:var(--ink);border-radius:14px;margin:auto}
-  .draft-welcome h1 {font-size:21px;font-weight:600}
-  .draft-welcome .draft-picker {gap:9px;text-align:left}
-  .draft-welcome .draft-picker button {height:42px;padding-inline:14px;font-size:14px}
-  .draft-welcome .draft-new {justify-content:center}
-  .draft-welcome .draft-picker label {padding:0 0 6px}
-  .draft-welcome p {font-size:13px;color:var(--subtle);text-wrap:pretty}
+  .draft-welcome {position:relative;display:flex;flex-direction:column;flex:1;min-height:0;padding:16px var(--gutter);gap:8px;overflow:auto}
+  .draft-welcome>button {align-self:start;border:0}
+  .draft-welcome h1 {font-size:16px;font-weight:600;margin-right:auto;padding-left:10px}
+  .draft-welcome .draft-picker {display:flex;flex-direction:column;min-height:0;gap:3px}
+  .draft-welcome .draft-picker button:not(dialog button) {border:0;height:38px;flex:none}
+  .draft-welcome .draft-entry-actions {margin-bottom:6px;flex-wrap:wrap}
+  .draft-welcome .draft-entry-actions :is(button.draft-settings,.draft-new,.draft-import-menu>button) {justify-content:center;width:32px;height:32px;padding:0}
+  .draft-welcome[data-empty=false] .draft-entry-actions .draft-new {color:var(--ink);background:var(--wash)}
+  .draft-welcome[data-empty=false] .draft-entry-actions .draft-new:hover {background:#e0efe7}
+  .draft-import-menu {position:relative}
+  .draft-import-menu .draft-pop {left:auto;right:0;width:min(198px,72cqw);gap:2px}
+  .draft-import-menu>button[aria-expanded=true] {background:var(--wash)}
+  .draft-recent {display:grid;grid-template-columns:minmax(0,1fr);gap:2px;overflow:auto;min-height:44px;padding:3px 0 10px;border-bottom:1px solid var(--stroke);margin-bottom:6px}
+  .draft-recent button {width:100%;text-align:left}
+  .draft-recent button:focus-visible {outline-offset:-2px}
+  .draft-recent button span {overflow:hidden;text-overflow:ellipsis;font-size:14px}
+  .draft-recent small {font-variant-numeric:tabular-nums;flex:none}
+  .draft-welcome[data-empty=true] .draft-picker {width:min(100%,360px);align-self:center}
+  .draft-welcome[data-empty=true] .draft-entry-actions {display:grid;grid-template-columns:1fr auto;gap:16px 6px;padding-bottom:14px;border-bottom:1px solid var(--stroke)}
+  .draft-welcome[data-empty=true] .draft-settings {grid-area:1/2;justify-self:end}
+  .draft-welcome[data-empty=true] :is(.draft-new,.draft-import-menu>button) {width:100%;padding:0 16px}
+  .draft-welcome[data-empty=true] .draft-import-menu>button {background:var(--wash)}
+  .draft-drop {position:absolute;inset:10px;z-index:4;pointer-events:none;display:grid;place-items:center;border:2px dashed var(--focus);border-radius:var(--coach-surface);background:#f2faf6f5;color:var(--ink)}
 
   .draft-source {display:flex;align-items:center;gap:4px;padding:4px var(--gutter);font-size:12px;flex-wrap:wrap;
     flex:none;max-height:28cqh;overflow:auto;background:var(--wash);color:var(--subtle)}
@@ -231,10 +245,18 @@
   .draft-history strong {font-size:13px;color:var(--subtle)}
   .draft-version {display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--stroke)}
   .draft-version+.draft-version {margin-top:-14px}
-  .draft-version>div {display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 16px;flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
+  .draft-version>div {display:grid;grid-template-columns:minmax(0,1fr) 116px 134px;align-items:center;gap:3px 10px;flex:1;min-width:0;overflow-wrap:anywhere}
+  .draft-version strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .draft-version small[data-same=true] {justify-self:start;color:var(--ink);background:#e5f4ec;border-radius:var(--coach-pill);padding:1px 8px}
+  @container editor-fields (max-width:490px) {
+    .draft-version>div {grid-template-columns:1fr auto}
+    .draft-version strong {grid-column:1/-1}
+    .draft-version small:first-of-type {grid-column:1}
+  }
   .draft-version strong {font-size:13px;font-weight:600}
   .draft-version small {font-variant-numeric:tabular-nums}
   .draft-version button {margin-left:auto;border:0;background:var(--wash);color:var(--ink);border-radius:var(--coach-pill)}
+  .draft-version button:disabled {visibility:hidden}
   .draft-side p,.draft-feedback small {overflow-wrap:anywhere;line-height:1.65}
   .draft-side label+small {margin-top:-9px}
   .draft-feedback {display:grid;gap:8px;background:var(--wash);border-radius:var(--coach-group);padding:13px 14px;overflow-wrap:anywhere}
@@ -347,8 +369,6 @@
   .draft-entry-actions {display:flex;align-items:center;gap:2px}
   .draft-entry-actions>span {margin-right:auto;padding-left:10px;color:var(--subtle);font-size:12px}
   .draft-pop .draft-entry-actions button {width:30px;height:30px;padding:0;justify-content:center;color:#435c53}
-  .draft-welcome .draft-entry-actions .draft-new {flex:1;justify-content:center}
-  .draft-welcome .draft-entry-actions .draft-import {width:42px;padding:0;justify-content:center;border-color:transparent}
   .draft-toolbar button.draft-export,.draft-toolbar .draft-file>button {width:34px;padding:0;justify-content:center}
   .draft-binding,.draft-add,.draft-expand {padding-inline:7px}
   .draft-binding {max-width:105px}

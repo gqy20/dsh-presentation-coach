@@ -4,6 +4,7 @@ import { Preview } from '../studio/Preview'
 import { getProject, projects } from '../studio/library'
 import type { Deck } from '../studio/model'
 import { read, remove } from './storage'
+import {compactDate} from './display'
 import { checkReport, pendingKey, sameDeck, unpackPending } from './formats'
 import type { Report } from './storage'
 
@@ -65,7 +66,7 @@ export function Recovery({edit,review}:{edit:(project?:string)=>void;review:(id:
 }
 
 export function Home({history,open,edit,review,loading,dragging}:{
-  history:{id:string;title:string}[];open:()=>void;edit:(project?:string)=>void
+  history:{id:string;title:string;date?:number}[];open:()=>void;edit:(project?:string)=>void
   review:(id:string)=>void;loading:boolean;dragging:boolean
 }){
   const [recent,setRecent]=useState<{id:string;deck:Deck;date:number}[]>([])
@@ -97,7 +98,7 @@ export function Home({history,open,edit,review,loading,dragging}:{
     {recent.length&&!dragging?<div className="home-projects">
       {recent.map(({id,deck,date})=><button key={id} onClick={()=>edit(id)} disabled={loading}>
         <Preview deck={deck} index={0}/><strong>{deck.name}</strong>
-        <small>{new Date(date).toLocaleDateString()}</small>
+        <small title={new Date(date).toLocaleString()}>{compactDate(date)}</small>
       </button>)}
     </div>:<button className="home-drop" aria-label="打开课件" onClick={open} disabled={loading}>
       <Icon name="play" size={36}/><strong>{dragging?'松开以打开':'拖入或选择课件'}</strong><small>PPT · PPTX · PDF</small>
@@ -109,7 +110,7 @@ export function Home({history,open,edit,review,loading,dragging}:{
         const cut=item.title.lastIndexOf(' · ')
         return <button key={item.id} disabled={loading} onClick={()=>review(item.id)}>
           <Icon name="clock"/><span>{cut>0?item.title.slice(0,cut):item.title}</span>
-          <small>{cut>0?item.title.slice(cut+3):''}</small><Icon name="right"/>
+          <small title={item.title}>{item.date?compactDate(item.date):cut>0?item.title.slice(cut+3):''}</small><Icon name="right"/>
         </button>
       })}</div>
     </>}

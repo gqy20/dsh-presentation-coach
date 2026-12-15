@@ -2,9 +2,17 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {build} from 'esbuild'
 const {outputFiles}=await build({stdin:{contents:['elements','selection','layout','model','project-files','batch','vectors','agent'].map(name=>"export * from './src/studio/"+name+"'").join('\n'),resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',write:false})
-const {vector,sourceOf,createDeck,layout,applyBatch,describe,projectFiles,parseBackup,parseMarkdown,markdown,pick,distribute,snap,SlideBridge}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
+const {changes,vector,sourceOf,createDeck,layout,applyBatch,describe,projectFiles,parseBackup,parseMarkdown,markdown,pick,distribute,snap,SlideBridge}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
 const svg='<svg viewBox="0 0 300 100"><text x="20" y="50">示意文字</text></svg>'
 const make=()=>createDeck({name:'测试',pages:[{title:'第一标题',body:'新的观点'},{title:'二',body:'其他'}]})
+test('版本摘要区分全稿设置与页变更，增删页不误报后续页重排',()=>{
+  const deck=make(),extra={...deck,pages:[{...deck.pages[0],id:'extra'},...deck.pages]}
+  assert.equal(changes(deck,deck).summary,'一致')
+  assert.equal(changes(deck,{...deck,name:'新名称'}).summary,'全稿设置')
+  assert.deepEqual(changes(deck,extra),{summary:'1 页变更',details:['新增第 1 页']})
+  assert.equal(changes(extra,deck).summary,'1 页变更')
+  assert.equal(changes(deck,{...deck,pages:[...deck.pages].reverse()}).summary,'2 页变更')
+})
 const access={scope:'page',numbers:[1]}
 const patch=(deck,...elements)=>applyBatch(deck,{updates:[{number:1,elements}]},access).deck
 const lookup=deck=>layout(deck,0).items.find(item=>item.value===deck.pages[0].title)

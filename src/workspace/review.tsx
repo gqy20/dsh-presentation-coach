@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {Splitter} from './Splitter'
+import {compactDate} from './display'
 import { Button, IconChevronLeftOutlineMedium, IconPlayOutlineRegular, IconStopFillRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { ReportDetail } from '../client/components/SessionsDialog'
 import { createTranslate } from '../client/i18n'
@@ -8,7 +9,7 @@ import { checkReport } from './formats'
 import { Feedback } from './progress'
 import { openSavedDeck, Slide, type SlideDocument } from './slides'
 
-type Entry = {id: string; title: string}
+type Entry = {id: string; title: string;date?:number}
 type Recording = {linked?:boolean;pdf: SlideDocument; lines: Line[]; audio: string; snapshot?: () => Blob}
 
 type Props = {
@@ -97,14 +98,14 @@ function Transcript({recording,revise,conversation}: {recording: Recording}&Revi
       }}/>}
       {playable ? <audio controls aria-label="报告录音" ref={player} preload="metadata" src={recording.audio || undefined}
         onTimeUpdate={e => setPosition(e.currentTarget.currentTime * 1000)} onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}/> : <p className="muted">本场暂无录音</p>}
+        onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}/> : <p className="muted">暂无录音</p>}
       <Feedback progress="" error={error} dismiss={()=>setError('')}/>
     </div>
     <section aria-label="录音与发言" className="transcript">
       <header className="review-actions"><h2>发言与追问</h2>
         {recording.linked&&revise&&<Button size="sm" onClick={()=>revise(page)}>回到本页改稿</Button>}
         {conversation&&recording.linked&&revise&&active&&<Button size="sm" onClick={()=>revise(active.page,active.id)}>引用改稿</Button>}</header>
-      {!groups.size && <p className="muted">暂无定稿发言</p>}
+      {!groups.size && <p className="muted">暂无发言</p>}
       {Array.from(groups, ([n,lines]) => <section key={n} className="speech-group" aria-label={'第 '+n+' 页发言'}>
         <h2>第 {n} 页</h2>
         {lines.map(l => <button key={l.id} className="speech-row" aria-current={active?.id === l.id ? 'true' : undefined}
@@ -153,7 +154,7 @@ export function Review({initialId,entries,currentId,current,onReturn,onOpen,onRe
       if (!response.ok) throw new Error('旧报告列表读取失败')
       const {sessions} = await response.json()
       if (!controller.signal.aborted) setLegacy(sessions.map((s: {id:string; deck?:{fileName:string}; savedAt:string}) =>
-        ({id:s.id,title:(s.deck?.fileName || '演讲报告')+' · '+new Date(s.savedAt).toLocaleString()})))
+        ({id:s.id,date:Date.parse(s.savedAt),title:(s.deck?.fileName || '演讲报告')+' · '+new Date(s.savedAt).toLocaleString()})))
     }).catch(e => { if (!controller.signal.aborted) setArchiveError(e.message) })
     return () => controller.abort()
   }, [])
@@ -166,13 +167,13 @@ export function Review({initialId,entries,currentId,current,onReturn,onOpen,onRe
   const title = (split >= 0 ? name.slice(0,split) : name).replace(/\.(pptx?|pdf)$/i,'')
   return <section className="review" aria-label="报告记录">
     <header className="review-head">
-      <div className="review-title"><h1>{title || '演讲记录'}</h1>{split >= 0 && <p className="meta">{name.slice(split+3)}</p>}</div>
+      <div className="review-title"><h1>{title || '演讲记录'}</h1>{split >= 0 && <p className="meta" title={name.slice(split+3)}>{entry?.date?compactDate(entry.date):name.slice(split+3)}</p>}</div>
       <div className="actions">
         {entries.length > 1 && <label className="switch-report">切换报告
           <select aria-label="切换报告" value={entry?.id ?? ''} onChange={e=>setChosen(e.currentTarget.value)}>
             {entries.map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
           </select></label>}
-        {entry && !oldReport && entry.id !== currentId && <Button size="sm" disabled={locked} onClick={()=>onOpen(entry.id)}>打开到演讲</Button>}
+        {entry && !oldReport && entry.id !== currentId && <Button size="sm" disabled={locked} onClick={()=>onOpen(entry.id)}>打开试讲</Button>}
         {stop && <Button size="sm" className="capture-button" data-active="true" aria-label="停止录音" title="停止录音" disabled={!canStop} icon={<IconStopFillRegular/>} onClick={stop}>停止</Button>}
         <Button size="sm" autoFocus aria-label="返回演讲" icon={<IconChevronLeftOutlineMedium/>} onClick={onReturn}/>
       </div>

@@ -6,6 +6,7 @@ import {homepage} from '../../package.json'
 import {assetUsage,cleanAssets} from './storage'
 import {api} from './transport'
 import {Feedback,useConfirmation} from './progress'
+import {promptMeta} from './definitions'
 
 export type ProjectControls={
   draft?:Deck
@@ -26,17 +27,17 @@ export function ProjectSettings({draft,edit,openEditor,disabled,folder,branch,re
       <label className="coach-setting-row">主题<select value={draft.theme} onChange={event=>edit?.({theme:event.target.value as Deck['theme']})}>
         {Object.entries(themes).map(([id,name])=><option key={id} value={id}>{name}</option>)}
       </select></label>
-      <label className="coach-setting-row">全稿页脚<select value={footerOf(draft)} onChange={event=>edit?.({footer:event.target.value as Deck['footer']})}>
+      <label className="coach-setting-row">页脚<select aria-label="全稿页脚" value={footerOf(draft)} onChange={event=>edit?.({footer:event.target.value as Deck['footer']})}>
         {Object.entries(footers).map(([id,name])=><option key={id} value={id}>{name}</option>)}
       </select></label>
-      <label className="coach-setting-row">默认正文字体<select value={draft.defaultFont??''} onChange={event=>edit?.({defaultFont:event.target.value||undefined})}>
+      <label className="coach-setting-row" title="单页指定的字体优先">正文字体<select value={draft.defaultFont??''} onChange={event=>edit?.({defaultFont:event.target.value||undefined})}>
         <option value="">跟随版式</option>{pageFonts.map(font=><option key={font}>{font}</option>)}
       </select></label>
-      <label className="coach-setting-row">默认段距<select value={draft.defaultGap??''} onChange={event=>edit?.({defaultGap:event.target.value===''?undefined:Number(event.target.value)})}>
+      <label className="coach-setting-row" title="单页指定的段距优先">段距<select value={draft.defaultGap??''} onChange={event=>edit?.({defaultGap:event.target.value===''?undefined:Number(event.target.value)})}>
         <option value="">跟随版式</option>{paragraphGaps.map(gap=><option key={gap} value={gap}>{gap} 磅</option>)}
       </select></label>
     </fieldset>
-    {edit?<small>单页指定的字体和段距优先。</small>:<div className="coach-setting-row">试讲版本只读{openEditor&&<Button disabled={disabled} onClick={openEditor}>返回制作</Button>}</div>}
+    {!edit&&<div className="coach-setting-row">试讲版本只读{openEditor&&<Button disabled={disabled} onClick={openEditor}>返回制作</Button>}</div>}
     {folder&&<div className="coach-setting-row"><span>{folder}<small>{failed?'未找到可读的 Git 分支':branch}</small></span>
       <Button disabled={disabled} onClick={()=>{setFailed(false);void readBranch?.().catch(()=>setFailed(true))}}>查看 Git 分支</Button></div>}
   </section>
@@ -71,9 +72,9 @@ type Snapshot={level:string;events:EventRow[];metrics:EventRow[];platform:string
 const platforms:Record<string,string>={win32:'Windows',darwin:'macOS',linux:'Linux'}
 const levels:Record<string,string>={info:'信息',warn:'警告',error:'错误',debug:'调试'}
 const views={
-  perf:['性能记录','预览或导出后，这里会显示操作耗时。'],
-  host:['运行日志','本次启动后还没有运行日志。'],
-  feedback:['反馈记录','最近的运行日志中没有反馈。'],
+  perf:['性能记录','暂无性能记录'],
+  host:['运行日志','暂无运行日志'],
+  feedback:['反馈记录','近期暂无反馈'],
 } as const
 const names:Record<string,string>={recorded:'已记录',rejected:'已拒绝','rate limited':'已限流',started:'启动',stopped:'停止',completed:'完成',failed:'失败',ready:'就绪',finished:'结束',forbidden:'禁止访问',import:'导入',preview:'预览',save:'保存',batch:'批量修改',layout:'排版',formula:'公式',
   studio:'制作','creation acknowledged':'项目已创建','export acknowledged':'导出已确认','batch acknowledged':'批改已确认',
@@ -99,6 +100,7 @@ export function Diagnostics({about}:{about:boolean}){
     {about?<>
       <div className="coach-setting-row">PPT 演讲搭子<strong>v{renderer.version}</strong></div>
       <div className="coach-setting-row">构建<small>{renderer.build}</small></div>
+      <div className="coach-setting-row">提示词<small title={promptMeta.hash}>v{promptMeta.version} · {promptMeta.hash.slice(0,12)}</small></div>
       {snapshot&&<div className="coach-setting-row">宿主环境<small>{platforms[snapshot.platform]??snapshot.platform} {snapshot.arch} · Node {snapshot.node}</small></div>}
       <div className="coach-setting-row">项目地址<a href={homepage} target="_blank" rel="noreferrer">GitHub ↗</a></div>
     </>:<>
@@ -112,17 +114,18 @@ export function Diagnostics({about}:{about:boolean}){
       </div>
       {!failed&&<div className="coach-log-content" aria-busy={loading}>
         {rows?.length?<>
-          <div className="coach-log-meta" role="status">本次运行 · 最近 {rows.length} 条{filter==='host'&&snapshot&&` · 日志级别：${levels[snapshot.level]??snapshot.level}`}</div>
+          <div className="coach-log-meta" role="status" title={snapshot&&`日志级别：${levels[snapshot.level]??snapshot.level}`}>本次运行 · 最近 {rows.length} 条</div>
           <ul>{rows.map((row,index)=>{
             const operation=row.operation??row.category
             const status=row.success===undefined?row.level:row.success?'success':'error'
             const action=row.action&&names[row.action]
-            const result=row.success===undefined?(levels[row.level]??row.level):row.success?'成功':'失败'
+            const result=row.success===undefined?(row.level==='info'?'':levels[row.level]??row.level):row.success?'成功':'失败'
+            const showAction=action&&action!==result&&!(row.success===true&&row.action==='completed')
             return <li key={index} title={row.requestId}>
               <time dateTime={row.at}>{new Date(row.at).toLocaleTimeString('zh-CN',{hour12:false})}</time>
-              <span>{names[operation]??operation}{action&&action!==result&&' · '+action}</span>
+              <span>{showAction&&operation==='studio'?action:<>{names[operation]??operation}{showAction&&' · '+action}</>}</span>
               <span className="coach-log-duration">{row.durationMs!==undefined&&(row.durationMs>=1000?(row.durationMs/1000).toFixed(2)+' s':Math.round(row.durationMs)+' ms')}</span>
-              <span data-status={status}>{result}</span>
+              <span data-status={result?status:undefined}>{result}</span>
             </li>
           })}</ul>
         </>:<div className="coach-log-empty" role="status"><IconClockOutlineRegular/>{loading?'正在读取…':views[filter][1]}</div>}

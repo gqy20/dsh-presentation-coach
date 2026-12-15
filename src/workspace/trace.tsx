@@ -1,6 +1,7 @@
 import { stamp, type Line, type TraceEvent } from './storage'
 import type { DefinitionId } from './definitions'
 import { Icon } from '../studio/Tools'
+import {TextDetail} from './TextDetail'
 
 const labels = { hook: '触发', rule: '取材', check: '核对', result: '结果', warning: '注意' }
 
@@ -10,7 +11,7 @@ export function recordEvent(line: Line, kind: TraceEvent['kind'], title: string,
 
 export function RunTrace({ lines, openDefinition, replay }: { lines: Line[]; openDefinition: (id: DefinitionId) => void; replay?:(line:Line)=>void }) {
   const groups=lines.filter(line=>line.trace?.length).sort((left,right)=>left.begin-right.begin)
-  if(!groups.length)return <div className="coach-log-empty"><Icon name="clock"/>{lines.length?'本页没有过程记录':'发言定稿后显示过程'}</div>
+  if(!groups.length)return <div className="coach-log-empty"><Icon name="clock"/>{lines.length?'暂无记录':'等待发言'}</div>
   let previousRule:string|undefined
   return <ol className="coach-trace" aria-label="本页运行过程">
     {groups.map(line=>{
@@ -37,7 +38,7 @@ export function RunTrace({ lines, openDefinition, replay }: { lines: Line[]; ope
             <div>
               {definition?<button type="button" className="citation" title="查看当前定义" aria-label={title+' · 查看当前定义'} onClick={()=>openDefinition(definition)}>{title}</button>:title}
               {detail&&detail!==title&&title!=='本句无需追问'&&<p>{detail}</p>}
-              {showRule&&<p>本次传入的规则 · {ruleSnapshot}</p>}
+              {showRule&&ruleSnapshot&&<TextDetail label="查看当时规则" title="本次传入的规则" text={ruleSnapshot}/>}
             </div>
           </div>
         })}

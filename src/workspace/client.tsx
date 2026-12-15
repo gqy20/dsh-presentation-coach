@@ -65,6 +65,7 @@ function PageNotes({ lines, all, decide, jump, initial, page, researching, flip,
   const quote=(item:Line)=>revise&&<button className="citation" title="引用到 DSH 对话改稿" aria-label={'引用改稿 '+stamp(item.begin)} onClick={()=>revise(item)}><Icon name="link"/></button>
   const index = line ? questions.indexOf(line) : -1
   const tracked=all.filter(l=>l.question && l.snapshot)
+  const unresolved=tracked.filter(item=>!item.resolved).length
   const otherSpeech = lines.filter(l => !l.question)
   const time = (l: Line) => <button className="citation timestamp" disabled={!replay}
     aria-label={'回听 ' + stamp(l.begin)} title={replay ? '从这句话开始回听' : '此记录没有可用录音'}
@@ -86,7 +87,7 @@ function PageNotes({ lines, all, decide, jump, initial, page, researching, flip,
         <Button size="sm" aria-label="下一条追问" disabled={index === questions.length-1} icon={<IconChevronRightOutlineMedium/>} onClick={() => setSelectedId(questions[index+1].id)}/>
       </div>}
       {tracked.length>0 && <label className="question-list">
-        待确认 {tracked.filter(q=>!q.resolved).length}
+        {unresolved?'待确认 '+unresolved:'本场追问'}
         <select aria-label="本场追问" value="" onChange={event=>{
           const q=tracked.find(item=>item.id===event.currentTarget.value)
           if(q) {setSelectedId(q.id);jump(q)}
@@ -124,7 +125,7 @@ function PageNotes({ lines, all, decide, jump, initial, page, researching, flip,
       </section>
       <section id="coach-quote" role="tabpanel"
         aria-labelledby="coach-quote-tab" hidden={traceOpen || tab !== 'quote'} tabIndex={0}>
-        {!lines.length && <p className="muted">本页暂无发言</p>}
+        {!lines.length && <p className="muted">暂无发言</p>}
         {line && <blockquote>{line.text}</blockquote>}
         <span className="sr-only" role="status">{researchDescription}</span>
         {!!otherSpeech.length && <section className="page-speech" aria-label="本页发言">
@@ -134,9 +135,8 @@ function PageNotes({ lines, all, decide, jump, initial, page, researching, flip,
       </section>
       <section id="coach-research" role="tabpanel" aria-labelledby="coach-research-tab" hidden={traceOpen || tab !== 'research'} tabIndex={0}>
         {line?.error ? <p className="analysis-error">{line.error}</p> : line?.result ? <>
-          {researchState === 'insufficient' && <h3 className="insufficient" role="status">证据不足</h3>}
           <Findings line={line} flip={flip}/>
-        </> : <p className="muted" role="status">{researchState === 'pending' ? '研读中…' : '无研读结果'}</p>}
+        </> : <p className="muted" role="status">{researchState === 'pending' ? '研读中…' : '暂无研读'}</p>}
       </section>
     </article>
   </aside>
@@ -204,7 +204,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
   const [prepared,prepare]=useState<{id:string;reference?:File;sample?:File}>()
   const [status,setStatus] = useState('选择课件'), [busy,setBusy] = useState(false), [jobs,setJobs] = useState(0)
   const [partial,setPartial] = useState(''), [lines,setLines] = useState<Line[]>([]), [error,setError] = useState('')
-  const [history,setHistory] = useState<{id:string;title:string}[]>([]), [audioUrl,setAudioUrl] = useState('')
+  const [history,setHistory] = useState<{id:string;title:string;date?:number}[]>([]), [audioUrl,setAudioUrl] = useState('')
   const player = useRef<HTMLAudioElement>(null), currentPage = useRef(1), started = useRef(0)
   const report = useRef<Report | undefined>(undefined), stop = useRef<(() => Promise<void>) | undefined>(undefined), deckFile = useRef<File | undefined>(undefined)
   const liveRecording = useRef<(() => Blob) | undefined>(undefined)
@@ -394,7 +394,8 @@ export function App({session}:{session?:import('../studio/Conversation').Session
           await save(r.id+':snapshot',frozen)
           if (notes) await save(r.id+':notes',notes)
           await save(r.id,r)
-          const list = [{id:r.id,title:title+' · '+new Date().toLocaleString()},...history]
+          const date=Date.now()
+          const list = [{id:r.id,title:title+' · '+new Date(date).toLocaleString(),date},...history]
           await save('reports',list)
           setHistory(list); report.current = r; setLines([]); setAudioUrl(''); setPlaying(false)
           if (file) keep(file)

@@ -47,22 +47,27 @@ export async function projectFiles(deck:Deck){
 export function changes(before:Deck,after:Deck){
   const result:string[]=[]
   if(before.name!==after.name||before.theme!==after.theme||before.footer!==after.footer||before.defaultFont!==after.defaultFont||before.defaultGap!==after.defaultGap)result.push('全稿设置')
-  const positions=new Map(before.pages.map((page,index)=>[page.id,index]))
-  const removed=before.pages.filter(page=>!after.pages.some(item=>item.id===page.id))
+  const settings=result.length>0
+  const ids=new Set(after.pages.map(page=>page.id))
+  const retained=before.pages.filter(page=>ids.has(page.id))
+  const positions=new Map(retained.map((page,index)=>[page.id,index]))
+  const removed=before.pages.filter(page=>!ids.has(page.id))
+  let count=removed.length,position=0
   if(removed.length)result.push('删除 '+removed.length+' 页')
   after.pages.forEach((page,index)=>{
     const prior=positions.get(page.id)
-    if(prior===undefined){result.push('新增第 '+(index+1)+' 页');return}
-    const old=before.pages[prior]
+    if(prior===undefined){count++;result.push('新增第 '+(index+1)+' 页');return}
+    const old=retained[prior]
     const fields:string[]=[]
-    if(prior!==index)fields.push('顺序')
+    if(prior!==position++)fields.push('顺序')
     if(old.title!==page.title)fields.push('标题')
     if(old.body!==page.body)fields.push('正文')
     if(old.notes!==page.notes)fields.push('讲稿')
     if(old.source!==page.source)fields.push('来源')
     if(old.picture?.data!==page.picture?.data||old.clip!==page.clip||[...referenced({...after,pages:[page]})].some(ref=>before.assets?.[ref]?.data!==after.assets?.[ref]?.data))fields.push('素材')
     if(JSON.stringify(old)!==JSON.stringify(page)&&!fields.length)fields.push('版式或参数')
-    if(fields.length)result.push('第 '+(index+1)+' 页：'+fields.join('、'))
+    if(fields.length){count++;result.push('第 '+(index+1)+' 页：'+fields.join('、'))}
   })
-  return result
+  const summary=[settings?'全稿设置':'',count?count+' 页变更':''].filter(Boolean).join(' · ')
+  return {summary:summary||'一致',details:result}
 }

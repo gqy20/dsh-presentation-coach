@@ -26,7 +26,7 @@ export function SpeechSettings({locked}: {locked: boolean}) {
   return <form className="coach-def-body coach-speech" onSubmit={e => { e.preventDefault(); void submit() }}>
     <div className="coach-key-line">
       <label htmlFor="coach-speech-key">千问 API Key</label>
-      <p id="coach-key-hint">{source === 'system' ? '已使用本机密钥。' : source === 'plugin' ? '已保存密钥。' : '使用已开通实时语音服务的千问或百炼密钥。'}</p>
+      <p id="coach-key-hint">{source === 'system' ? '本机密钥' : source === 'plugin' ? '已配置' : '需要开通实时语音服务的千问或百炼密钥'}</p>
     </div>
     <div className="coach-speech-actions">
     <input aria-describedby="coach-key-hint" id="coach-speech-key" type="password" autoComplete="off" spellCheck={false}

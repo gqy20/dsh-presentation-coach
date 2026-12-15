@@ -16,8 +16,8 @@ export function Findings({line,flip}:{line:Line;flip:(page:number)=>void}){
   const evidence=(c:Check)=><>
     <small className="meta">{verdict[c.status]} · {c.reason}</small>
     {c.evidence.map((e,i)=><blockquote key={i} tabIndex={-1} id={c.evidence.findIndex(x=>x.id===e.id)===i ? "quote-"+c.index+"-"+e.id : undefined} className="evidence">
-      <small>{e.id.startsWith('P')?<button className="citation" onClick={()=>flip(Number(e.id.slice(1)))}>幻灯片 · {e.id}</button>
-        : (line.sourceName||'参考文献')+' · '+e.id+(e.page?' · 第 '+e.page+' 页':'')} · 字符 {1+(e.start??0)}–{e.end}</small>
+      <small title={e.end==null?undefined:`字符 ${1+(e.start??0)}–${e.end}`}>{e.id.startsWith('P')?<button className="citation" onClick={()=>flip(Number(e.id.slice(1)))}>幻灯片 · {e.id}</button>
+        : (line.sourceName||'参考文献')+' · '+e.id+(e.page?' · 第 '+e.page+' 页':'')}</small>
       {e.context&&e.context.includes(e.quote)&&e.quote?<div>
         {e.context.slice(0,e.context.indexOf(e.quote))}<mark>{e.quote}</mark>{e.context.slice(e.context.indexOf(e.quote)+e.quote.length)}
       </div>:<><div>{e.quote}</div>{e.context&&<p>{e.context}</p>}</>}
@@ -30,7 +30,7 @@ export function Findings({line,flip}:{line:Line;flip:(page:number)=>void}){
           document.getElementById('quote-'+c.index+'-'+id)?.focus()}>【{id}】</button>)}</p>
       {evidence(c)}
     </section>)}
-    {!approved.length && <p className="muted">没有通过逐条核查的结论。</p>}
+    {!approved.length && <h3 className="insufficient" role="status">证据不足</h3>}
     {!!pending.length && <section className="review-queue">
       <h3>未采纳 · {pending.length} 条</h3>
       {pending.map(c=><section key={c.index}>

@@ -102,7 +102,7 @@ export function CoachSettings(props: SettingsProps) {
       {!props.open?null:props.definition==='deck'?<ProjectSettings {...props.project}/>:props.definition==='agent'?
         props.agent?<section className="coach-def-body"><small>仅当前会话</small>
           <SessionToggle label="自动应用" hint="授权范围内直接保存，可撤销" checked={props.agent.autoApply} change={props.agent.onApply}/>
-          <SessionToggle label="允许反馈" hint="允许智能体向本机记录问题" checked={props.agent.feedback} change={props.agent.onFeedback}/>
+          <SessionToggle label="允许反馈" hint="仅记录到本机" checked={props.agent.feedback} change={props.agent.onFeedback}/>
         </section>:<p>请在 DSH 会话右栏中设置智能体权限。</p>:
       props.definition==='storage'?<StorageSettings {...props.project} disabled={props.locked||props.project.disabled}/>:
       props.definition==='diagnostics'||props.definition==='about'?<Diagnostics about={props.definition==='about'}/>:

@@ -16,7 +16,8 @@ import { chooseSource,readSource,type Source } from './source'
 import { Hints } from '../workspace/Home'
 import { Feedback, useSessionWork, type FeedbackProps } from '../workspace/progress'
 import type { ProjectControls } from '../workspace/settings-panels'
-import { ExportMenu,FileMenu,SettingsButton,Icon,Tool } from './Tools'
+import { ExportMenu,FileMenu,SettingsButton,Icon,Tool,ToolbarMenu } from './Tools'
+import {compactDate} from '../workspace/display'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {Quotes,Session} from './Conversation'
 import {stamp,type Report} from '../workspace/storage'
@@ -79,16 +80,17 @@ function FigureTools({pick,zoom,crop}:{pick:(file:File)=>void;zoom:number;crop:(
     <button onClick={()=>adjust(undefined)}>取消</button>
   </>
 }
-function InputFile({label,accept,multiple,directory,onPick}:{label:string;accept:string;multiple?:boolean;directory?:boolean;onPick:(files:File[])=>void}){
+function InputFile({label,accept,multiple,directory,onPick,caption}:{label:string;accept:string;multiple?:boolean;directory?:boolean;onPick:(files:File[])=>void;caption?:string}){
   const input=useRef<HTMLInputElement>(null)
   return <>
     <input ref={input} {...(directory?{webkitdirectory:''}:{})} hidden type="file" aria-label={label+'文件'} accept={accept} multiple={multiple} onChange={e=>{
       const files=Array.from(e.currentTarget.files??[]);e.currentTarget.value=''
       if(files.length)onPick(files)
     }}/>
-    <button type="button" className="draft-import" aria-label={label}
-      data-tip={label==='导入'?'导入 Markdown / JSON':label} onClick={()=>input.current?.click()}>
+    <button type="button" className="draft-import" aria-label={caption??label}
+      data-tip={caption?undefined:label==='导入'?'导入 Markdown / JSON':label} onClick={()=>input.current?.click()}>
       <Icon size={19} name={label==='导入'?'upload':label==='导入课程目录'?'folderIn':'photo'}/>
+      {caption}
     </button>
   </>
 }
@@ -174,20 +176,30 @@ export function Studio(props:Props){
       return '已在右栏新建并保存 '+deck.pages.length+' 页，已保留初始版本。'
     }catch(e){finish(false);throw e}finally{setBusy(false)}
   })
+  const [dragging,setDragging]=useState(false)
+  const recent=list.length>0
+  function openProject(id:string){
+    void run(async()=>{const item=await getProject(id);linkFolder(undefined);connect(undefined);setSelected(item)})
+  }
+  const imports=<>
+    <InputFile label="导入" caption={selected?undefined:'Markdown / JSON'} accept=".md,.json" multiple onPick={files=>void run(()=>importFiles(files),'导入汇报')}/>
+    <InputFile label="导入课程目录" caption={selected?undefined:'导入课程目录'} accept="" directory multiple onPick={files=>importCourse(files)}/>
+  </>
+  const settings=<SettingsButton disabled={busy} open={props.settingsOpen} onClick={props.openSettings}/>
   const picker=<div className="draft-picker">
     <div className="draft-entry-actions">
       {selected&&<span>本机项目</span>}
-      <button className="draft-new" aria-label="新建项目" data-tip="新建项目" onClick={()=>void run(()=>create(empty()))}><Icon name="add" size={18}/>{!selected&&'新建项目'}</button>
-      <InputFile label="导入" accept=".md,.json" multiple onPick={files=>void run(()=>importFiles(files),'导入汇报')}/>
-      <InputFile label="导入课程目录" accept="" directory multiple onPick={files=>importCourse(files)}/>
+      {!selected&&<h1>{recent?'最近项目':'PPT 演讲搭子'}</h1>}
+      <button className="draft-new" aria-label="新建项目" data-tip="新建项目" onClick={()=>void run(()=>create(empty()))}><Icon name="add" size={18}/>{!selected&&!recent&&'新建项目'}</button>
+      {selected?imports:<ToolbarMenu importing={recent?'icon':'text'} disabled={busy} label="导入" tip="导入为独立项目">{imports}</ToolbarMenu>}
+      {!selected&&settings}
     </div>
-    {list.length>0&&<select aria-label="切换项目" title={selected?.draft.name} value={selected?.id??''} onChange={e=>{
-      const id=e.currentTarget.value
-      void run(async()=>{const item=await getProject(id);linkFolder(undefined);connect(undefined);setSelected(item)})
-    }}>
-      {!selected && <option value="" disabled>本机项目</option>}
+    {selected&&recent&&<select aria-label="切换项目" title={selected.draft.name} value={selected.id} onChange={event=>openProject(event.currentTarget.value)}>
       {list.map(it=><option key={it.id} value={it.id}>{it.id===selected?.id ? selected.draft.name : it.name}</option>)}
     </select>}
+    {!selected&&recent&&<div className="draft-recent" role="group" aria-label="本机项目">
+      {list.map(item=><button key={item.id} onClick={()=>openProject(item.id)}><span title={item.name}>{item.name||'未命名项目'}</span><small title={new Date(item.date).toLocaleString()}>{compactDate(item.date)}</small></button>)}
+    </div>}
     {!selected&&<MultiExport list={list}/>}
     <button disabled={busy} onClick={()=>void run(async()=>{
       try{
@@ -198,7 +210,7 @@ export function Studio(props:Props){
     <button title="打开为独立项目，制作期间自动读取文件改动" onClick={()=>void run(async()=>{
       try{const source=await chooseSource();await create(source.deck,source)}
       catch(e){if(!(e instanceof DOMException && e.name==='AbortError'))throw e}
-    },'关联 Markdown')}><Icon name="link"/>关联 Markdown</button>
+    },'关联 Markdown')}><Icon name="link"/>关联 Markdown<small>只读同步</small></button>
     {props.current&&!props.link&&<button title="只提取已识别的文字和备注，图片、样式与动画不会复制"
       onClick={()=>void run(()=>create(props.current!))}>从课件提取文字</button>}
   </div>
@@ -220,7 +232,11 @@ export function Studio(props:Props){
     },'关联 Markdown')
   }
   const feedback={progress:busy?operation:'',error,dismiss:()=>setError('')}
-  return <div className="draft-studio" onDragOver={event=>event.preventDefault()} onDrop={drop}>
+  return <div className="draft-studio" onDragOver={event=>{
+    event.preventDefault()
+    if(!selected&&!creation&&!busy&&event.dataTransfer.types.includes('Files'))setDragging(true)
+  }} onDragLeave={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setDragging(false)}}
+    onDrop={event=>{setDragging(false);if(!creation)drop(event);else event.preventDefault()}}>
     <Hints/>
     {(!selected||creation)&&<Feedback {...feedback}/>}
     {creation&&<div className="draft-diff" role="region" aria-label="整稿候选">
@@ -240,16 +256,12 @@ export function Studio(props:Props){
          setSelected(item)
          setList(prev=>prev.map(e=>e.id===item.id?{...e,name:item.draft.name}:e))
        }}/>:
-    <div className="draft-welcome">
+    <div className="draft-welcome" data-empty={!recent}>
       {!props.session&&<button aria-label="返回演讲" onClick={props.onClose}>‹ 返回演讲</button>}
       {!busy&&<>
-        <div className="draft-welcome-mark"><Icon name="play" size={26}/></div>
-        <h1>制作汇报</h1>
-        <SettingsButton disabled={busy} open={props.settingsOpen} onClick={props.openSettings}/>
         {props.settings({disabled:busy})}
         {picker}
-        <small>也可拖入 Markdown 以关联源文件</small>
-        {!props.session&&<p>在会话右栏打开「PPT 制作」即可对话改稿。</p>}
+        {dragging&&<div className="draft-drop" role="status">松开以关联 Markdown · 只读同步</div>}
       </>}
     </div>)}
   </div>
@@ -482,7 +494,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
       followEdit(next.draft,result.followId)
       if(!automatic)setTab('edit')
       preview(undefined)
-      setConfirmation({applied:true,text:result.batch?'整批已保存，可一次撤销。':automatic?'第 '+(result.index+1)+' 页已自动应用，可撤销。':'改稿已保存，可撤销。'})
+      setConfirmation({applied:true,text:result.batch?'已批量更新':'第 '+(result.index+1)+' 页已更新'})
     },'保存会话改稿')
     if(!saved)throw Error('改稿写入失败，请核对项目版本或本地存储。')
   }
@@ -528,7 +540,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
       <FileMenu disabled={busy}>
         <fieldset disabled={pendingSave}>{picker}</fieldset>
         {!source&&<div className="draft-pop-group">
-          <button disabled={pendingSave} onClick={()=>void run(saveAsFolder,'保存源稿目录')}><Icon name="save"/>另存并双向同步 <small>选择空目录</small></button>
+          <button disabled={pendingSave} title="选择空目录" onClick={()=>void run(saveAsFolder,'保存源稿目录')}><Icon name="save"/>另存为源稿目录 <small>双向同步</small></button>
         </div>}
       </FileMenu>
       <input className="draft-name" aria-label="项目名" title={draft.name+' · '+saveStatus+' · 点击重命名'} disabled={busy}
@@ -822,8 +834,8 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
           <button aria-label="拆成两页并预览" disabled={lines(page).length<2 || draft.pages.length>=maxPages || page.layout==='figure'||page.layout==='course'}
             onClick={()=>propose(splitPage(page),'拆分预览','讲稿保留在第一页。')}>预览拆页</button>
         </>:tab==='review'?<>
-          {original&&<small>试讲版本 · {new Date(original.date).toLocaleString()}</small>}
-          {!speech.length&&<p>{report?.studio?.project===p.id?'本页暂无发言。':'录音结束后显示反馈。'}</p>}
+          {original&&<small title={new Date(original.date).toLocaleString()}>试讲于 {compactDate(original.date)}</small>}
+          {!speech.length&&<p>{report?.studio?.project===p.id?'暂无发言':'暂无反馈'}</p>}
           {speech.map(l=><div className="draft-feedback" key={l.id}>
             <small>{stamp(l.begin)}{l.page!==idx+1&&' · 原第 '+l.page+' 页'}</small>
             <p>{l.text}</p>
@@ -834,21 +846,21 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
           </div>)}
           {checks.map((c,i)=><div className="draft-feedback" key={i}>
             <strong>引文支持</strong><p>{c.text}</p><small>{c.evidence}</small>
-            <button onClick={()=>propose([{...page,body:c.text,layout:'points'}],'替换正文',c.evidence)}>预览替换正文</button>
+            <button onClick={()=>propose([{...page,body:c.text,layout:'points'}],'替换正文',c.evidence)}>替换正文</button>
           </div>)}
         </>:<>
-          <div className="draft-row draft-history"><strong>历史版本 · {p.versions.length}</strong><button onClick={()=>change(checkpoint(p,'手动保存'),false)}>存为版本</button></div>
+          <div className="draft-row draft-history"><strong>版本 · {p.versions.length}</strong><Tool label="存为版本" icon="add" onClick={()=>change(checkpoint(p,'手动保存'),false)}/></div>
           {p.versions.map((v,i)=>{
             const n=Math.max(0,v.deck.pages.findIndex(s=>s.id===page.id))
+            const diff=changes(v.deck,draft)
             return <div className="draft-version" key={v.id}>
               <div>
-              <strong>V{p.versions.length-i} · {v.reason}</strong>
-              <small>{new Date(v.date).toLocaleString()} · {v.deck.pages.length} 页</small>
-              {v.renderer&&<small>渲染器 {v.renderer.version} · {v.renderer.build} · 主题 v{v.renderer.themeVersion}</small>}
-              <small>{changes(v.deck,draft).join('；')||'与当前稿一致'}</small>
+              <strong title={v.reason}>V{p.versions.length-i} · {v.reason}</strong>
+              <small title={new Date(v.date).toLocaleString()+' · '+v.deck.pages.length+' 页'}>{compactDate(v.date)}</small>
+              <small data-same={!diff.details.length}>{diff.summary}</small>
               </div>
               <button onClick={()=>preview({deck:v.deck,reason:'恢复版本 V'+(p.versions.length-i),index:n,count:1,
-                detail:'恢复整份草稿，当前版本会保留。'+(v.deck.pages[n].id!==page.id?'此版本没有当前页，以首页对照。':'')})}>对比并恢复</button>
+                detail:'恢复整份草稿，当前版本会保留。'+(v.deck.pages[n].id!==page.id?'此版本没有当前页，以首页对照。':'')+'\n相对当前稿：'+changes(draft,v.deck).details.join('；')})} disabled={!diff.details.length}>对比</button>
             </div>
           })}
         </>}
