@@ -19,8 +19,8 @@ export function startMetric(operation:string,project?:string,deck?:Deck){
     else timer??=setTimeout(flush,500)
   }
 }
-export async function measured<T>(operation:string,fn:()=>Promise<T>,project?:string,deck?:Deck){
+export async function measured<T>(operation:string,fn:()=>Promise<T>,project?:string,deck?:Deck,traceId?:string){
   const finish=startMetric(operation,project,deck)
-  try{const result=await fn();finish(true);return result}
-  catch(error){finish(false);throw error}
+  try{const result=await fn();finish(true,{traceId});return result}
+  catch(error){finish(false,{traceId});throw error}
 }

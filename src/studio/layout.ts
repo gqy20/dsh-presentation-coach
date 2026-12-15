@@ -15,17 +15,21 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
   const pageStyle=deck.pages[index], [accent,wash,dark,light]=palettes[deck.theme]
   const p={...pageStyle,font:pageStyle.font??deck.defaultFont,paragraphGap:pageStyle.paragraphGap??deck.defaultGap}
   const items:Element[]=[], errors:string[]=[], warnings:string[]=[]
+  const problems=new Map<string,{code:string;field?:string}>()
+  function invalid(message:string,code:string,field?:string){
+    problems.set(message,{code,field});errors.push(message)
+  }
   function rect(x:number,y:number,w:number,h:number,color:string) {
     items.push({kind:'rect',x,y,w,h,color})
   }
   function label(value:string,x:number,y:number,w:number,size:number,color=ink,bold=false) {
     if(!value)return
-    if(units(value)*size>w+size*.8)errors.push('单行文字过长，请分行或精简')
+    if(units(value)*size>w+size*.8)invalid('单行文字过长，请分行或精简','TEXT_OVERFLOW',value===p.title?'title':undefined)
     items.push({kind:'text',value,x,y,w,h:Math.round(size*1.32),size,color,bold})
   }
   function block(value:string,x:number,y:number,w:number,size:number,limit:number,color=ink,bold=false){
     const rows=wrap(value,w-size*.85,size)
-    if(rows.length>limit)errors.push('文字超出版面，请精简或拆页')
+    if(rows.length>limit)invalid('文字超出版面，请精简或拆页','TEXT_OVERFLOW',value===p.title?'title':'body')
     rows.slice(0,limit).forEach((r,i)=>label(r,x,y+i*Math.round(size*1.38),w,size,color,bold))
     return Math.min(rows.length,limit)*Math.round(size*1.38)
   }
@@ -42,7 +46,7 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
   const body=lines(p)
   const page=String(index+1).padStart(2,'0')
   if(!sectionPattern.test(section))errors.push('请填写有效的章.节编号，如 2.3')
-  if(!p.title.trim()&&!(paper&&p.course?.kind==='figure-only'||p.layout==='figure'&&p.picture&&!body.length))errors.push('请填写标题')
+  if(!p.title.trim()&&!(paper&&p.course?.kind==='figure-only'||p.layout==='figure'&&p.picture&&!body.length))invalid('请填写标题','REQUIRED_FIELD','title')
   if(!Number.isInteger(p.seconds)||p.seconds<1||p.seconds>3600)errors.push('预计时长应在 1 至 3600 秒之间')
   if(p.notes.trim() && noteSeconds(p)>p.seconds)warnings.push('讲稿预计超时 '+(noteSeconds(p)-p.seconds)+' 秒')
   if(p.picture && !academic && p.layout!=='figure'&&!(p.layout==='course'&&['poster','plate'].includes(p.course?.kind??'')))warnings.push('此版式不会导出配图')
@@ -74,9 +78,9 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
     const numberWidth=Math.ceil(units(section)*standard.title)+20
     label(section,100,55,numberWidth,standard.title,accent,true)
     block(p.title||'填写页面标题',100+numberWidth,55,1110-numberWidth,standard.title,2,ink,true)
-    if(!body.length && !p.vectors?.length && p.layout!=='figure')errors.push('请填写正文')
+    if(!body.length && !p.vectors?.length && p.layout!=='figure')invalid('请填写正文','REQUIRED_FIELD','body')
     if(p.layout==='compare'){
-      if(body.length!==2)errors.push('对照版式需要两行正文，分别对应左右栏')
+      if(body.length!==2)invalid('对照版式需要两行正文，分别对应左右栏','COMPARE_ROWS','body')
       for(let i=0;i<2;i++){
         const x=68+i*584
         rect(x,194,560,382,i?wash:'F3F7F6')
@@ -93,7 +97,7 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
         if(!p.picture){
           rect(68,181,642,423,wash)
           label('添加 PNG 或 JPEG 图片',205,370,475,25,accent)
-          errors.push('请添加配图')
+          invalid('请添加配图','ASSET_REQUIRED','picture')
         } else {
           const available=body.length?642:1144
           const w=Math.min(available,423*p.picture.ratio),h=w/p.picture.ratio
@@ -118,7 +122,7 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
         let choice=measure(options[0])
         for(let n=1;choice.height>426 && n<options.length;n++)choice=measure(options[n])
         const {size,pitch,groups,gap,height}=choice
-        if(height>426)errors.push('正文过长，建议拆成两页')
+        if(height>426)invalid('正文过长，建议拆成两页','TEXT_OVERFLOW','body')
         if(size<26)warnings.push('本页内容较密，建议拆页')
         let y=184+Math.max(0,(426-height)/2)
         for(const [i,g] of groups.entries()){
@@ -149,7 +153,7 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
     label(String(index+1),1170,656,66,typography.page,color)
   if(footer==='ruled'||footer==='source')label(page+' / '+String(deck.pages.length).padStart(2,'0'),1118,656,98,19,color,true)
   compose(deck,index,items,errors,warnings)
-  return {items,...(math?.pending?{mathPending:true}:{}),errors:[...new Set(errors)],warnings}
+  return {items,problems,...(math?.pending?{mathPending:true}:{}),errors:[...new Set(errors)],warnings}
 }
 export type Sheet=ReturnType<typeof layout>
 

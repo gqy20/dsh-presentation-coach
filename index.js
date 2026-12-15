@@ -17,7 +17,7 @@ export const inject = ['webServer', 'credentials', 'agents', 'tools', 'agentDefa
 export function apply(ctx) {
   log.info('plugin', 'started', { version, pid: process.pid })
   const metrics = createLogger({performance:true, level:'info', retentionDays:90})
-  const { bridge } = workspace.apply(ctx, log, metrics.child({pluginVersion:version}))
+  const { bridge } = workspace.apply(ctx, log.child({pluginVersion:version}), metrics.child({pluginVersion:version}))
   ctx.inject?.(['llm','attachments'], scope => {
     scope.effect(() => {
       bridge.vision = scope
@@ -36,7 +36,7 @@ export function apply(ctx) {
   ctx.effect(() => applyFeedback(ctx, agent => {
     const sessionId = workspace.sessionOf(agent)
     return sessionId && bridge.allowsFeedback(sessionId) ? sessionId : undefined
-  }, log), 'dsh-presentation-coach: feedback')
+  }, log, (session,traceId)=>bridge.feedbackContext(session,traceId)), 'dsh-presentation-coach: feedback')
   ctx.effect(() => () => {
     log.info('plugin', 'stopped', { pid: process.pid })
     void metrics.close()

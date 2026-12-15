@@ -87,10 +87,13 @@ export async function saveDirectory(root:Root,deck:Deck,base?:Directory,valid=()
 export async function outputFiles(directory:Directory,files:File[]){
   const folder=await directory.root.getDirectoryHandle('dist',{create:true})
   const id=crypto.randomUUID()
+  const paths:string[]=[]
   for(const file of files){
     const name=id+(file.name.endsWith('.pdf')?'.pdf':'.pptx')
     await write(folder,name,file,async()=>{if((await lookup(folder,name))?.size!==0)throw Error('导出文件已存在')})
+    paths.push('dist/'+name)
   }
+  return paths
 }
 export async function gitHead(root:Root){
   const git=await root.getDirectoryHandle('.git')

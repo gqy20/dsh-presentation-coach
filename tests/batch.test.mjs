@@ -150,8 +150,117 @@ function host(){
   }
   const run=(action,value,ref,id=agent.id)=>bridge.tool.execute({action,ref,payload:JSON.stringify(value)},
     {agent:{id},signal:new AbortController().signal})
-  return {base,bridge,target,send,run}
+  return {base,bridge,target,send,run,agent,hooks}
 }
+test('批量返回多页字段约束，追踪号不授予回执或跨会话反馈权限',async()=>{
+  const {base,bridge,target,send,run}=host()
+  bridge.focus({...base,target})
+  const ref=await send()
+  await run('status',null,ref)
+  await assert.rejects(run('batch',{updates:[{number:5,textSize:36},{number:6,textColor:'bad'},{number:7,title:'保留'}]},ref),error=>{
+    const issue=JSON.parse(error.message)
+    assert.equal(issue.next,'retry_batch')
+    assert.deepEqual(issue.issues.map(item=>[item.page,item.field]),[[5,'textSize'],[6,'textColor']])
+    assert.deepEqual(issue.issues[0].allowed,[14,32])
+    assert.equal(bridge.feedbackContext('session',issue.traceId),'BATCH_VALIDATION_FAILED')
+    assert.equal(bridge.feedbackContext('other',issue.traceId),undefined)
+    return true
+  })
+  const retry=run('batch',{retry:true,updates:[{number:5,textSize:30},{number:6,textColor:'ABCDEF'}]},ref)
+  const {answer}=bridge.focus(base)
+  assert.equal(answer.batch.updates[2].title,'保留')
+  assert.equal(bridge.commands.trace('session',answer.receipt),answer.traceId)
+  assert.equal(bridge.commands.reply('session',answer.traceId),false)
+  bridge.commands.reply('session',answer.receipt,'未知失败')
+  await assert.rejects(retry,/PANEL_FAILED.*check_status/)
+  await assert.rejects(run('batch',{updates},ref),/ALREADY_SUBMITTED/)
+})
+
+test('按需帮助与摘要不返回讲稿，字段读取限定授权页',async()=>{
+  const {base,bridge,target,send,run,agent}=host()
+  assert.ok(bridge.tool.description.length<800)
+  assert.match(await bridge.tool.execute({action:'help',payload:'footer'},{agent,signal:AbortSignal.timeout(1000)}),/01 \/ 07/)
+  bridge.focus({...base,target})
+  const ref=await send()
+  const status=JSON.parse(await run('status'))
+  assert.equal(status.linked,true)
+  assert.equal(status.name,undefined)
+  const summary=JSON.parse(await run('status',null,ref))
+  assert.deepEqual(summary.numbers,selected.numbers)
+  assert.equal(summary.revision,'a')
+  assert.doesNotMatch(JSON.stringify(summary),/讲稿|正文/)
+  assert.deepEqual(JSON.parse(await run('read',{pages:[5],fields:['title']},ref)),[{number:5,title:'标题5'}])
+  await assert.rejects(run('read',{pages:[5],fields:['secret']},ref),/可读字段/)
+  await assert.rejects(run('read',{pages:[1],fields:['title']},ref))
+  await assert.rejects(run('status',null,ref,'other'),/REF_EXPIRED/)
+})
+
+test('长任务保留活跃授权，结束后旧引用立即失效',async context=>{
+  context.mock.timers.enable({apis:['Date'],now:10000})
+  const {base,bridge,target,send,run,agent,hooks}=host()
+  agent.status='running'
+  bridge.focus({...base,target})
+  const ref=await send()
+  for(let step=0;step<10;step++){
+    context.mock.timers.tick(50000)
+    assert.ok(bridge.focus(base).linked)
+  }
+  assert.equal(JSON.parse(await run('status',null,ref)).total,20)
+  hooks['agent/status']({agent,status:'idle'})
+  await assert.rejects(run('status',null,ref),/REF_EXPIRED/)
+})
+
+test('运行中断联仍撤销授权，旧宿主无运行状态时保留五分钟上限',async context=>{
+  context.mock.timers.enable({apis:['Date'],now:10000})
+  const {base,bridge,target,send,run,agent}=host()
+  bridge.focus({...base,target})
+  const ref=await send()
+  for(let step=0;step<7;step++){
+    context.mock.timers.tick(50000)
+    bridge.focus(base)
+  }
+  await assert.rejects(run('status',null,ref),/REF_EXPIRED/)
+  agent.status='running'
+  const next=await send()
+  context.mock.timers.tick(61000)
+  await assert.rejects(run('status',null,next),/PANEL_OFFLINE/)
+})
+
+test('超时不能重发结果未知的批次',async context=>{
+  context.mock.timers.enable({apis:['setTimeout']})
+  const {base,bridge,target,send,run}=host()
+  bridge.focus({...base,target})
+  const ref=await send()
+  await run('status',null,ref)
+  const pending=run('batch',{updates},ref)
+  bridge.focus(base)
+  context.mock.timers.tick(31000)
+  await assert.rejects(pending,/RESULT_UNKNOWN/)
+  await assert.rejects(run('batch',{retry:true,updates},ref),/只能提交一次/)
+})
+
+test('范围样式不可越权，明确失败后仅重传修正页，保留其余更新',async()=>{
+  const {base,bridge,target,send,run}=host()
+  bridge.focus({...base,target})
+  const ref=await send()
+  await run('status',null,ref)
+  const style={textSize:20}
+  await assert.rejects(run('batch',{range:'all',style},ref),/SCOPE_DENIED/)
+  await assert.rejects(run('batch',{range:'4-7',style},ref))
+  const pending=run('batch',{range:'5-7',style},ref)
+  const {answer}=bridge.focus(base)
+  assert.deepEqual(answer.batch.updates,[5,6,7].map(number=>({number,...style})))
+  bridge.commands.reply('session',answer.receipt,'字号过大',undefined,{code:'BATCH_VALIDATION_FAILED',next:'correct',count:1,issues:[{page:6,code:'STYLE_SIZE_OUT_OF_RANGE',message:'字号过大'}]})
+  await assert.rejects(pending,/BATCH_VALIDATION_FAILED.*retry/)
+  await assert.rejects(run('batch',{retry:true,updates:[{number:8,textSize:18}]},ref),/原批次/)
+  const retry=run('batch',{retry:true,updates:[{number:6,textSize:18}]},ref)
+  const next=bridge.focus(base).answer
+  assert.deepEqual(next.batch.updates.map(row=>row.textSize),[20,18,20])
+  bridge.commands.reply('session',next.receipt,'','ok')
+  assert.equal(await retry,'ok')
+  await assert.rejects(run('batch',{retry:true,updates:[{number:6,textSize:18}]},ref),/只能提交一次/)
+})
+
 test('导出需要整稿授权和本轮读取，回执绑定当前会话',async()=>{
   const {base,bridge,target,send,run}=host()
   const exportFile=ref=>bridge.tool.execute({action:'export',payload:'both',ref},{agent:{id:'session'},signal:new AbortController().signal})
@@ -215,7 +324,7 @@ test('选页读取受限、校验失败可重提、保存后拒绝重复；范�
   const {answer}=bridge.focus(base)
   assert.equal(bridge.focus(base).answer,undefined)
   assert.equal(answer.batch.updates.length,8)
-  bridge.commands.reply('session',answer.receipt,'校验失败')
+  bridge.commands.reply('session',answer.receipt,'校验失败',undefined,{code:'BATCH_VALIDATION_FAILED',next:'correct'})
   await assert.rejects(pending,/校验失败/)
   const retry=run('batch',{updates},ref)
   bridge.commands.reply('session',bridge.focus(base).answer.receipt,'','已保存')

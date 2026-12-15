@@ -13,7 +13,8 @@
 
 - 记录文件名是 16 位十六进制指纹，由 `kind + 归一化 summary + promptVersion` 计算。
 - 同一指纹重复出现时只更新 `count`、`lastSeen`、最新 `evidence` 和最多 5 条 `occurrences`。
-- 记录只追加，不覆盖历史；状态单独放在 `feedback-state.json`。
+- `coach_feedback` 可选传入 `ppt_studio` 的失败 `traceId`。宿主仅接受本次运行最近 128 条失败中属于当前会话的编号，并自行匹配 `code`。不自动上报，不改变反馈开关和限流。重启或编号失效后可省略。
+- 每次出现的 `occurrences` 分别保留版本、会话短哈希和可用的诊断编号、错误码，不参与指纹计算。分诊状态单独放在 `feedback-state.json`。
 
 ## 记录格式（schema v1）
 

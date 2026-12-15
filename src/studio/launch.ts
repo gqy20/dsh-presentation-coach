@@ -1,5 +1,6 @@
 import {useEffect, useLayoutEffect, useRef} from 'react'
 import {api,pause} from '../workspace/transport'
+import {problem} from '../issues'
 import type {Launch} from './commands'
 
 type Receive=(command:Launch)=>Promise<string>
@@ -16,9 +17,10 @@ export function useStudioPanel(sessionId:string|undefined,receive:Receive){
 }
 
 export async function acknowledge(sessionId:string,id:string,apply:()=>Promise<string>){
-  let status:string|undefined,error:string|undefined
-  try{status=await apply()}catch(reason){error=reason instanceof Error?reason.message:'右栏操作失败'}
-  await api('studio-result',{sessionId,id,status,error})
+  let status:string|undefined,issue
+  try{status=await apply()}catch(reason){issue=problem(reason,'PANEL_FAILED').report()}
+  const result=await api('studio-result',{sessionId,id,status,error:issue?(issue.message||'右栏操作失败'):undefined,issue})
+  if(!result.ok)throw Error('回执已过期，请核对项目状态')
 }
 
 export function useStudioLauncher(sessionId:string,open:()=>void,running:()=>boolean){

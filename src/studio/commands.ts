@@ -1,27 +1,28 @@
 import { randomUUID } from 'node:crypto'
+import {CoachError,panelProblem} from '../issues'
 import type { Deck } from './model'
 
-export type Launch={kind:'open'}|{kind:'create';deck:Deck;media?:Record<string,string>}
+export type Launch=({kind:'open'}|{kind:'create';deck:Deck;media?:Record<string,string>})&{traceId?:string}
 type Work=Launch|{kind:'batch';token:string;exporting?:boolean}
-type Pending={id:string;work:Work;claimed:boolean;finish:(error?:string,status?:string)=>void}
+type Pending={id:string;traceId:string;work:Work;claimed:boolean;finish:(error?:Error,status?:string)=>void}
 
 export class Commands {
   private pending=new Map<string,Pending>()
-  request(session:string,work:Work,signal:AbortSignal){
+  request(session:string,work:Work,signal:AbortSignal,traceId:string=randomUUID()){
     signal.throwIfAborted()
     if(this.pending.has(session))throw Error('上一份 PPT 操作尚未完成')
     return new Promise<string>((resolve,reject)=>{
       const id=randomUUID()
-      const abort=()=>finish('已中止等待，请检查右栏状态')
-      const timer=setTimeout(()=>finish('右栏未回执，请先核对项目状态，勿重复提交'),work.kind==='batch'&&work.exporting?180000:30000)
-      const finish=(error?:string,status?:string)=>{
+      const abort=()=>finish(new CoachError('RESULT_UNKNOWN','已中止等待，请检查右栏状态',{next:'check_status'}))
+      const timer=setTimeout(()=>finish(new CoachError('RESULT_UNKNOWN','右栏未回执，请先核对项目状态，勿重复提交',{next:'check_status'})),work.kind==='batch'&&work.exporting?180000:30000)
+      const finish=(error?:Error,status?:string)=>{
         clearTimeout(timer)
         signal.removeEventListener('abort',abort)
         this.pending.delete(session)
-        if(error)reject(Error(error))
+        if(error)reject(error)
         else resolve(status??'已完成')
       }
-      this.pending.set(session,{id,work,claimed:false,finish})
+      this.pending.set(session,{id,work,traceId,claimed:false,finish})
       signal.addEventListener('abort',abort,{once:true})
     })
   }
@@ -31,19 +32,23 @@ export class Commands {
     const work=entry.work
     if(work.kind==='batch'?token!==work.token:token!==undefined)return
     entry.claimed=true
-    return {id:entry.id,...work}
+    return {id:entry.id,...work,traceId:entry.traceId}
   }
-  reply(session:string,id:string,error?:string,status?:string){
+  trace(session:string,id:string){
+    const entry=this.pending.get(session)
+    return entry?.claimed&&entry.id===id?entry.traceId:undefined
+  }
+  reply(session:string,id:string,error?:string,status?:string,issue?:unknown){
     const entry=this.pending.get(session)
     if(!entry?.claimed||entry.id!==id)return false
-    entry.finish(error,status)
+    entry.finish(error?panelProblem(issue,error):undefined,status)
     return true
   }
   revoke(session:string){
     const entry=this.pending.get(session)
-    if(entry&&!entry.claimed)entry.finish('本轮 PPT 关联已失效')
+    if(entry&&!entry.claimed)entry.finish(new CoachError('REF_REVOKED','本轮 PPT 关联已失效',{next:'new_turn'}))
   }
   close(){
-    for(const entry of this.pending.values())entry.finish('插件已卸载')
+    for(const entry of this.pending.values())entry.finish(new CoachError('RESULT_UNKNOWN','插件已卸载',{next:'check_status'}))
   }
 }

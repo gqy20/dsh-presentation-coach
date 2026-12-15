@@ -67,7 +67,7 @@ export function StorageSettings({clearCache,disabled}:ProjectControls){
   </section>
 }
 
-type EventRow={at:string;level:string;category:string;action?:string;operation?:string;durationMs?:number;success?:boolean;requestId?:string}
+type EventRow={at:string;level:string;category:string;action?:string;operation?:string;durationMs?:number;success?:boolean;requestId?:string;traceId?:string;code?:string;page?:number}
 type Snapshot={level:string;events:EventRow[];metrics:EventRow[];platform:string;arch?:string;node:string}
 const platforms:Record<string,string>={win32:'Windows',darwin:'macOS',linux:'Linux'}
 const levels:Record<string,string>={info:'信息',warn:'警告',error:'错误',debug:'调试'}
@@ -77,7 +77,7 @@ const views={
   feedback:['反馈记录','近期暂无反馈'],
 } as const
 const names:Record<string,string>={recorded:'已记录',rejected:'已拒绝','rate limited':'已限流',started:'启动',stopped:'停止',completed:'完成',failed:'失败',ready:'就绪',finished:'结束',forbidden:'禁止访问',import:'导入',preview:'预览',save:'保存',batch:'批量修改',layout:'排版',formula:'公式',
-  studio:'制作','creation acknowledged':'项目已创建','export acknowledged':'导出已确认','batch acknowledged':'批改已确认',
+  studio:'制作','tool completed':'操作完成','request failed':'请求失败','creation acknowledged':'项目已创建','export acknowledged':'导出已确认','batch acknowledged':'批改已确认',
   'candidate submitted':'已提交修改','turn linked':'已关联会话','tool rejected':'操作被拒绝','tool failed':'操作失败',
   'context read':'已读取上下文','pre-step skipped':'已跳过预处理','selection image unavailable':'选区图像不可用',focus:'更新关联范围',
   'export.pptx':'导出 PPT','export.pdf':'导出 PDF','export.both':'联合导出','export.multi':'批量导出',speech:'语音识别',feedback:'运行反馈',question:'现场分析',research:'深入研读',plugin:'插件',route:'请求'}
@@ -88,6 +88,12 @@ export function Diagnostics({about}:{about:boolean}){
   const [loading,setLoading]=useState(true)
   const [filter,setFilter]=useState<keyof typeof views>('perf')
   const metrics=filter==='perf'
+  const [copyState,setCopyState]=useState('')
+  useEffect(()=>{
+    if(!copyState)return
+    const timer=setTimeout(()=>setCopyState(''),1800)
+    return ()=>clearTimeout(timer)
+  },[copyState,filter])
   useEffect(()=>{
     let active=true
     setFailed(false)
@@ -96,6 +102,13 @@ export function Diagnostics({about}:{about:boolean}){
     return ()=>{active=false}
   },[refresh])
   const rows=metrics?snapshot?.metrics:filter==='feedback'?snapshot?.events.filter(row=>row.category==='feedback'):snapshot?.events
+  async function copyDiagnostics(){
+    try{
+      await navigator.clipboard.writeText(JSON.stringify({pluginVersion:renderer.version,build:renderer.build,promptVersion:promptMeta.version,
+        platform:snapshot?.platform,arch:snapshot?.arch,node:snapshot?.node,events:rows},null,2))
+      setCopyState('已复制')
+    }catch{setCopyState('复制失败')}
+  }
   return <section className="coach-def-body">
     {about?<>
       <div className="coach-setting-row">PPT 演讲搭子<strong>v{renderer.version}</strong></div>
@@ -114,16 +127,16 @@ export function Diagnostics({about}:{about:boolean}){
       </div>
       {!failed&&<div className="coach-log-content" aria-busy={loading}>
         {rows?.length?<>
-          <div className="coach-log-meta" role="status" title={snapshot&&`日志级别：${levels[snapshot.level]??snapshot.level}`}>本次运行 · 最近 {rows.length} 条</div>
+          <div className="coach-log-meta" role="status" title={snapshot&&`日志级别：${levels[snapshot.level]??snapshot.level}`}>本次运行 · 最近 {rows.length} 条<button type="button" disabled={loading} onClick={copyDiagnostics}>{copyState||'复制诊断'}</button></div>
           <ul>{rows.map((row,index)=>{
             const operation=row.operation??row.category
             const status=row.success===undefined?row.level:row.success?'success':'error'
             const action=row.action&&names[row.action]
             const result=row.success===undefined?(row.level==='info'?'':levels[row.level]??row.level):row.success?'成功':'失败'
             const showAction=action&&action!==result&&!(row.success===true&&row.action==='completed')
-            return <li key={index} title={row.requestId}>
+            return <li key={index} title={[row.traceId,row.requestId!==row.traceId&&row.requestId].filter(Boolean).join(' · ')}>
               <time dateTime={row.at}>{new Date(row.at).toLocaleTimeString('zh-CN',{hour12:false})}</time>
-              <span>{showAction&&operation==='studio'?action:<>{names[operation]??operation}{showAction&&' · '+action}</>}</span>
+              <span>{showAction&&operation==='studio'?action:<>{names[operation]??operation}{showAction&&' · '+action}</>}{row.code&&<small> · {row.page&&`第 ${row.page} 页 · `}{row.code}</small>}</span>
               <span className="coach-log-duration">{row.durationMs!==undefined&&(row.durationMs>=1000?(row.durationMs/1000).toFixed(2)+' s':Math.round(row.durationMs)+' ms')}</span>
               <span data-status={result?status:undefined}>{result}</span>
             </li>

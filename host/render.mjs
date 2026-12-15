@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
-import { traced } from './request.mjs'
+import { traced, statusCode } from './request.mjs'
 
 const PREFIX = '/dsh-presentation-coach'
 const MAX_UPLOAD_BYTES = 160 * 1024 * 1024
@@ -54,7 +54,7 @@ function isLoopback(address) {
 function reply(res, status, body) {
   const requestId = res.getHeader?.('x-coach-request-id')
   const payload = status >= 400 && body && typeof body === 'object' && requestId && !('requestId' in body)
-    ? { ...body, requestId }
+    ? { code:statusCode(status), ...body, requestId, traceId:requestId }
     : body
   const text = JSON.stringify(payload)
   res.writeHead(status, {

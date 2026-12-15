@@ -2,6 +2,7 @@ import {useMemo,useRef,useState,type RefObject} from 'react'
 import type {Report} from '../workspace/storage'
 import {useConversation,textOf,type Quotes,type Session} from './Conversation'
 import {acknowledge} from './launch'
+import {CoachError} from '../issues'
 import {applyBatch,type Access} from './batch'
 import {picture,type OutputFormat} from './actions'
 import {clipData} from './clips'
@@ -12,12 +13,12 @@ import {uid,footerOf,sectionPattern,themes,footers,continuation,checkedPage,chan
 import type {Grant} from './Scope'
 import {message,type DraftState} from './useProjectDraft'
 
-export type Proposal={deck:Deck;index:number;count:number;reason:string;detail?:string;native?:boolean;batch?:number[];followId?:string}
+export type Proposal={deck:Deck;index:number;count:number;reason:string;detail?:string;native?:boolean;batch?:number[];followId?:string;traceId?:string}
 type AgentOptions={
   quotes:Quotes
   session?:Session;report?:Report;autoApply?:string;feedbackEnabled?:boolean;busy:boolean;tab:string
   idx:number;sections:string[];grant:Grant;scopeNow:RefObject<Grant>;proposal?:Proposal
-  preview:(proposal:Proposal)=>void;output:(format:OutputFormat,agent:boolean)=>Promise<string>
+  preview:(proposal:Proposal)=>void;output:(format:OutputFormat,agent:boolean,traceId?:string)=>Promise<string>
   saveNative:(proposal:Proposal,automatic:boolean)=>Promise<void>
 }
 export function useStudioAgent(state:DraftState,options:AgentOptions){
@@ -48,10 +49,10 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
         if(answer.project!==p.id||answer.revision!==revision||current.current!==p||busy||pendingSave||proposal||
           answer.access?.scope!==access.scope||answer.access.scope!=='page'&&answer.access.numbers.join()!==access.numbers.join()||
           draft.pages[answer.index]?.id!==answer.pageId)
-          throw Error('项目、版本或授权范围已变化，请重新发送')
+          throw new CoachError('REVISION_CONFLICT','项目、版本或授权范围已变化，请重新发送',{next:'new_turn'})
         if(answer.format){
           if(access.scope!=='all')throw Error('需要整份项目授权')
-          return output(answer.format,true)
+          return output(answer.format,true,answer.traceId)
         }
         const imported:NonNullable<Deck['assets']>=Object.create(null)
         if(answer.media)for(const [ref,bytes] of Object.entries(answer.media)){
@@ -60,21 +61,22 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
           const type=/\.png$/i.test(ref)?'image/png':/\.svg$/i.test(ref)?'image/svg+xml':'image/jpeg'
           imported[ref]=await picture(new File([Uint8Array.from(atob(bytes),char=>char.charCodeAt(0))],ref,{type}),1800)
         }
-        if(!live.current||current.current!==p||scopeNow.current!==grant||autoNow.current!==autoApply)throw Error('项目或权限已变化，请重新发送')
-        const {deck,followId}=await measured('batch',async()=>applyBatch(draft,answer.batch!,access.scope==='page'?{scope:'page',numbers:[answer.index+1]}:access,answer.media?imported:undefined),p.id,draft)
+        if(!live.current||current.current!==p||scopeNow.current!==grant||autoNow.current!==autoApply)throw new CoachError('REVISION_CONFLICT','项目或权限已变化，请重新发送',{next:'new_turn'})
+        const {deck,followId}=await measured('batch',async()=>applyBatch(draft,answer.batch!,access.scope==='page'?{scope:'page',numbers:[answer.index+1]}:access,answer.media?imported:undefined),p.id,draft,answer.traceId)
         const allPages=draft.name!==deck.name||draft.theme!==deck.theme||draft.footer!==deck.footer||draft.pages.length!==deck.pages.length
         const batch=Array.from({length:Math.max(deck.pages.length,draft.pages.length)},(_,index)=>index)
           .filter(index=>allPages||draft.pages[index]!==deck.pages[index])
-        if(!batch.length)throw Error('本次提交没有变化')
+        if(!batch.length)throw new CoachError('NO_CHANGE','本次提交没有变化',{next:'stop'})
         const detail=[draft.name!==deck.name&&'项目名 · '+deck.name,draft.theme!==deck.theme&&'主题 · '+themes[deck.theme],
           draft.footer!==deck.footer&&'页脚 · '+footers[footerOf(deck)],answer.batch!.insert?.length&&'新增 '+answer.batch!.insert.length+' 页',
           answer.batch!.delete?.length&&'删除原第 '+answer.batch!.delete.join('、')+' 页',answer.batch!.order&&'调整顺序',
           answer.batch!.updates?.length&&'改写原第 '+answer.batch!.updates.map(item=>item.number).join('、')+' 页'].filter(Boolean).join('　')
-        const result:Proposal={deck,index:0,count:deck.pages.length,reason:'批量改稿 · '+deck.pages.length+' 页',native:true,batch,detail,followId}
+        const result:Proposal={deck,index:0,count:deck.pages.length,reason:'批量改稿 · '+deck.pages.length+' 页',native:true,batch,detail,followId,traceId:answer.traceId}
         if(autoApply&&answer.autoApply===autoApply){
           await saveNative(result,true)
           if(directory.current&&directory.current.deck!==result.deck)return '仅已保存到本机，源稿目录同步暂停，请在右栏处理。'
-          return '整批已保存，共 '+deck.pages.length+' 页，已保留修改前版本，可一次撤销。'
+          return JSON.stringify({state:'saved',total:deck.pages.length,updated:answer.batch!.updates?.map(row=>row.number),
+            inserted:answer.batch!.insert?.length,removed:answer.batch!.delete,undo:true,message:'整批已保存，已保留修改前版本，可一次撤销。'})
         }
         setCompare('both');preview(result)
         return '整批候选已送达，等待讲者确认，尚未写入。'
@@ -90,7 +92,7 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
         return {...checkedPage(next,base),seconds:next.seconds}
       })
       const result={deck:changePage(draft,original,pages),index:answer.index,count:pages.length,
-        reason:answer.reason,native:true,followId:pages.at(-1)!.id}
+        reason:answer.reason,native:true,followId:pages.at(-1)!.id,traceId:answer.traceId}
       if(original.layout==='course'){
         const audit=layout(result.deck,answer.index)
         if(audit.errors.length)throw Error(audit.errors[0])

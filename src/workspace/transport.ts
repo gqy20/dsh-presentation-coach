@@ -1,9 +1,11 @@
+import {CoachError} from '../issues'
 export const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 export async function api(path: string, data?: unknown) {
   const response = await fetch('/dsh-presentation-coach/workspace/' + path, { method: 'POST', headers: { 'x-presentation-coach': '1' },
     body: data instanceof ArrayBuffer ? data : data === undefined ? undefined : JSON.stringify(data) })
-  const result = await response.json()
-  if (!response.ok || result.error) throw new Error(result.error || '请求失败')
+  const requestId=response.headers.get('x-coach-request-id')??undefined
+  const result = await response.json().catch(()=>{throw new CoachError('INVALID_RESPONSE','宿主返回格式异常',{requestId,next:'check_status'})})
+  if (!response.ok || result.error) throw new CoachError(result.code??'REQUEST_FAILED',result.error || '请求失败',{requestId:result.requestId??requestId,next:'check_status'})
   return result
 }
 

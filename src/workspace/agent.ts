@@ -1,4 +1,5 @@
 import { sessionOf, type AgentIdentity } from './session-id'
+import {CoachError} from '../issues'
 import { randomUUID } from 'node:crypto'
 import { inspect, type Source } from './evidence'
 import { instructions } from './definitions'
@@ -16,7 +17,7 @@ export type Study = {sources:Source[];question:string;quote:string;page:number;r
 export type Activity = {action:string;ids:string[];at:number;query?:string}
 export async function investigate(ctx:Native, input:Study, signal:AbortSignal) {
   const selection=ctx.agentDefaultModel.currentSelection()
-  if (!selection?.provider || !selection.model) throw Error('请先在 DSH 选择默认模型。')
+  if (!selection?.provider || !selection.model) throw new CoachError('MODEL_NOT_CONFIGURED','请先在 DSH 选择默认模型。',{next:'stop'})
   const sessionId='coach-'+randomUUID()
   const activity:Activity[]=[]
   const opened = new Set<string>()
@@ -88,10 +89,10 @@ export async function investigate(ctx:Native, input:Study, signal:AbortSignal) {
     await handle.agent.whenIdle()
     signal.throwIfAborted()
     if(!draft && firstDraft) return {proposal:firstDraft,sources:firstSources,activity,sessionId,selection}
-    if(!draft) throw Error('DSH 研读结束，未收到可核查结论。请检查模型连接、会话轨迹和工具调用记录。')
+    if(!draft) throw new CoachError('RESEARCH_NO_RESULT','DSH 研读结束，未收到可核查结论。请检查模型连接、会话轨迹和工具调用记录。',{next:'check_status'})
     return {proposal:draft,sources:sources.filter(s=>opened.has(s.id)),activity,sessionId,selection}
   } catch(error) {
-    if(signal.aborted)throw Error('研读超时，请检查默认模型连接')
+    if(signal.aborted)throw new CoachError('RESEARCH_TIMEOUT','研读超时，请检查默认模型连接',{next:'check_status'})
     throw error
   } finally {
     signal.removeEventListener('abort',abort)
@@ -102,7 +103,7 @@ export async function investigate(ctx:Native, input:Study, signal:AbortSignal) {
 /** Ask one follow-up question through the session's default model and channel. */
 export async function askWithAgent(ctx:Native, input:unknown, signal:AbortSignal) {
   const selection=ctx.agentDefaultModel.currentSelection()
-  if (!selection?.provider || !selection.model) throw Error('请先在 DSH 选择默认模型。')
+  if (!selection?.provider || !selection.model) throw new CoachError('MODEL_NOT_CONFIGURED','请先在 DSH 选择默认模型。',{next:'stop'})
   const sessionId='coach-question-'+randomUUID()
   let result:{question:string;updates:unknown}|undefined
   const tool={
@@ -135,7 +136,7 @@ export async function askWithAgent(ctx:Native, input:unknown, signal:AbortSignal
     signal.throwIfAborted()
     return {...(result??{question:'',updates:[]}),selection}
   } catch(error) {
-    if(signal.aborted)throw Error('追问超时，本句不追问')
+    if(signal.aborted)throw new CoachError('QUESTION_TIMEOUT','追问超时，本句不追问',{next:'stop'})
     throw error
   } finally {
     signal.removeEventListener('abort',abort)
@@ -146,7 +147,7 @@ export async function askWithAgent(ctx:Native, input:unknown, signal:AbortSignal
 /** Review one claim in isolation through the session's default model and channel. */
 export async function reviewWithAgent(ctx:Native, claim:unknown, signal:AbortSignal) {
   const selection=ctx.agentDefaultModel.currentSelection()
-  if (!selection?.provider || !selection.model) throw Error('请先在 DSH 选择默认模型。')
+  if (!selection?.provider || !selection.model) throw new CoachError('MODEL_NOT_CONFIGURED','请先在 DSH 选择默认模型。',{next:'stop'})
   const sessionId='coach-review-'+randomUUID()
   let result:unknown
   const tool={
@@ -177,10 +178,10 @@ export async function reviewWithAgent(ctx:Native, claim:unknown, signal:AbortSig
     await handle.agent.followup({id:randomUUID(),role:'user',source:{kind:'user'},content:[{type:'text',text:prompt}]})
     await handle.agent.whenIdle()
     signal.throwIfAborted()
-    if(result===undefined)throw Error('核查未返回结果')
+    if(result===undefined)throw new CoachError('REVIEW_NO_RESULT','核查未返回结果',{next:'check_status'})
     return result
   } catch(error) {
-    if(signal.aborted)throw Error('核查超时，请人工复核')
+    if(signal.aborted)throw new CoachError('REVIEW_TIMEOUT','核查超时，请人工复核',{next:'stop'})
     throw error
   } finally {
     signal.removeEventListener('abort',abort)

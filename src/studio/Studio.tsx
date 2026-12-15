@@ -9,7 +9,8 @@ import {useStudioAgent,type Proposal} from './useStudioAgent'
 import {useStudioExport} from './useStudioExport'
 import {useFolderSync} from './useFolderSync'
 import {MultiExport} from './MultiExport'
-import {startMetric} from './performance'
+import {startMetric,measured} from './performance'
+import {CoachError} from '../issues'
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { LinkedSource } from './LinkedSource'
 import { chooseSource,readSource,type Source } from './source'
@@ -21,7 +22,7 @@ import {compactDate} from '../workspace/display'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {Quotes,Session} from './Conversation'
 import {stamp,type Report} from '../workspace/storage'
-import {createProject,projects,getProject} from './library'
+import {Conflict,createProject,projects,getProject} from './library'
 import {
   type Page, type Deck, type Project, type Binding, type Layout,
   themes,paragraphGaps,pageFonts,layouts,blank,empty,bind,duration,splitPage,lines,noteSeconds,diffDecks,
@@ -122,10 +123,10 @@ export function Studio(props:Props){
   const [operation,describe]=useState('读取本机项目')
   const [error,setError]=useState('')
   const initialized=useRef(false)
-  async function run(fn:()=>Promise<unknown>,name='读取本机项目'){
+  async function run(fn:()=>Promise<unknown>,name='读取本机项目',propagate=false){
     describe(name)
     setError('');setBusy(true)
-    try{await fn()}catch(e){setError(message(e))}finally{setBusy(false)}
+    try{await fn()}catch(e){setError(message(e));if(propagate)throw e}finally{setBusy(false)}
   }
   useEffect(()=>{
     if(initialized.current)return
@@ -168,13 +169,13 @@ export function Studio(props:Props){
       checkDeck(deck)
       if(!props.autoApply){
         stage(deck)
-        finish(true,{pages:deck.pages.length})
+        finish(true,{traceId:command.traceId,pages:deck.pages.length})
         return '整稿候选已送达右栏，待确认创建，尚未保存。'
       }
       const project=await create(deck,undefined,true)
-      finish(true,{project,pages:deck.pages.length})
+      finish(true,{traceId:command.traceId,project,pages:deck.pages.length})
       return '已在右栏新建并保存 '+deck.pages.length+' 页，已保留初始版本。'
-    }catch(e){finish(false);throw e}finally{setBusy(false)}
+    }catch(e){finish(false,{traceId:command.traceId});throw e}finally{setBusy(false)}
   })
   const [dragging,setDragging]=useState(false)
   const recent=list.length>0
@@ -271,7 +272,7 @@ type EditorProps=Props & {
   feedbackProps:FeedbackProps
   blocked:React.MutableRefObject<boolean>
   folder?:Directory; p:Project; busy:boolean; picker:React.ReactNode; source?:Source;detach:()=>void
-  onSaved:(p:Project)=>void; run:(fn:()=>Promise<void>,name?:string)=>Promise<void>
+  onSaved:(p:Project)=>void; run:(fn:()=>Promise<void>,name?:string,propagate?:boolean)=>Promise<void>
 }
 
 function Editor({list,folder,source,detach,session,autoApply,settings,settingsOpen,openSettings,feedbackEnabled,p:initial,initial:position,report,revisionLine,clearRevision,link,onClose,onRehearse,busy,picker,onSaved,run,blocked,feedbackProps}:EditorProps){
@@ -477,7 +478,6 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
   async function saveNative(result:Proposal,automatic:boolean){
     const before=checkpoint(p,result.batch?'批量修改前':'修改前')
     const next=checkpoint({...before,draft:result.deck},(automatic?'自动应用 · ':'')+result.reason)
-    let saved=false
     await run(async()=>{
       const formulaPages=mathPages(result.deck).flatMap((page,index)=>hasMath(page)?[index]:[])
       if(formulaPages.length){
@@ -485,9 +485,12 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
         checkDeck(result.deck,formulaPages)
         if(!state.live.current||scopeNow.current!==grant||automatic&&autoNow.current!==autoApply)throw Error('项目或权限已变化，请重新发送')
       }
-      if(pendingSave||current.current!==p)throw Error('项目已变化，请重新发送')
-      await queue.save(next)
-      saved=true
+      if(pendingSave||current.current!==p)throw new CoachError('REVISION_CONFLICT','项目已变化，请重新发送',{next:'new_turn'})
+      try{await measured('save',()=>queue.save(next),p.id,next.draft,result.traceId)}catch(error){
+        if(error instanceof Conflict)throw new CoachError('REVISION_CONFLICT','已有更新版本，请核对项目',{next:'new_turn'})
+        if(error instanceof Error&&error.name==='QuotaExceededError')throw new CoachError('STORAGE_FULL','本机空间不足，请清理存储',{next:'stop'})
+        throw new CoachError('SAVE_FAILED','写入失败，请核对项目版本和本地存储',{next:'check_status'})
+      }
       persisted.current=next;current.current=next;set(next);onSaved(next)
       if(directory.current)await syncDraft(next.draft)
       remember(previous=>[draft,...previous].slice(0,50));forward([])
@@ -495,8 +498,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
       if(!automatic)setTab('edit')
       preview(undefined)
       setConfirmation({applied:true,text:result.batch?'已批量更新':'第 '+(result.index+1)+' 页已更新'})
-    },'保存会话改稿')
-    if(!saved)throw Error('改稿写入失败，请核对项目版本或本地存储。')
+    },'保存会话改稿',true)
   }
   async function play(){
     if(!draft.name.trim())throw Error('请填写项目名')

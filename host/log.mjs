@@ -166,10 +166,13 @@ export function createLogger({
       operation: performance ? entry.operation : undefined,
       action: ['recorded','rejected','rate limited','started','stopped','completed','failed','ready','finished','forbidden',
         'creation acknowledged','export acknowledged','batch acknowledged','candidate submitted','turn linked','tool rejected',
-        'tool failed','context read','pre-step skipped','selection image unavailable','focus'].includes(entry.message) ? entry.message : undefined,
+        'tool failed','tool completed','request failed','context read','pre-step skipped','selection image unavailable','focus'].includes(entry.message) ? entry.message : undefined,
       durationMs: Number.isFinite(entry.durationMs) ? entry.durationMs : undefined,
       success: entry.success === true ? true : entry.success === false ? false : undefined,
       requestId: entry.requestId,
+      traceId: typeof entry.traceId==='string' && /^[a-f0-9-]{36}$/.test(entry.traceId) ? entry.traceId : undefined,
+      code: typeof entry.code==='string' && /^[A-Z][A-Z0-9_]{1,47}$/.test(entry.code) ? entry.code : undefined,
+      page: Number.isInteger(entry.page) ? entry.page : undefined,
     })
     if (recent.length > 40) recent.pop()
     const line = JSON.stringify(entry) + '\n'

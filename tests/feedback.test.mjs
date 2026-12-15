@@ -131,23 +131,28 @@ test('反馈工具只在会话开启时写入', async t => {
   })
 
   let registered, disposed = false
+  const traceId=crypto.randomUUID()
   const dispose = applyFeedback({
     tools: { register: tool => { registered = tool; return () => { disposed = true } } },
     agentDefaultModel: { currentSelection: () => ({ provider: 'fake', model: 'offline' }) },
-  }, agent => agent.enabled ? 'session-x' : undefined)
+  }, agent => agent.enabled ? 'session-x' : undefined, undefined, (session,id)=>session==='session-x'&&id===traceId?'INVALID_COLOR':undefined)
   assert.equal(registered.name, 'coach_feedback')
   const signal = new AbortController().signal
   await assert.rejects(
     registered.execute({ kind: 'other', summary: '未开启' }, { agent: {}, signal }),
     /未开启/,
   )
+  await assert.rejects(registered.execute({traceId:'other'}, {agent:{enabled:true},signal}),/追踪号/)
   const receipt = await registered.execute(
-    { kind: 'prompt_issue', severity: 'low', summary: '已开启', evidence: 'ok' },
+    { kind: 'prompt_issue', severity: 'low', summary: '已开启', evidence: 'ok',traceId },
     { agent: { enabled: true }, signal },
   )
   assert.match(receipt, /已记录反馈 fb-/)
   assert.equal((await loadFeedback()).length, 1)
   assert.equal((await loadFeedback())[0].model, 'fake/offline')
+  const occurrence=(await loadFeedback())[0].occurrences[0]
+  assert.equal(occurrence.traceId,traceId)
+  assert.equal(occurrence.code,'INVALID_COLOR')
   dispose()
   assert.equal(disposed, true)
 })

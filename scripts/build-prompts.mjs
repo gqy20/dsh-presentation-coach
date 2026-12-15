@@ -55,6 +55,9 @@ export async function buildPromptData() {
     if (expected.instruction) data.instruction = text(data.instruction, `${name}.instruction`)
     if (expected.procedure) data.procedure = text(data.procedure, `${name}.procedure`)
     if (name === 'studio') {
+      for (const topic of ['create','images','elements','style','layout','structure','footer','export','edit']) {
+        text(data.tool.help?.[topic], `studio.tool.help.${topic}`)
+      }
       for (const field of studioFields) {
         data[field] = text(data[field], `${name}.${field}`)
         for (const marker of studioPlaceholders[field] ?? []) {
@@ -99,6 +102,7 @@ export async function buildPromptData() {
       toolGate: loaded.studio.toolGate,
       safety: loaded.studio.safety,
       toolDescription: loaded.studio.tool.description,
+      help: loaded.studio.tool.help,
     },
   }
   const canonical = JSON.stringify({ version: manifest.version, analysisRules, prompts })

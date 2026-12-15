@@ -53,6 +53,7 @@
     "feedback:triage": "node scripts/feedback-triage.mjs",
     "feedback:check": "node scripts/feedback-triage.mjs --strict",
     "perf:show": "node scripts/perf.mjs show",
+    "perf:session": "node scripts/session-usage.mjs",
     "perf:summary": "node scripts/perf.mjs summary",
     "perf:bench": "pnpm run build:client && node scripts/perf.mjs bench",
     "perf:compare": "node scripts/perf.mjs compare",

@@ -18,21 +18,27 @@ export function beginRequest(res, requestId) {
     // A mock response in tests may not implement setHeader.
   }
 }
+export function statusCode(status){
+  return ({400:'BAD_REQUEST',403:'FORBIDDEN',404:'NOT_FOUND',405:'METHOD_NOT_ALLOWED',409:'CONFLICT',413:'PAYLOAD_TOO_LARGE'})[status] ?? 'REQUEST_FAILED'
+}
 export function traced(handler, { log, category = 'route' } = {}) {
   return async (req, res) => {
     const requestId = newRequestId()
     const started = Date.now()
     beginRequest(res, requestId)
+    res.once?.('finish',()=>{
+      if(res.statusCode>=400&&res.statusCode<500)log?.warn?.(category,'request failed',{requestId,traceId:requestId,code:statusCode(res.statusCode),durationMs:Date.now()-started})
+    })
     try {
       return await handler(req, res, requestId)
     } catch (error) {
       log?.error(category, 'request failed', {
-        requestId,
+        requestId,traceId:requestId,code:'REQUEST_FAILED',
         durationMs: Date.now() - started,
-        error,
+        errorType:error instanceof Error?error.name:'unknown',
       })
       if (!res.headersSent) {
-        const text = JSON.stringify({ error: '插件请求失败', requestId })
+        const text = JSON.stringify({ error: '插件请求失败', requestId, traceId:requestId,code:'REQUEST_FAILED' })
         try {
           res.writeHead(500, {
             'content-type': 'application/json; charset=utf-8',

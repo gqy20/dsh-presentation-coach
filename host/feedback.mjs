@@ -125,7 +125,7 @@ export async function writeFeedback(input, log) {
   const path = join(feedbackDir(), fingerprint + '.json')
   const existing = await readJson(path)
   const now = new Date().toISOString()
-  const occurrence = { at: now, evidence }
+  const occurrence = { at: now, evidence, pluginVersion: info.pluginVersion, session: tag(sessionId), traceId: input.traceId, code: input.code }
   const record = existing?.fingerprint === fingerprint ? {
     ...existing,
     schemaVersion: FEEDBACK_SCHEMA_VERSION,
@@ -162,7 +162,7 @@ export async function writeFeedback(input, log) {
     severity,
     count: record.count,
     deduped: record.count > 1,
-    session: record.sessionId,
+    session: tag(sessionId), traceId: occurrence.traceId, code: occurrence.code,
   })
   return record
 }
@@ -236,7 +236,7 @@ export async function triageFeedback({ since, openOnly } = {}) {
   }
 }
 
-export function applyFeedback(ctx, sessionFor, log) {
+export function applyFeedback(ctx, sessionFor, log, lookup) {
   if (!ctx.tools?.register) return () => {}
   const tool = {
     name: 'coach_feedback',
@@ -251,6 +251,7 @@ export function applyFeedback(ctx, sessionFor, log) {
         evidence: { type: 'string' },
         severity: { type: 'string', enum: [...SEVERITIES] },
         proposed: { type: 'string' },
+        traceId: { type: 'string', description: '本会话 ppt_studio 失败回执中的 traceId（可选）' },
       },
     },
     output: { schema: { type: 'string' }, render: (_value, text) => [{ type: 'text', text }] },
@@ -261,9 +262,12 @@ export function applyFeedback(ctx, sessionFor, log) {
         log?.warn('feedback', 'rejected', { reason: 'feedback disabled' })
         throw new Error('讲者未开启「允许反馈」')
       }
+      const code = value.traceId && lookup?.(sessionId,value.traceId)
+      if (value.traceId !== undefined && !code) throw new Error('请使用本会话最近的失败追踪号，或省略 traceId')
       const selection = ctx.agentDefaultModel?.currentSelection?.()
       const record = await writeFeedback({
         ...value,
+        code: code || undefined,
         sessionId,
         model: selection ? [selection.provider, selection.model].filter(Boolean).join('/') : undefined,
       }, log)

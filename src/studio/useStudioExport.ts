@@ -5,6 +5,7 @@ import {download,ExportCache,type OutputFormat} from './actions'
 import {openDirectory,outputFiles} from './directory'
 import {checkpoint} from './model'
 import {startMetric} from './performance'
+import {CoachError} from '../issues'
 import type {Grant} from './Scope'
 import type {draftPlanner} from './layout'
 import {message,type DraftState} from './useProjectDraft'
@@ -16,40 +17,41 @@ export function useStudioExport(state:DraftState,planner:ReturnType<typeof draft
   const [exporting,showExport]=useState('')
   const exportingRef=useRef(false)
   const [exportError,setExportError]=useState('')
-  async function output(format:OutputFormat,agent=false){
-    if(exportingRef.current)throw Error('正在导出')
+  async function output(format:OutputFormat,agent=false,traceId=crypto.randomUUID() as string){
+    if(exportingRef.current)throw new CoachError('EXPORT_BUSY','正在导出',{next:'check_status'})
     exportingRef.current=true
     const label=format==='both'?'PPT + PDF':format.toUpperCase()
     showExport('生成 '+label);setExportError('')
     const finish=startMetric('export.'+format,p.id,draft)
-    const stats:Record<string,string|number|boolean>={revision:queue.base}
+    const stats:Record<string,string|number|boolean>={revision:queue.base,traceId}
     try{
       if(!draft.name.trim())throw Error('请填写项目名')
       const start=performance.now()
       await prepareFormulas(draft)
       const full=planner(draft,idx,true)
       stats.layoutMs=performance.now()-start
-      if(full.errors.length)throw Error(full.errors[0])
+      if(full.errors.length)throw new CoachError('EXPORT_LAYOUT_INVALID',full.errors[0],{next:'stop'})
       const files=await cache.build(draft,full.results.map(row=>row.sheet!),format,stats)
-      if(!live.current||current.current.draft!==draft||agent&&scopeNow.current!==grant)throw Error('项目或权限已变化，请重新导出')
+      if(!live.current||current.current.draft!==draft||agent&&scopeNow.current!==grant)throw new CoachError('REVISION_CONFLICT','项目或权限已变化，请重新导出',{next:'new_turn'})
       const next=checkpoint(current.current,'导出 '+label)
       if(next!==current.current||pendingSave){
         current.current=next;set(next);await flush(next)
       }
-      if(!live.current||current.current.draft!==draft||agent&&scopeNow.current!==grant)throw Error('项目或权限已变化，请重新导出')
+      if(!live.current||current.current.draft!==draft||agent&&scopeNow.current!==grant)throw new CoachError('REVISION_CONFLICT','项目或权限已变化，请重新导出',{next:'new_turn'})
       if(directory.current){
         const base=directory.current
-        if(base.deck!==draft&&!sameDeck(base.deck,draft)||await openDirectory(base.root,base)!==base)throw Error('源稿尚未同步，请先处理目录冲突')
-        await outputFiles(base,files)
+        if(base.deck!==draft&&!sameDeck(base.deck,draft)||await openDirectory(base.root,base)!==base)throw new CoachError('DIRECTORY_CONFLICT','源稿尚未同步，请先处理目录冲突',{next:'stop'})
+        const paths=await outputFiles(base,files)
         finish(true,stats)
         setConfirmation({text:label+' 已写入 dist/'})
-        return label+' 已写入源稿目录的 dist/'
+        return JSON.stringify({state:'written',base:'源稿目录',paths})
       }
       for(const file of files)download(draft,file,'.'+file.name.split('.').pop())
       const status=stats.imageOnly?'已触发下载，PDF 为图片版，文字不可复制':'已触发 '+label+' 下载'
       setConfirmation({text:status})
       finish(true,stats)
-      return status
+      return JSON.stringify({state:'download_requested',suggestedNames:files.map(file=>file.name),imageOnly:!!stats.imageOnly,
+        message:'已触发下载，实际路径与完成状态未知，请查看下载记录，不扫描磁盘。'})
     }catch(error){
       finish(false,stats);setExportError(message(error));throw error
     }finally{exportingRef.current=false;showExport('')}

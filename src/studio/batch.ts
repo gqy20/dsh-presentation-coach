@@ -6,6 +6,7 @@ import {styleKeys,blank, checkedPage, footers, parseSource, heading, maxPages, n
   themes, type Deck, type Page} from './model'
 import {classify, courseMetadata, paperKinds, type Course, type Reference} from './course'
 import {layout} from './layout'
+import {CoachError,pageIssue,validation,type Detail} from '../issues'
 
 export type Scope='page'|'selected'|'all'
 export type Access={scope:Scope;numbers:number[]}
@@ -36,13 +37,13 @@ export function pageRange(text:string,total:number){
 
 function fields(value:unknown,allowed:string[]){
   if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!allowed.includes(key)))
-    throw Error('改稿含未知字段或格式不正确')
+    throw new CoachError('INVALID_FIELDS','改稿含未知字段或格式不正确',{allowed})
 }
 function settings(input:Settings){
   const {theme,footer,name}=input
-  if(theme!==undefined&&(typeof theme!=='string'||!Object.hasOwn(themes,theme)))throw Error('未知主题')
-  if(footer!==undefined&&(typeof footer!=='string'||!Object.hasOwn(footers,footer)))throw Error('未知页脚')
-  if(name!==undefined&&(typeof name!=='string'||!name.trim()||name.length>120))throw Error('请检查项目名')
+  if(theme!==undefined&&(typeof theme!=='string'||!Object.hasOwn(themes,theme)))throw new CoachError('INVALID_THEME','未知主题',{field:'theme',allowed:Object.keys(themes)})
+  if(footer!==undefined&&(typeof footer!=='string'||!Object.hasOwn(footers,footer)))throw new CoachError('INVALID_FOOTER','未知页脚',{field:'footer',allowed:Object.keys(footers)})
+  if(name!==undefined&&(typeof name!=='string'||!name.trim()||name.length>120))throw new CoachError('INVALID_NAME','请检查项目名',{field:'name'})
   return {...(name&&{name}),...(theme&&{theme}),...(footer&&{footer})}
 }
 const editable=[...styleKeys,'paragraphGap','layout','title','body','notes','seconds']
@@ -73,41 +74,72 @@ export function createDeck(input:Creation){
     if(typeof input.markdown!=='string'||typeof (input.script??'')!=='string')throw Error('Markdown 和讲稿应为文本')
     deck=parseSource(input.markdown,input.script,input.name)
   }else{
-    if(!Array.isArray(input.pages)||!input.pages.length||input.pages.length>maxPages)throw Error('新项目须有 1 至 100 页')
-    deck={name:input.name??'新汇报',theme:'jade',pages:input.pages.map(newPage)}
+    if(!Array.isArray(input.pages)||!input.pages.length||input.pages.length>maxPages)throw new CoachError('INVALID_PAGE_COUNT','新项目须有 1 至 100 页',{field:'pages',allowed:[1,maxPages]})
+    const issues:Detail[]=[],pages:Page[]=[]
+    input.pages.forEach((data,index)=>{
+      try{
+        const page=newPage(data,index)
+        checkedPage(page,page)
+        pages.push(page)
+      }catch(error){issues.push(pageIssue(error,index+1))}
+    })
+    validation(issues)
+    deck={name:input.name??'新汇报',theme:'jade',pages}
   }
   return parseBackup(JSON.stringify({footer:'page',...deck,...settings(input),assets:input.assets}))
 }
 export function checkDeck(deck:Deck,indices?:number[]){
-  const errors:string[]=[]
+  const errors:Detail[]=[]
   for(const index of indices??deck.pages.map((_,index)=>index)){
     const sheet=layout(deck,index)
-    if(sheet.errors.length)errors.push('第 '+(index+1)+' 页 · '+sheet.errors.join('、'))
+    for(const message of sheet.errors)errors.push({page:index+1,message,code:'LAYOUT_INVALID',...sheet.problems.get(message)})
   }
-  if(errors.length)throw Error(errors.slice(0,6).join('；')+'。请修正后重新提交整批')
+  validation(errors)
 }
 export function allowed(number:number,access:Access){
-  if(!Number.isInteger(number)||!access.numbers.includes(number))throw Error('页码不在本轮授权范围内')
+  if(!Number.isInteger(number)||!access.numbers.includes(number))throw new CoachError('SCOPE_DENIED','页码不在本轮授权范围内',{next:'new_turn',help:'structure'})
+}
+export function expandBatch(input:Batch & {range?:string;style?:Fields;retry?:boolean},access:Access,total:number,previous?:Batch):Batch{
+  if(input?.retry===true){
+    fields(input,['retry','updates'])
+    if(!previous?.updates||!Array.isArray(input.updates)||!input.updates.length)throw new CoachError('RETRY_UNAVAILABLE','没有可修正的原批次，请重新提交',{field:'retry'})
+    const replacements=new Map(input.updates.map(update=>[update.number,update]))
+    if(replacements.size!==input.updates.length||input.updates.some(update=>!previous.updates!.some(row=>row.number===update.number)))throw Error('只能替换原批次已有的更新页')
+    return {...previous,updates:previous.updates.map(row=>replacements.get(row.number)??row)}
+  }
+  if(input?.range===undefined&&input?.style===undefined)return input
+  fields(input,['range','style'])
+  fields(input.style,['font','textSize','textColor','paragraphGap','effect'])
+  if(typeof input.range!=='string'||input.range.length>500)throw Error('样式范围请用 all 或 2-5,7')
+  if(input.range==='all'&&access.scope!=='all')throw new CoachError('SCOPE_DENIED','全稿样式需要「整份项目」授权',{next:'new_turn'})
+  const numbers=input.range==='all'?access.numbers:pageRange(input.range,total)
+  return {updates:numbers.map(number=>{allowed(number,access);return {...input.style,number}})}
 }
 export function validateBatch(input:Batch,access:Access,total:number){
   fields(input,['name','theme','footer','directory','updates','delete','insert','order'])
   const global=Object.keys(settings(input)).length>0
   if(access.scope!=='all'&&(global||input.order!==undefined||input.insert!==undefined||input.delete!==undefined))
-    throw Error('增删、重排和全稿设置需要「整份项目」授权')
+    throw new CoachError('SCOPE_DENIED','增删、重排和全稿设置需要「整份项目」授权',{next:'new_turn'})
   for(const list of [input.updates,input.insert,input.delete,input.order]){
     if(list!==undefined&&(!Array.isArray(list)||list.length>maxPages))throw Error('批量参数应为最多 100 项的数组')
   }
   const seen=new Set<number>()
+  const issues:Detail[]=[]
   for(const update of input.updates??[]){
     fields(update,[...editable,'elements','source','clip','number','imageFrom','variant','images'])
     allowed(update.number,access)
-    if(update.elements!==undefined&&Object.keys(update).length!==2)throw Error('元素修改不能与同页其他字段混用')
-    if(update.source!==undefined&&(typeof update.source!=='string'||update.source.length>500||/[\r\n]/.test(update.source)))throw Error('来源须为 500 字以内的单行文字')
-    if(update.clip!=null)clipType(update.clip)
-    if(update.images!==undefined)courseMetadata({kind:update.variant??'figure-top',images:update.images})
     if(update.imageFrom!==undefined)allowed(update.imageFrom,access)
-    if(seen.has(update.number)||Object.keys(update).length<2)throw Error('页码重复或没有修改内容')
+    if(seen.has(update.number)||Object.keys(update).length<2)throw new CoachError('INVALID_UPDATE','页码重复或没有修改内容',{page:update.number,field:'updates'})
     seen.add(update.number)
+    try{
+      if(update.elements!==undefined&&Object.keys(update).length!==2)throw new CoachError('ELEMENT_CONFLICT','元素修改不能与同页其他字段混用',{field:'elements'})
+      if(update.source!==undefined&&(typeof update.source!=='string'||update.source.length>500||/[\r\n]/.test(update.source)))throw new CoachError('INVALID_SOURCE','来源须为 500 字以内的单行文字',{field:'source'})
+      if(update.seconds!==undefined&&(!Number.isInteger(update.seconds)||update.seconds<1||update.seconds>3600))throw new CoachError('INVALID_DURATION','预计时长应为 1 至 3600 秒',{field:'seconds',allowed:[1,3600]})
+      const base=blank()
+      checkedPage({...base,...update},base)
+      if(update.clip!=null)clipType(update.clip)
+      if(update.images!==undefined)courseMetadata({kind:update.variant??'figure-top',images:update.images})
+    }catch(error){issues.push(pageIssue(error,update.number,update.images?'images':update.clip?'clip':undefined))}
   }
   const removed=new Set<number>()
   for(const number of input.delete??[]){
@@ -117,7 +149,7 @@ export function validateBatch(input:Batch,access:Access,total:number){
   }
   if(input.order){
     if(input.order.length!==total-removed.size||new Set(input.order).size!==input.order.length||
-      input.order.some(number=>!access.numbers.includes(number)||removed.has(number)))throw Error('重排须列出所有保留的原页码各一次')
+      input.order.some(number=>!access.numbers.includes(number)||removed.has(number)))throw new CoachError('INVALID_ORDER','重排须列出所有保留的原页码各一次',{field:'order'})
   }
   for(const addition of input.insert??[]){
     fields(addition,['after','svg',...newFields])
@@ -127,6 +159,7 @@ export function validateBatch(input:Batch,access:Access,total:number){
   const count=total-removed.size+(input.insert?.length??0)
   if(count<1||count>maxPages)throw Error('整份项目须有 1 至 100 页')
   if(!global&&!seen.size&&!removed.size&&!input.insert?.length&&!input.order)throw Error('未提供任何修改')
+  validation(issues)
 }
 
 export function batchRefs(input:Batch){
@@ -156,47 +189,52 @@ export function applyBatch(deck:Deck,input:Batch,access:Access,imported?:Deck['a
     }
     if(Object.values(assets).reduce((sum,pic)=>sum+pic.data.length,0)>35e6)throw Error('图片合计过大')
   }
+  const pageErrors:Detail[]=[]
   for(const {number,imageFrom,variant,images,clip,elements,...patch} of input.updates??[]){
-    const original=deck.pages[number-1]
-    if(elements!==undefined){
-      const updated=applyElements(original,layout(deck,number-1).items,elements,assets!)
-      pages[number-1]=checkedPage(updated,updated)
-      changed.add(original.id);followId=original.id
-      continue
-    }
-    const value={...original,...patch}
-    if(variant&&!patch.layout&&Object.hasOwn(paperKinds,variant))value.layout='course'
-    if(images!==undefined){
-      if(value.layout!=='course'||images.some(item=>!refs.has(item.ref)))throw Error('仅可引用授权页的图片')
-      if(!Object.hasOwn(paperKinds,variant??original.course?.kind??''))throw Error('请使用科研版式调整图片')
-    }
-    if(original.layout==='course'&&value.layout!=='course')throw Error('请保留课程页结构')
-    const page=checkedPage(value,original)
-    if(patch.source!==undefined)page.source=patch.source
-    if(clip===null)delete page.clip
-    else if(clip){if(!refs.has(clip))throw Error('仅可使用授权的音视频');page.clip=clip}
-    if(images!==undefined)delete page.picture
-    if(!Number.isInteger(value.seconds)||value.seconds<1||value.seconds>3600)throw Error('预计时长应为 1 至 3600 秒')
-    page.seconds=value.seconds
-    page.title=heading(page.title).title
-    if(variant!==undefined&&page.layout!=='course')throw Error('课程版式需指定 layout 为 course')
-    if(page.layout==='course')page.course=courseMetadata({
-      ...page.course,kind:variant??page.course?.kind??classify(page.body.split('\n')),images:images??page.course?.images??[]
-    })
-    if(imageFrom!==undefined){
-      const source=deck.pages[imageFrom-1]
-      const ref=source.course?.images.find(item=>item.role==='figure')?.ref
-      const picture=source.picture??(ref?deck.assets?.[ref]:undefined)
-      if(!picture||page.layout!=='figure')throw Error('图文页需要可用的原稿配图')
-      page.picture=picture
-    }
-    if(page.source===original.source&&page.clip===original.clip&&page.paragraphGap===original.paragraphGap&&styleKeys.every(k=>page[k]===original[k])&&page.layout===original.layout&&page.title===original.title&&page.body===original.body&&
-      page.notes===original.notes&&page.seconds===original.seconds&&page.picture===original.picture&&
-      JSON.stringify(page.course)===JSON.stringify(original.course))continue
-    pages[number-1]=page
-    changed.add(page.id)
-    followId=page.id
+    try{
+      const original=deck.pages[number-1]
+      if(elements!==undefined){
+        const updated=applyElements(original,layout(deck,number-1).items,elements,assets!)
+        pages[number-1]=checkedPage(updated,updated)
+        changed.add(original.id);followId=original.id
+        continue
+      }
+      const value={...original,...patch}
+      if(variant&&!patch.layout&&Object.hasOwn(paperKinds,variant))value.layout='course'
+      if(images!==undefined){
+        if(images.some(item=>!refs.has(item.ref)))throw new CoachError('ASSET_DENIED','仅可引用授权页的图片',{field:'images'})
+        if(value.layout!=='course')throw new CoachError('LAYOUT_IMAGE_UNSUPPORTED','请使用课程版式放置图片',{field:'layout'})
+        if(!Object.hasOwn(paperKinds,variant??original.course?.kind??''))throw Error(`第 ${number} 页请使用科研版式调整图片，单图用 variant:figure-top，多图用 figure-grid`)
+      }
+      if(original.layout==='course'&&value.layout!=='course')throw Error('请保留课程页结构')
+      const page=checkedPage(value,original)
+      if(patch.source!==undefined)page.source=patch.source
+      if(clip===null)delete page.clip
+      else if(clip){if(!refs.has(clip))throw Error('仅可使用授权的音视频');page.clip=clip}
+      if(images!==undefined)delete page.picture
+      if(!Number.isInteger(value.seconds)||value.seconds<1||value.seconds>3600)throw Error('预计时长应为 1 至 3600 秒')
+      page.seconds=value.seconds
+      page.title=heading(page.title).title
+      if(variant!==undefined&&page.layout!=='course')throw Error('课程版式需指定 layout 为 course')
+      if(page.layout==='course')page.course=courseMetadata({
+        ...page.course,kind:variant??page.course?.kind??classify(page.body.split('\n')),images:images??page.course?.images??[]
+      })
+      if(imageFrom!==undefined){
+        const source=deck.pages[imageFrom-1]
+        const ref=source.course?.images.find(item=>item.role==='figure')?.ref
+        const picture=source.picture??(ref?deck.assets?.[ref]:undefined)
+        if(!picture||page.layout!=='figure')throw Error('图文页需要可用的原稿配图')
+        page.picture=picture
+      }
+      if(page.source===original.source&&page.clip===original.clip&&page.paragraphGap===original.paragraphGap&&styleKeys.every(k=>page[k]===original[k])&&page.layout===original.layout&&page.title===original.title&&page.body===original.body&&
+        page.notes===original.notes&&page.seconds===original.seconds&&page.picture===original.picture&&
+        JSON.stringify(page.course)===JSON.stringify(original.course))continue
+      pages[number-1]=page
+      changed.add(page.id)
+      followId=page.id
+    }catch(error){pageErrors.push(pageIssue(error,number))}
   }
+  validation(pageErrors)
   const order=input.order??pages.map((_,index)=>index+1).filter(number=>!input.delete?.includes(number))
   const additions=new Map<number,Page[]>()
   for(const {after,...data} of input.insert??[]){

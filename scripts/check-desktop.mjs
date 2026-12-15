@@ -167,6 +167,20 @@ try{
   await category('运行日志')
   await category('刷新')
   await settings.locator('time').first().waitFor({timeout:5000})
+  const copied=await settings.evaluate(async panel=>{
+    let text
+    const original=Object.getOwnPropertyDescriptor(navigator,'clipboard')
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>{text=value}}})
+    try{
+      panel.querySelector('.coach-log-meta button:not(:disabled)').click()
+      return JSON.parse(text)
+    }finally{
+      if(original)Object.defineProperty(navigator,'clipboard',original)
+      else delete navigator.clipboard
+    }
+  })
+  assert.ok(copied.pluginVersion&&copied.events.length&&copied.events.length<=40)
+  assert.ok(copied.events.every(event=>!('message' in event||'error' in event||'session' in event||'ref' in event)))
   if(process.env.COACH_TOOLBAR_PREVIEW)await settings.screenshot({path:resolve('.build-tmp/log-host.png')})
   await category('关于')
   if(process.platform==='win32')await settings.getByText(/Windows (x64|arm64|ia32) · Node v/).waitFor({timeout:5000})
@@ -225,7 +239,7 @@ try{
   await ui.getByLabel('收起编辑',{exact:true}).click()
   await online()
   const updates=Array.from({length:8},(_,index)=>({number:index+5,title:'批改'+(index+5)}))
-  await send('修改第五至十二页',[['outline'],['read',[5,12]],['batch',{updates,theme:'indigo',footer:'none'}]])
+  await send('修改第五至十二页',[['outline'],['read',{pages:[5,12],fields:['title']}],['batch',{updates,theme:'indigo',footer:'none'}]])
   await ui.locator('.draft-paper svg.draft-canvas:visible').filter({hasText:'批改12'}).first().waitFor()
   assert.equal(await ui.getByLabel('选择幻灯片',{exact:true}).evaluate(el=>el.selectedIndex),11)
   await online()
@@ -375,7 +389,7 @@ try{
       orig.call(this)
     }
   })
-  await send('导出为PPT',[['outline'],['export','pptx']])
+  await send('导出为PPT',[['status'],['export','pptx']])
   await page.waitForFunction(()=>window.testDownload,null,{timeout:30000})
   const bytes=await page.evaluate(async()=>Array.from(new Uint8Array(await (await fetch(window.testDownload)).arrayBuffer())))
   const zip=await JSZip.loadAsync(Uint8Array.from(bytes))

@@ -179,7 +179,7 @@ export class ExportCache{
       if(pdfSource){
         try{
           const res=await fetch('/dsh-presentation-coach/workspace/export-pdf',{
-            method:'POST',headers:{'x-presentation-coach':'1'},body:pdfSource})
+            method:'POST',headers:{'x-presentation-coach':'1',...(typeof stats.traceId==='string'&&{'x-coach-trace-id':stats.traceId})},body:pdfSource})
           stats.conversionId=res.headers.get('x-coach-request-id')??''
           if(res.ok&&res.headers.get('content-type')?.startsWith('application/pdf')){
             const blob=await res.blob()

@@ -1,4 +1,5 @@
 import { SlideBridge, type ConversationHost } from '../studio/agent'
+import {CoachError} from '../issues'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -111,7 +112,7 @@ class Recognition {
     this.stage = 'failed'
     if (previous !== 'finished') {
       this.log?.warn('speech', 'failed', {
-        error: message,
+        code:'SPEECH_FAILED',
         durationMs: Date.now() - this.started,
       })
     }
@@ -237,10 +238,12 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
     const started = Date.now()
     const url = new URL(req.url ?? '/', 'http://localhost')
     const op = url.pathname.slice(base.length + 1)
-    const reqLog = log.child({ requestId, op })
+    const incoming=req.headers['x-coach-trace-id']
+    const traceId=op==='export-pdf'&&typeof incoming==='string'&&/^[a-f0-9-]{36}$/.test(incoming)?incoming:requestId
+    const reqLog = log.child({ requestId, op,traceId })
     const json = (data: unknown, status = 200) => {
       const payload = status >= 400 && data && typeof data === 'object' && !('requestId' in data)
-        ? { ...(data as Record<string, unknown>), requestId }
+        ? {code:status===403?'FORBIDDEN':status===404?'NOT_FOUND':'REQUEST_FAILED', ...(data as Record<string, unknown>), requestId,traceId }
         : data
       res.writeHead(status, {
         'content-type': 'application/json',
@@ -288,17 +291,22 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
           }
           if(fields.durationMs===undefined)continue
           for(const field of ['cacheHit','worker','imageOnly','incremental'])if(typeof event[field]==='boolean')fields[field]=event[field]
-          for(const field of ['operationId','conversionId'])if(typeof event[field]==='string'&&/^[a-f0-9-]{36}$/.test(event[field]))fields[field]=event[field]
+          for(const field of ['operationId','conversionId','traceId'])if(typeof event[field]==='string'&&/^[a-f0-9-]{36}$/.test(event[field]))fields[field]=event[field]
           metrics.info('performance',event.operation,fields)
         }
         json({ok:true});return
       }
       if(op==='studio-command'||op==='studio-result'){
-        const {sessionId,id,error,status}=JSON.parse((await body(req,8192)).toString())
+        const {sessionId,id,error,status,issue}=JSON.parse((await body(req,16384)).toString())
         if(typeof sessionId!=='string'||!sessionId||sessionId.length>256)throw Error('会话无效')
         if(op==='studio-command')json({command:bridge.commands.take(sessionId)})
-        else json({ok:bridge.commands.reply(sessionId,id,typeof error==='string'?error.slice(0,800):undefined,
-          typeof status==='string'?status.slice(0,200):undefined)})
+        else {
+          const operation=bridge.commands.trace(sessionId,id)
+          const ok=bridge.commands.reply(sessionId,id,typeof error==='string'?error.slice(0,800):undefined,
+            typeof status==='string'?status.slice(0,1600):undefined,issue)
+          reqLog.debug('studio','panel receipt',{traceId:operation??traceId,session:sessionTag(sessionId),accepted:ok,success:ok&&!error})
+          json({ok})
+        }
         return
       }
       if(op==='studio-focus'){
@@ -358,7 +366,7 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
       if (op === 'start') {
         if ([...sessions.values()].filter(s => ['ready','connecting','finishing'].includes(s.stage)).length >= 4) throw new Error('实时录音会话已满')
         const key = await credential(ctx.credentials)
-        if (!key) throw new Error('请在「设置 → 语音识别」中填写千问 API Key')
+        if (!key) throw new CoachError('SPEECH_CREDENTIAL_MISSING','请在「设置 → 语音识别」中填写千问 API Key',{next:'stop'})
         const s = new Recognition(key.value, reqLog)
         sessions.set(s.id, s)
         reqLog.info('speech', 'started', { session: sessionTag(s.id), model: asrModel, credentialSource: key.source })
@@ -369,8 +377,8 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
       }
       const s = sessions.get(url.searchParams.get('id') ?? '')
       if (!s) {
-        reqLog.warn('speech', 'unknown session', { session: sessionTag(url.searchParams.get('id') ?? '') })
-        json({ error: '会话已过期' }, 404); return
+        reqLog.warn('speech', 'unknown session', { code:'SPEECH_EXPIRED',session: sessionTag(url.searchParams.get('id') ?? '') })
+        json({ error: '会话已过期',code:'SPEECH_EXPIRED' }, 404); return
       }
       s.lastUse = Date.now()
       if (op === 'audio') s.audio(await body(req, 128000))
@@ -380,10 +388,14 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
         json({ error: '未知操作' }, 404); return
       }
       const cursor = Number(url.searchParams.get('after') ?? 0)
-      json({ stage: s.stage, error: s.error, ...(op === 'events' && { events: s.events.slice(cursor), cursor: s.events.length }) })
+      if(s.error)reqLog.warn('speech','failed',{code:'SPEECH_FAILED',session:sessionTag(s.id)})
+      json({ stage: s.stage, error: s.error,...(s.error&&{code:'SPEECH_FAILED',requestId,traceId}), ...(op === 'events' && { events: s.events.slice(cursor), cursor: s.events.length }) })
     } catch (error) {
-      reqLog.error('route', 'request failed', { durationMs: Date.now() - started, error })
-      json({ error: error instanceof Error ? error.message : '插件请求失败' }, 400)
+      const code=error instanceof CoachError?error.code:error instanceof SyntaxError?'INVALID_JSON':
+        op==='question'?'QUESTION_FAILED':op==='research'?'RESEARCH_FAILED':op==='export-pdf'?'PDF_FAILED':
+        op==='import'?'IMPORT_FAILED':op.startsWith('speech-')||['start','audio','finish','events'].includes(op)?'SPEECH_FAILED':'REQUEST_FAILED'
+      reqLog.error('route','request failed',{code,durationMs:Date.now()-started,errorType:error instanceof Error?error.name:'unknown'})
+      json({code,error:error instanceof SyntaxError?'请求格式不正确':error instanceof Error?error.message:'插件请求失败'},400)
     }
   } }))
   return { bridge }

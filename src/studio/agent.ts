@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import {CoachError,problem} from '../issues'
 import { styleKeys,checkedPage, blank, heading, localEdit, sectionPattern, type Page } from './model'
 import {checkBox,type Reference} from './elements'
 import {palettes} from './geometry'
@@ -7,7 +8,7 @@ import { Commands } from './commands'
 import { batchMedia,fromWorkspace, type WorkspaceFiles } from './workspace-files'
 import {courseMetadata,type Course} from './course'
 import { imageLimits } from './media'
-import { batchRefs,allowed, checkDeck, createDeck, validateBatch, type Access, type Snapshot } from './batch'
+import { batchRefs,allowed, checkDeck, createDeck, expandBatch, validateBatch, type Access, type Snapshot, type Batch } from './batch'
 
 export type Editable=Pick<Page,typeof styleKeys[number]|'paragraphGap'|'layout'|'title'|'body'|'notes'|'seconds'>
 export type Selection={
@@ -18,11 +19,11 @@ export type Selection={
   clip?:string; course?:Course; scope?:Access['scope']; snapshots?:Snapshot[]; theme?:string; footer?:string
 }
 export type Suggestion=Pick<Selection,'project'|'revision'|'pageId'|'index'> & {
-  cursor:number; media?:Record<string,string>; pages:Editable[]; reason:string; autoApply?:string
+  cursor:number; traceId?:string; media?:Record<string,string>; pages:Editable[]; reason:string; autoApply?:string
   format?:'pptx'|'pdf'|'both'; batch?:import('./batch').Batch; receipt?:string; access?:Access
 }
 type Focus={consumed?:string[];sessionId:string;token:string;target:Selection;expires:number}
-type Turn=Focus & {read:boolean; submitted:boolean}
+type Turn=Focus & {read:boolean; submitted:boolean;failed?:Batch}
 type Message={id:string; source:{kind:string;principal?:unknown};content:unknown[]}
 import { sessionOf, type AgentIdentity as Agent } from '../workspace/session-id'
 import { promptText } from '../prompts'
@@ -40,15 +41,26 @@ function sessionTag(value:unknown){
   return typeof value==='string'&&value?createHash('sha256').update(value).digest('hex').slice(0,12):undefined
 }
 export interface ConversationHost{
+  on(event:'agent/status',fn:(ev:{agent:Agent;status:string})=>void):unknown
   on(event:'agent/inbox/inserted'|'agent/inbox/discarded',fn:(ev:Event)=>void):unknown
   on(event:'agent/pre-step',fn:(ev:{agent:Agent;messages:Message[]},next:()=>Promise<Decision>)=>Promise<Decision>):unknown
   tools:{register(tool:SlideBridge['tool']):unknown;guard(fn:SlideBridge['guard']):unknown}
 }
-const expired='没有本轮有效的 PPT 引用，请在右栏重新关联页面后发送要求。'
+const reasons={REF_EXPIRED:'引用已过期，请重新发送',REF_MISSING:'请提供本轮 PPT 引用',REF_REVOKED:'关联已解除，请先重新关联',REF_SUPERSEDED:'请使用新一轮引用',REVISION_CONFLICT:'项目版本已变化，请重新发送',SCOPE_CHANGED:'授权范围已变化，请重新发送',PANEL_OFFLINE:'右栏已断联，请检查面板'}
+type Reason=keyof typeof reasons
+const actions=['status','help','open','create','context','outline','read','batch','export','edit','propose']
+function parsePayload(payload:string){
+  try{return JSON.parse(payload)}catch{throw new CoachError('INVALID_JSON','请检查 payload 的 JSON 格式',{field:'payload'})}
+}
+const readable=['title','body','notes','section','layout','seconds','source','hasPicture','course','clip',...styleKeys,'paragraphGap']
+function sameGrant(previous:Selection,current:Selection){
+  return previous.project===current.project&&previous.revision===current.revision&&previous.scope===current.scope&&
+    previous.snapshots?.map(row=>row.number).join()===current.snapshots?.map(row=>row.number).join()
+}
 function editable(data:unknown):Editable {
   const {layout,title,notes,body,font,textSize,textColor,effect,link,paragraphGap}=checkedPage(data,blank())
   const seconds=(data as Page).seconds
-  if(!Number.isInteger(seconds)||seconds<1||seconds>3600)throw Error('预计秒数无效')
+  if(!Number.isInteger(seconds)||seconds<1||seconds>3600)throw new CoachError('INVALID_DURATION','预计秒数无效',{field:'seconds',allowed:[1,3600]})
   return {layout,title:heading(title).title,body,notes,seconds,
     ...(font&&{font}),...(textSize&&{textSize}),...(textColor&&{textColor}),...(link&&{link}),
     ...(effect&&{effect}),...(paragraphGap!==undefined&&{paragraphGap})}
@@ -92,27 +104,54 @@ export class SlideBridge {
   vision?:{llm:{resolveModelInfo:(provider:string,model:string)=>Promise<{inputModalities?:string[]}>};attachments:{saveImages:(images:{data:Uint8Array;mediaType:string;name:string}[])=>Promise<unknown[]>}}
   workspace?:WorkspaceFiles
   readonly commands=new Commands()
-  private launchTurns=new Map<string,{expires:number;created:boolean}>()
+  private launchTurns=new Map<string,{expires:number;created:boolean;agent:WeakRef<Agent & {status?:string}>}>()
   private active=new Map<string,Focus>()
   private queue=new Map<string,Focus>()
   private turns=new Map<string,Turn>()
   private answers=new Map<string,Suggestion>()
+  private retired=new Map<string,{session:string;reason:Reason;until:number}>()
+  private failures=new Map<string,{session:string;code:string}>()
+  private remember(session:string|undefined,traceId:string,code:string){
+    if(!session)return
+    this.failures.set(traceId,{session,code})
+    if(this.failures.size>128)this.failures.delete(this.failures.keys().next().value!)
+  }
+  feedbackContext(session:string,traceId:string){
+    const failure=this.failures.get(traceId)
+    if(failure?.session===session)return failure.code
+  }
+  private retire(session:string,reason:Reason){
+    for(const [ref,turn] of this.turns)if(turn.sessionId===session){
+      this.turns.delete(ref)
+      this.retired.set(ref,{session,reason,until:Date.now()+600000})
+      if(this.retired.size>128)this.retired.delete(this.retired.keys().next().value!)
+    }
+  }
+  private invalid(session:string|undefined,ref?:string){
+    const old=ref?this.retired.get(ref):undefined
+    const code=!ref?'REF_MISSING':old&&old.session===session?old.reason:'REF_EXPIRED'
+    return new CoachError(code,reasons[code],{next:code==='REF_REVOKED'?'stop':'new_turn'})
+  }
   private sequence=0
   constructor(private readonly log?:Logger){}
   private prune(){
     const now=Date.now()
-    for(const [session,turn] of this.launchTurns)if(turn.expires<=now)this.launchTurns.delete(session)
-    for(const [id,f] of this.active)if(f.expires<=now)this.detach(id,f.token)
-    for(const store of [this.queue,this.turns])
-      for(const [key,f] of store)if(f.expires<=now)store.delete(key)
+    for(const [ref,item] of this.retired)if(item.until<=now)this.retired.delete(ref)
+    for(const [session,turn] of this.launchTurns){
+      if(turn.agent.deref()?.status==='running')turn.expires=now+300000
+      if(turn.expires<=now)this.launchTurns.delete(session)
+    }
+    for(const [id,f] of this.active)if(f.expires<=now)this.detach(id,f.token,'PANEL_OFFLINE')
+    for(const [key,item] of this.queue)if(item.expires<=now)this.queue.delete(key)
+    for(const [key,item] of this.turns)if(!this.launchTurns.has(item.sessionId))this.turns.delete(key)
   }
-  private detach(id:string,token:string){
+  private detach(id:string,token:string,reason:Reason='REF_REVOKED'){
     if(this.active.get(id)?.token!==token)return
     this.active.delete(id)
     this.commands.revoke(id)
     this.answers.delete(id)
-    for(const store of [this.queue,this.turns])
-      for(const [key,item] of store)if(item.sessionId===id)store.delete(key)
+    this.retire(id,reason)
+    for(const [key,item] of this.queue)if(item.sessionId===id)this.queue.delete(key)
   }
   allowsFeedback(session:string|undefined){
     if(!session)return false
@@ -128,9 +167,9 @@ export class SlideBridge {
     if(target){
       if(input.resume && active && active.token!==token)return {linked:false,reason:'other'}
       const selection=validateTarget(target)
-      if(active && (active.token!==token||active.target.project!==selection.project||active.target.revision!==selection.revision||
-        active.target.scope!==selection.scope||active.target.snapshots?.map(row=>row.number).join()!==selection.snapshots?.map(row=>row.number).join()))
-        this.detach(sessionId,active.token)
+      if(active && (active.token!==token||!sameGrant(active.target,selection)))
+        this.detach(sessionId,active.token,active.token!==token||active.target.project!==selection.project?'REF_REVOKED':
+          active.target.scope!==selection.scope||active.target.snapshots?.map(row=>row.number).join()!==selection.snapshots?.map(row=>row.number).join()?'SCOPE_CHANGED':'REVISION_CONFLICT')
       const consumed=active?.token===token?active.consumed:undefined
       if(consumed)selection.references=selection.references?.filter(ref=>!ref.key||!consumed.includes(ref.key))
       this.active.set(sessionId,{sessionId,token,target:selection,consumed,expires:Date.now()+60000})
@@ -138,7 +177,7 @@ export class SlideBridge {
     else active.expires=Date.now()+60000
     const answer=this.answers.get(sessionId)
     const request=this.commands.take(sessionId,token)
-    if(request?.kind==='batch'&&answer?.batch)return {linked:true,answer:{...answer,receipt:request.id}}
+    if(request?.kind==='batch'&&answer?.batch)return {linked:true,answer:{...answer,receipt:request.id,traceId:request.traceId}}
     if(answer?.batch)return {linked:true}
     return {linked:true,consumed:this.active.get(sessionId)?.consumed,answer:answer && answer.cursor>(cursor??0)?answer:undefined}
   }
@@ -152,40 +191,68 @@ export class SlideBridge {
     if(exec.name!=='ppt_studio')return
     const session=sessionOf(exec.agent)
     this.prune()
-    if(session&&['open','create'].includes(exec.arguments?.action??'')&&this.launchTurns.has(session))return
-    if(!this.resolve(session,exec.arguments?.ref))return expired
+    if(exec.arguments?.action==='help')return
+    if(session&&['open','create','status'].includes(exec.arguments?.action??'')&&this.launchTurns.has(session))return
+    if(!this.resolve(session,exec.arguments?.ref)){
+      const traceId=randomUUID()
+      const report=this.invalid(session,exec.arguments?.ref).report(traceId)
+      this.remember(session,traceId,report.code)
+      this.log?.warn('studio','tool rejected',{traceId:report.traceId,code:report.code,session:sessionTag(session)})
+      return JSON.stringify(report)
+    }
   }
   readonly tool={
     name:'ppt_studio',
     description: promptText.studio.toolDescription,
     parameters:{type:'object',required:['action'],additionalProperties:false,properties:{
-      ref:{type:'string'},action:{type:'string',enum:['open','create','context','outline','read','batch','export','edit','propose']},payload:{type:'string'}
+      ref:{type:'string'},action:{type:'string',enum:actions},payload:{type:'string'}
     }},
     output:{schema:{type:'string'},render:(_:unknown,text:string)=>[{type:'text',text}]},
     execute:async(input:{ref?:string;action:string;payload?:string},exec:Execution)=>{
-      try{return await this.run(input,exec)}
+      const start=Date.now()
+      const action=actions.includes(input?.action)?input.action:'unknown'
+      const traceId=randomUUID(),session=sessionOf(exec.agent)
+      const target=this.resolve(session,input.ref)?.target
+      const context={action,traceId,session:sessionTag(session),projectHash:sessionTag(target?.project),revisionHash:sessionTag(target?.revision)}
+      this.log?.debug('studio','started',context)
+      try{
+        const result=await this.run(input,exec,traceId)
+        this.log?.info('studio','tool completed',{...context,durationMs:Date.now()-start,resultChars:result.length})
+        return result
+      }
       catch(error){
+        if(exec.signal.aborted)throw error
+        const issue=problem(error).report(traceId)
+        this.remember(session,traceId,issue.code)
         this.log?.error('studio','tool failed',{
-          action:input?.action,
+          ...context,code:issue.code,next:issue.next,page:issue.issues?.[0]?.page??issue.page,count:issue.count,durationMs:Date.now()-start,
           ref:typeof input?.ref==='string'?sessionTag(input.ref):undefined,
-          session:sessionTag(sessionOf(exec.agent)),
           errorType:error instanceof Error?error.name:'unknown',
         })
-        throw error
+        throw Error(JSON.stringify(issue))
       }
     }
   }
-  private async run({ref,action,payload=''}:{ref?:string;action:string;payload?:string},exec:Execution){
+  private async run({ref,action,payload=''}:{ref?:string;action:string;payload?:string},exec:Execution,traceId:string){
       exec.signal.throwIfAborted()
       const session=sessionOf(exec.agent)
       this.prune()
+      if(action==='help'){
+        const topics=promptText.studio.help!
+        return Object.hasOwn(topics,payload)?topics[payload]:JSON.stringify({topics:Object.keys(topics)})
+      }
+      if(action==='status'&&!ref){
+        if(!session||!this.launchTurns.has(session))throw Error('请在当前用户会话中查询')
+        const linked=!!this.active.get(session)
+        return JSON.stringify({linked,next:linked?'带本轮 ref 查询摘要；无 ref 请重新发送':'用 open 打开右栏，选择项目并关联对话'})
+      }
       if(action==='open'||action==='create'){
         const turn=session&&this.launchTurns.get(session)
         if(!session||!turn)throw Error('请在当前用户会话中发起 PPT 请求')
-        if(action==='open')return this.commands.request(session,{kind:'open'},exec.signal)
+        if(action==='open')return this.commands.request(session,{kind:'open'},exec.signal,traceId)
         if(turn.created)throw Error('本轮已有新项目，请勿重复创建')
-        if(typeof payload!=='string'||payload.length>16*1024*1024)throw Error('新稿过大')
-        const input=JSON.parse(payload)
+        if(typeof payload!=='string'||payload.length>16*1024*1024)throw new CoachError('PAYLOAD_TOO_LARGE','新稿过大',{field:'payload',allowed:[0,16*1024*1024]})
+        const input=parsePayload(payload)
         let creation:{deck:ReturnType<typeof createDeck>;media?:Record<string,string>}
         if(input?.directory!==undefined){
           if(!this.workspace||!exec.agent)throw Error('宿主未提供会话工作区文件服务，请直接提交 Markdown 或 pages')
@@ -199,32 +266,41 @@ export class SlideBridge {
         if(this.launchTurns.get(session)!==turn||turn.created)throw Error('本轮创建授权已失效')
         turn.created=true
         try{
-          const result=await this.commands.request(session,{kind:'create',...creation},exec.signal)
-          this.log?.info('studio','creation acknowledged',{session:sessionTag(session),pages:creation.deck.pages.length})
+          const result=await this.commands.request(session,{kind:'create',...creation},exec.signal,traceId)
+          this.log?.info('studio','creation acknowledged',{traceId,session:sessionTag(session),pages:creation.deck.pages.length})
           return result
         }
         catch(error){
-          if(error instanceof Error&&error.message.includes('修正后重新提交'))turn.created=false
+          if(error instanceof CoachError&&error.report().retryable)turn.created=false
           throw error
         }
       }
       const t=this.resolve(session,ref)
-      if(!t){
-        this.log?.warn('studio','tool rejected',{reason:'expired',ref:sessionTag(ref),session:sessionTag(sessionOf(exec.agent))})
-        throw Error(expired)
-      }
+      if(!t)throw this.invalid(session,ref)
       const target=t.target
       const snapshots=target.snapshots??[{number:target.index+1,section:target.section,...target.page,course:target.course,clip:target.clip,source:target.source,hasPicture:target.hasPicture}]
       const access:Access={scope:target.scope??'page',numbers:snapshots.map(row=>row.number)}
+      if(action==='status'){
+        t.read=true
+        return JSON.stringify({name:target.name,revision:target.revision,number:target.index+1,total:target.total,theme:target.theme,footer:target.footer,
+          scope:access.scope,numbers:access.scope==='selected'?access.numbers:undefined,autoApply:!!target.autoApply&&target.autoApply===this.active.get(t.sessionId)?.target.autoApply,submitted:t.submitted})
+      }
       if(action==='outline'){
         t.read=true
         return JSON.stringify({name:target.name,total:target.total,scope:access.scope,theme:target.theme,footer:target.footer,
           pages:snapshots.map(({number,section,title,layout,seconds,hasPicture})=>({number,section,title,layout,seconds,hasPicture}))})
       }
       if(action==='read'){
-        const numbers=JSON.parse(payload)
-        if(!Array.isArray(numbers)||!numbers.length||numbers.length>100)throw Error('请提供页码数组')
-        const pages=numbers.map(number=>{allowed(number,access);return snapshots.find(row=>row.number===number)})
+        const query=parsePayload(payload)
+        const numbers=Array.isArray(query)?query:query?.pages
+        const fields=Array.isArray(query)?undefined:query?.fields
+        if(fields!==undefined&&(!Array.isArray(fields)||!fields.length||fields.length>readable.length||fields.some(key=>!readable.includes(key))))throw new CoachError('INVALID_FIELDS','请选择可读字段',{field:'fields',allowed:readable})
+        if(!Array.isArray(numbers)||!numbers.length||numbers.length>100||new Set(numbers).size!==numbers.length)throw new CoachError('INVALID_PAGES','请提供页码数组，页码不能重复',{field:'pages',allowed:[1,100]})
+        const pages=numbers.map(number=>{
+          allowed(number,access)
+          const row=snapshots.find(item=>item.number===number)!
+          return fields?Object.fromEntries(Object.entries(row).filter(([key])=>key==='number'||fields.includes(key))):row
+        })
         t.read=true
         return JSON.stringify(pages)
       }
@@ -232,18 +308,30 @@ export class SlideBridge {
         t.read=true
         const {index,section,name,total,page,source,hasPicture,remarks,candidate}=target
         this.log?.debug('studio','context read',{
-          ref:sessionTag(ref),session:sessionTag(t.sessionId),page:index+1,autoApply:!!target.autoApply,
+          traceId,ref:sessionTag(ref),session:sessionTag(t.sessionId),page:index+1,autoApply:!!target.autoApply,
         })
         return JSON.stringify({references:target.references?.map(({shot:_,...ref})=>ref),canvas:[1280,720],theme:target.theme,palette:palettes[target.theme as keyof typeof palettes],number:index+1,section,name,total,page,course:target.course,clip:target.clip,source,hasPicture,remarks,candidate,access,
           autoApply:!!target.autoApply})
       }
-      if(!t.read || t.submitted)throw Error('请先读取本页，每轮只能提交一次候选。')
+      if(t.submitted)throw new CoachError('ALREADY_SUBMITTED','每轮只能提交一次候选。',{next:'check_status'})
+      if(!t.read)throw new CoachError('READ_REQUIRED','请先读取本页。',{next:'read'})
       if(action==='batch'||action==='export'){
-        if(typeof payload!=='string'||payload.length>8*1024*1024)throw Error('批量内容过大')
+        if(typeof payload!=='string'||payload.length>8*1024*1024)throw new CoachError('PAYLOAD_TOO_LARGE','批量内容过大',{field:'payload',allowed:[0,8*1024*1024]})
         const exporting=action==='export'
-        if(exporting&&(access.scope!=='all'||!['pptx','pdf','both'].includes(payload)))throw Error('导出需要整份项目授权和 pptx、pdf 或 both 格式')
-        const batch=exporting?{}:JSON.parse(payload)
-        if(!exporting)validateBatch(batch,access,target.total)
+        if(exporting&&access.scope!=='all')throw new CoachError('SCOPE_DENIED','导出需要整份项目授权',{next:'new_turn'})
+        if(exporting&&!['pptx','pdf','both'].includes(payload))throw new CoachError('INVALID_FORMAT','请选择 pptx、pdf 或 both',{help:'export'})
+        const batch=exporting?{}:expandBatch(parsePayload(payload),access,target.total,t.failed)
+        t.failed=undefined
+        const rejectBatch=(error:unknown):never=>{
+          const issue=problem(error)
+          if(!exporting&&issue.code==='BATCH_VALIDATION_FAILED'&&issue.options.issues?.length&&issue.options.issues.length===issue.options.count&&batch.updates?.length&&JSON.stringify(batch).length<=128000&&
+            !batch.insert?.length&&!batch.delete?.length&&!batch.order&&issue.options.issues?.every(item=>batch.updates!.some(row=>row.number===item.page))){
+            t.failed=batch
+            throw new CoachError(issue.code,issue.message+'。用 retry:true 和 updates 完整替换问题页更新，保留其余操作。',{...issue.options,next:'retry_batch'})
+          }
+          throw issue
+        }
+        if(!exporting){try{validateBatch(batch,access,target.total)}catch(error){rejectBatch(error)}}
         let media:Record<string,string>|undefined
         if(batch.directory!==undefined){
           if(!this.workspace||!exec.agent)throw Error('宿主未提供工作区文件服务')
@@ -253,7 +341,7 @@ export class SlideBridge {
             for(const image of row.course?.images??[])refs.delete(image.ref)
           }
           media=await batchMedia(this.workspace,exec.agent,exec.signal,batch.directory,refs)
-          if(this.resolve(session,ref)!==t||t.submitted)throw Error(expired)
+          if(this.resolve(session,ref)!==t||t.submitted)throw this.invalid(session,ref)
         }
         const {project,revision,pageId,index,autoApply}=target
         const answer:Suggestion={project,revision,pageId,index,autoApply,access,batch,media,
@@ -261,13 +349,14 @@ export class SlideBridge {
         this.answers.set(t.sessionId,answer)
         t.submitted=true
         try{
-          const result=await this.commands.request(t.sessionId,{kind:'batch',token:t.token,exporting},exec.signal)
-          this.log?.info('studio',exporting?'export acknowledged':'batch acknowledged',{session:sessionTag(t.sessionId),scope:access.scope,
+          const result=await this.commands.request(t.sessionId,{kind:'batch',token:t.token,exporting},exec.signal,traceId)
+          this.log?.info('studio',exporting?'export acknowledged':'batch acknowledged',{traceId,session:sessionTag(t.sessionId),scope:access.scope,
             updates:batch.updates?.length??0,inserted:batch.insert?.length??0,removed:batch.delete?.length??0})
           return result
         }catch(error){
+          if(exec.signal.aborted||!problem(error).report().retryable)throw error
           t.submitted=false
-          throw error
+          return rejectBatch(error)
         }finally{
           if(this.answers.get(t.sessionId)===answer)this.answers.delete(t.sessionId)
         }
@@ -279,7 +368,7 @@ export class SlideBridge {
         const result=localEdit({...blank(),...base},payload)
         if(!result || result[0].source)throw Error('请使用 propose 提交结构化改稿。来源请用 batch 的 source 字段修改。')
         proposed=result.length===1 && target.candidate?.length===2?[result[0],target.candidate[1]]:result
-      }else if(action==='propose')proposed=JSON.parse(payload)
+      }else if(action==='propose')proposed=parsePayload(payload)
       else throw Error('未知操作')
       if(!Array.isArray(proposed)||proposed.length<1||proposed.length>2||target.total+proposed.length-1>100)
         throw Error('仅可修改本页或拆成两页，整份项目不超过 100 页。')
@@ -300,12 +389,12 @@ export class SlideBridge {
       const {project,revision,pageId,index}=target
       const autoApply=target.autoApply===this.active.get(t.sessionId)?.target.autoApply
         ?target.autoApply:undefined
-      this.answers.set(t.sessionId,{project,revision,pageId,index,cursor:++this.sequence,pages,
+      this.answers.set(t.sessionId,{project,revision,pageId,index,cursor:++this.sequence,pages,traceId,
         autoApply,
         reason:'会话改稿 · 第 '+(index+1)+' 页 · '+target.section})
       t.submitted=true
       this.log?.info('studio','candidate submitted',{
-        ref:sessionTag(ref),session:sessionTag(t.sessionId),page:index+1,action,pages:pages.length,autoApply:!!autoApply,
+        traceId,ref:sessionTag(ref),session:sessionTag(t.sessionId),page:index+1,action,pages:pages.length,autoApply:!!autoApply,
       })
       return (autoApply?'已提交改稿，讲者已开启自动应用，右栏核对版本后保存，改前版本保留。':
         '已在 PPT 右栏生成候选，请讲者对比并确认。')+warnings.join('、')
@@ -313,6 +402,13 @@ export class SlideBridge {
   install(ctx:ConversationHost){
     ctx.tools.register(this.tool)
     ctx.tools.guard(this.guard)
+    ctx.on('agent/status',({agent,status})=>{
+      const id=sessionOf(agent)
+      if(!id||status!=='idle')return
+      this.launchTurns.delete(id)
+      this.commands.revoke(id)
+      for(const [ref,turn] of this.turns)if(turn.sessionId===id)this.turns.delete(ref)
+    })
     ctx.on('agent/inbox/inserted',({agent,message})=>{
       if(message.source.kind!=='user'||message.source.principal)return
       this.prune()
@@ -341,11 +437,11 @@ export class SlideBridge {
       const decision=await next()
       if(!user.length || decision.kind!=='enter')return decision
       this.commands.revoke(id)
-      this.launchTurns.set(id,{expires:Date.now()+300000,created:false})
-      for(const [ref,t] of this.turns)if(t.sessionId===id)this.turns.delete(ref)
+      this.launchTurns.set(id,{expires:Date.now()+300000,created:false,agent:new WeakRef(agent)})
+      this.retire(id,'REF_SUPERSEDED')
       const live=this.active.get(id)
       if(!item||!live||live.token!==item.token||item.expires<=Date.now()||live.expires<=Date.now()||
-        live.target.revision!==item.target.revision || live.target.project!==item.target.project){
+        !sameGrant(live.target,item.target)){
         this.log?.debug('studio','pre-step skipped',{
           session:sessionTag(id),
           reason:!item?'no queued message':!live?'no live focus':'stale focus',
@@ -376,7 +472,7 @@ export class SlideBridge {
             images.forEach((attachment,index)=>content.push({type:'text',text:'选区 '+(references.indexOf(shots[index])+1)},{type:'image',attachment}))
           }
         }catch{this.log?.warn('studio','selection image unavailable',{count:shots.length})}
-        if(this.active.get(id)?.token!==item.token)return decision
+        if(!this.resolve(id,ref))return decision
       }
       return {...decision,messages:[...decision.messages,{role:'user',id:randomUUID(),source:{kind:'ppt-studio'},content}]}
     })

@@ -7,6 +7,7 @@ export type PromptText = {
   instruction?: string
   procedure?: string
   toolDescription: string
+  help?: Record<string,string>
   materialBoundary?: string
   dataIntro?: string
   linked?: string

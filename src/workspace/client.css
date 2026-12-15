@@ -346,7 +346,9 @@
 .coach-log-empty {display:grid;justify-items:center;gap:12px;padding:clamp(36px,12vh,104px) 8px;text-align:center;color:#617069;font-size:13px}
 .coach-log-empty svg {width:26px;height:26px;color:#749285}
 .coach-log-content {font-size:13px;font-variant-numeric:tabular-nums}
-.coach-log-meta {padding:12px 0 6px;color:#617069;font-size:12px}
+.coach-log-meta {display:flex;align-items:center;justify-content:space-between;padding:8px 0 4px;color:#617069;font-size:12px}
+.coach-log-meta button {border:0;background:transparent;color:#17523e;cursor:pointer;font:inherit;border-radius:999px;padding:4px 8px}
+.coach-log-meta button:hover {background:#e6efe9}
 .coach-log-content ul {list-style:none;margin:0;padding:0}
 .coach-log-content li {display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr) auto auto;gap:clamp(6px,1vw,14px);padding:9px 0;border-bottom:1px solid #edf1ef;overflow-wrap:anywhere}
 .coach-log-content li:hover {background:#f7f9f8}

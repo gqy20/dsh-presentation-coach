@@ -160,6 +160,8 @@ test('traced 为回环路由生成请求 ID，失败时返回同一 ID', async (
   assert.equal(calls[0][1], 'x-coach-request-id')
   const body = JSON.parse(calls.at(-1)[1])
   assert.equal(body.error, '插件请求失败')
+  assert.equal(body.traceId,body.requestId)
+  assert.equal(body.code,'REQUEST_FAILED')
   assert.match(body.requestId, /^[a-f0-9-]{36}$/)
   assert.equal(calls.find(call => call[0] === 'error')[1], 'report')
 })
@@ -178,4 +180,14 @@ test('logs 命令行按级别和分类过滤，--json 保留原始行', async t 
   const speechOnly = await run(process.execPath, ['scripts/logs.mjs', '--home', home, '--category', 'speech'])
   assert.match(speechOnly.stdout, /ready/)
   assert.doesNotMatch(speechOnly.stdout, /failed/)
+  const traceId=crypto.randomUUID()
+  const host={...entries[1],category:'studio',traceId,message:'tool failed',session:'123456789abc',code:'INVALID_LAYOUT',pluginVersion:'1.0.0'}
+  const metric={...entries[0],category:'performance',traceId}
+  await mkdir(logDir(home,true),{recursive:true})
+  await writeFile(join(logDir(home,true),'perf-2026-12-14.jsonl'),JSON.stringify(metric))
+  await writeFile(join(logDir(home),'host-2026-12-14.jsonl'),JSON.stringify(host))
+  const trace=await run(process.execPath,['scripts/logs.mjs','--home',home,'--trace',traceId,'--json'])
+  assert.deepEqual(trace.stdout.trim().split('\n').map(line=>JSON.parse(line)),[metric,host])
+  const result=await run(process.execPath,['scripts/logs.mjs','--home',home,'--session',host.session,'--code',host.code,'--summary'])
+  assert.equal(JSON.parse(result.stdout)[0].errorsByCode.INVALID_LAYOUT,1)
 })

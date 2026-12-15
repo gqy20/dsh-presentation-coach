@@ -1,3 +1,4 @@
+import {CoachError} from '../issues'
 import {renderer} from './renderer'
 import {loadElements,type Adjustment,type Placement} from './elements'
 import {sourceOf,vectorPrefix,vector} from './vectors'
@@ -172,23 +173,24 @@ export function checkedPage(input:unknown, base:Page):Page {
   function field(k:string,n:number) {
     const v=t[k]
     if(typeof v!=='string'|| v.length>n || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(v))
-      throw Error('页面字段缺失、过长或含无效字符：'+k)
+      throw new CoachError('INVALID_FIELD','页面字段缺失、过长或含无效字符：'+k,{field:k,allowed:[0,n]})
     return v
   }
   const layout=field('layout',12)
   const title=field('title',160)
-  if(!Object.hasOwn(layouts,layout) || /[\r\n]/.test(title)) throw Error('页型或标题格式不合法')
+  if(!Object.hasOwn(layouts,layout))throw new CoachError('INVALID_LAYOUT','未知版式',{field:'layout',allowed:Object.keys(layouts)})
+  if(/[\r\n]/.test(title))throw new CoachError('INVALID_TITLE','标题应为单行文字',{field:'title'})
   const page={...base,layout:layout as Layout,title,body:field('body',8000),notes:field('notes',16000)}
   for(const key of [...styleKeys,'paragraphGap'] as const)if(Object.hasOwn(t,key)){
     if(t[key]==null)delete page[key]
     else Object.assign(page,{[key]:t[key]})
   }
-  if(page.font!==undefined&&!pageFonts.includes(page.font))throw Error('未知字体')
-  if(page.textSize!==undefined&&(!Number.isInteger(page.textSize)||page.textSize<14||page.textSize>32))throw Error('字号须为 14 至 32 磅')
-  if(page.textColor!==undefined&&(typeof page.textColor!=='string'||!/^[a-f0-9]{6}$/i.test(page.textColor)))throw Error('颜色须为六位十六进制')
-  if(page.effect!==undefined&&!['fade','appear'].includes(page.effect))throw Error('未知动画')
-  if(page.link!==undefined&&(typeof page.link!=='string'||!validLink(page.link)))throw Error('请使用有效的 HTTP 或 HTTPS 链接')
-  if(page.paragraphGap!==undefined&&!paragraphGaps.includes(page.paragraphGap))throw Error('段距无效')
+  if(page.font!==undefined&&!pageFonts.includes(page.font))throw new CoachError('INVALID_FONT','未知字体',{field:'font',allowed:pageFonts})
+  if(page.textSize!==undefined&&(!Number.isInteger(page.textSize)||page.textSize<14||page.textSize>32))throw new CoachError('STYLE_SIZE_OUT_OF_RANGE','字号须为 14 至 32 磅',{field:'textSize',actual:typeof page.textSize==='number'?page.textSize:undefined,allowed:[14,32]})
+  if(page.textColor!==undefined&&(typeof page.textColor!=='string'||!/^[a-f0-9]{6}$/i.test(page.textColor)))throw new CoachError('INVALID_COLOR','颜色须为六位十六进制',{field:'textColor'})
+  if(page.effect!==undefined&&!['fade','appear'].includes(page.effect))throw new CoachError('INVALID_EFFECT','未知动画',{field:'effect',allowed:['fade','appear']})
+  if(page.link!==undefined&&(typeof page.link!=='string'||!validLink(page.link)))throw new CoachError('INVALID_LINK','请使用有效的 HTTP 或 HTTPS 链接',{field:'link'})
+  if(page.paragraphGap!==undefined&&!paragraphGaps.includes(page.paragraphGap))throw new CoachError('INVALID_GAP','段距无效',{field:'paragraphGap',allowed:paragraphGaps})
   return page
 }
 

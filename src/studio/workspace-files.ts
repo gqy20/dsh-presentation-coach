@@ -1,4 +1,5 @@
 import {assetPath,imageLimits} from './media'
+import {CoachError} from '../issues'
 import {createDeck,type Creation} from './batch'
 import type {AgentIdentity} from '../workspace/session-id'
 
@@ -29,9 +30,9 @@ async function reader(context:WorkspaceFiles,agent:AgentIdentity,signal:AbortSig
     if(!fs.contains(root,target))throw Error('素材越出会话工作区')
     const info=await fs.stat(target,signal)
     if(optional&&!info)return
-    if(info?.type!=='file')throw Error('请核对课程目录内的源稿和配图')
+    if(info?.type!=='file')throw new CoachError('ASSET_NOT_FOUND','请核对课程目录内的源稿和配图',{field:'directory'})
     const bytes=await fs.readBytes(target,signal,limit)
-    if(bytes.length>limit)throw Error('课程文件过大')
+    if(bytes.length>limit)throw new CoachError('ASSET_TOO_LARGE','课程文件过大',{actual:bytes.length,allowed:[0,limit]})
     return Buffer.from(bytes)
   }
   return {folder,read}
@@ -55,7 +56,7 @@ async function readMedia({folder,read}:Awaited<ReturnType<typeof reader>>,refs:I
   let bytes=0
   for(const ref of refs){
     const path=assetPath(folder,ref)
-    if(!path)throw Error('配图仅限课程或共享 assets、practice 目录下的 PNG、JPEG、SVG、MP3、MP4')
+    if(!path)throw new CoachError('ASSET_UNSUPPORTED','配图仅限课程或共享 assets、practice 目录下的 PNG、JPEG、SVG、MP3、MP4',{field:'ref'})
     const file=(await read(path,/\.mp[34]$/i.test(path)?18e6:12*1024*1024))!
     bytes+=file.length
     if(bytes>64*1024*1024)throw Error('原图合计超过 64 MiB，请缩小后提交')

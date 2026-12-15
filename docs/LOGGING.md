@@ -40,7 +40,31 @@ COACH_LOG_LEVEL=error   # 只看失败
 - 失败响应的 JSON 体包含同一 `requestId`。
 - 日志中的 `requestId` 与之对应；`op` 是路由操作名。
 
-用户报告界面错误时，可让讲者提供错误文本和大概时间，再按 `requestId` 或时间范围筛日志。
+在「设置 → 日志与诊断」刷新并选择「复制诊断」。只复制当前分类的摘要和环境版本，不复制完整日志、原始错误、会话标识、授权引用或课件。悬停可查看关联编号。工具返回的 `traceId` 标识一次操作，可关联右栏回执（debug）、批改、保存与导出性能记录；它不是授权引用或确认回执。普通 HTTP 错误通常用请求 ID 作为追踪号。
+
+```sh
+pnpm run logs:show -- --trace <traceId>
+pnpm run logs:show -- --request <requestId>
+pnpm run logs:show -- --session <12位会话哈希> --code REVISION_CONFLICT
+pnpm run logs:show -- --category studio --last 2000 --summary
+```
+
+未传 `--home` 时依次使用 `DSH_HOME`、用户目录的 `.dsh`。离线按追踪号或请求号查询时合并宿主和性能文件；实时跟随只读宿主日志。汇总按插件版本统计筛选窗口内的工具完成、失败与拒绝，默认窗口最近 100 条日志，非全量调用数。旧版或高日志级别可能缺少成功事件，不宜直接比较失败率。
+
+## 改稿失败后如何处理
+
+工具失败返回 `code`、`message`、`traceId`、`next`、`retryable`。`retryable` 表示允许修正后提交，不是原样自动重发。
+
+| next | 处理 |
+|---|---|
+| `read` | 先按授权读取状态或页面 |
+| `correct` | 修正格式或字段；有 `allowed` 时按范围或枚举修改 |
+| `retry_batch` | 仅按回执替换原批次问题页的完整更新，仍重新校验整批 |
+| `new_turn` | 引用过期、授权范围或版本变化；重新发送，断联先检查右栏 |
+| `check_status` | 结果未知或已提交；先核对右栏与版本，不重复写入 |
+| `stop` | 已解绑、存储不足或目录冲突等；先由用户处理 |
+
+`BATCH_VALIDATION_FAILED` 的 `count` 为本阶段发现的问题数，`issues` 最多列 8 项，含页码、错误码和可用的字段、限制。不同阶段分开校验，不能视为整稿所有问题。`REF_REVOKED`、`REF_SUPERSEDED`、`SCOPE_CHANGED`、`REVISION_CONFLICT` 和 `PANEL_OFFLINE` 只对同一会话保留最近的失效原因（最多 128 条、10 分钟），未知引用回退到 `REF_EXPIRED`。
 
 ## 分类
 

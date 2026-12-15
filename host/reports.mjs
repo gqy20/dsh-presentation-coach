@@ -8,7 +8,7 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ruleSnapshot } from './definitions.mjs'
 import { tag } from './log.mjs'
-import { traced } from './request.mjs'
+import { traced, statusCode } from './request.mjs'
 
 const PREFIX = '/dsh-presentation-coach'
 
@@ -30,7 +30,7 @@ function isLoopback(address) {
 function reply(res, status, body, requestId) {
   const id = requestId ?? res.getHeader?.('x-coach-request-id')
   const payload = status >= 400 && body && typeof body === 'object' && id && !('requestId' in body)
-    ? { ...body, requestId: id }
+    ? { code:statusCode(status), ...body, requestId: id, traceId:id }
     : body
   const text = JSON.stringify(payload)
   res.writeHead(status, {
