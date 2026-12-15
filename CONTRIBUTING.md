@@ -44,6 +44,8 @@ node scripts/bench-studio.mjs <启动日志> <报告.json> <示例项目.json> <
 
 ## 发布
 
+更新日志按使用场景归类，同一功能多次调整只写最终行为。涉及默认授权、数据迁移或模型配置的变化放在「升级须知」最前面。修复说明写用户遇到的问题，内部路径、测试脚本和实现细节留在开发文档。归档后保留空的 `Unreleased` 标题。
+
 标签须与包版本一致且提交已合入 main。正式版用 latest，preview、beta 和 rc 分别用 preview、beta 和 next。预发布不替换 GitHub 的最新正式版。
 
 ### 更新日志与发行说明

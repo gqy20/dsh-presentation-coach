@@ -1,8 +1,8 @@
 {
   "name": "@gqy20/dsh-presentation-coach",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
-  "description": "DeepSeek Harness 桌面端的 PPT 制作与演讲助手，支持逐页改稿、PPTX 导出、实时字幕、追问和引文核查。",
+  "description": "DeepSeek Harness 桌面端的 PPT 制作与演讲助手，支持整稿生成、批量改稿、PPTX 与 PDF 导出、试讲回听和引文核查。",
   "exports": {
     ".": "./index.js",
     "./client": "./workspace-assets/client.js",

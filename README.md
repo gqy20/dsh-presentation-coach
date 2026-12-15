@@ -1,6 +1,6 @@
 # dsh-presentation-coach · PPT 演讲搭子
 
-DeepSeek Harness 桌面端插件：从大纲制作演示文稿，在同一项目中试讲、回听、核查引文并逐页改稿。
+DeepSeek Harness 桌面端插件：从大纲或 Markdown 制作演示文稿，在同一项目中试讲、回听、核查引文，并通过对话逐页或批量改稿。
 
 [更新日志](CHANGELOG.md) · [开发与发布](https://github.com/gqy20/dsh-presentation-coach/blob/main/CONTRIBUTING.md) · [改进计划](https://github.com/gqy20/dsh-presentation-coach/blob/main/docs/ROADMAP.md)
 
@@ -11,7 +11,7 @@ DeepSeek Harness 桌面端插件：从大纲制作演示文稿，在同一项目
 - **npm** 选择官方源，输入 `@gqy20/dsh-presentation-coach`。
 - **本地包** 从 [GitHub Releases](https://github.com/gqy20/dsh-presentation-coach/releases/latest) 下载 `.tgz`，填入文件的本地绝对路径。
 
-升级前可从「导出 → 项目」另存 JSON。录音、历史版本和文献原件不在 JSON 中，请保留原 DSH 配置。
+升级到 0.4.0 前，建议从「导出 → 项目」另存 JSON。旧项目在下次保存时迁移。录音、历史版本和文献原件不在 JSON 中，请保留原 DSH 配置。
 
 ## 从哪里开始
 
@@ -28,7 +28,7 @@ DeepSeek Harness 桌面端插件：从大纲制作演示文稿，在同一项目
 
 ## DSH 0.3 桌面与 Web
 
-本版在 DSH 0.3.0-rc.1 上验证。生成候选后，会话面板中的「PPT 制作」会提示对应页面待确认，点击活动可回到右栏。接受或取消后该提示消失。制作与试讲的操作提示统一显示在底部，不推移幻灯片；源稿同步和冲突处理也在编辑器底部。没有会话面板的宿主仍可使用右栏确认。
+已在 Windows 的 DSH 0.3.0-rc.2 隔离桌面环境中测试。默认自动应用通过校验的授权改稿。需要手动确认时，可从会话面板的「PPT 制作」活动返回右栏，接受或取消候选。没有会话面板的宿主仍可使用右栏确认。制作与试讲的操作提示统一显示在底部，不推移幻灯片。
 
 页面关联仅属于当前会话。切到其他右栏标签时，已打开的制作页保留关联范围和待发引用，仍可按原授权改稿。点输入框里的具体引用可返回对应页面。关闭制作标签或主动解绑会结束关联。宿主重连后，仍然打开的制作页会尝试恢复关联。如果其他窗口已接管同一会话，先在该窗口解除关联，再回到当前页重新关联。处理原稿、录音和凭据时请使用工作区所有者的连接。
 
