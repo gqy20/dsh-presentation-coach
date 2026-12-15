@@ -1,8 +1,8 @@
 import {useEffect,useRef,useState} from 'react'
-import {chooseSourceFiles,mapSourcePages,readStableSource,type Source,type SourceFile} from './source'
+import {chooseSourceFiles,lastSourceEdit,mapSourcePages,readStableSource,type Source,type SourceFile} from './source'
 import type {Deck} from './model'
 
-type Props={source:Source;draft:Deck;blocked:boolean;apply:(deck:Deck,replace:boolean)=>void;detach:()=>void}
+type Props={source:Source;draft:Deck;blocked:boolean;apply:(deck:Deck,replace:boolean,followId?:string)=>void;detach:()=>void}
 export function LinkedSource({source,draft,blocked,apply,detach}:Props){
   const synced=useRef(source)
   const [pending,setPending]=useState<Source>()
@@ -14,7 +14,7 @@ export function LinkedSource({source,draft,blocked,apply,detach}:Props){
   latest.current={draft,blocked,apply}
   const retry=useRef<(files?:SourceFile[])=>Promise<void>>(async()=>{})
   function accept(next:Source,manual:boolean){
-    latest.current.apply(next.deck,manual)
+    latest.current.apply(next.deck,manual,lastSourceEdit(synced.current.deck,next.deck))
     synced.current=next
     setPending(undefined)
     setChoices(new Map())

@@ -108,6 +108,7 @@ test('未保存日志：崩溃后能解出草稿，基底版本不符或损坏�
   assert.equal(back.base, 3)
   assert.equal(back.draft.pages[0].title, '改到一半')
   assert.ok(formats.sameDeck(back.draft, draft))
+  assert.ok(!formats.sameDeck(back.draft, {...draft,footer:'none'}))
   assert.ok(!formats.sameDeck(back.draft, deckOf('改到一半')))
   assert.equal(formats.unpackPending({ format: 999, base: 3, draft }), undefined)
   assert.equal(formats.unpackPending({ format: 1, base: 3, draft: { pages: [] } }), undefined)

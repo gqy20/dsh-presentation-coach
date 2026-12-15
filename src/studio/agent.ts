@@ -1,15 +1,21 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { checkedPage, blank, heading, localEdit, sectionPattern, type Page } from './model'
 import { layout } from './layout'
+import { Commands } from './commands'
+import { fromWorkspace, type WorkspaceFiles } from './workspace-files'
+import { imageLimits } from './media'
+import { allowed, checkDeck, createDeck, validateBatch, type Access, type Snapshot } from './batch'
 
 export type Editable=Pick<Page,'layout'|'title'|'body'|'notes'|'seconds'>
 export type Selection={
   project:string; revision:string; pageId:string; index:number; total:number; section:string
   name:string; page:Editable; hasPicture:boolean; source:string
   remarks?:string; candidate?:Editable[]; autoApply?:string; feedback?:boolean
+  scope?:Access['scope']; snapshots?:Snapshot[]; theme?:string; footer?:string
 }
 export type Suggestion=Pick<Selection,'project'|'revision'|'pageId'|'index'> & {
   cursor:number; pages:Editable[]; reason:string; autoApply?:string
+  batch?:import('./batch').Batch; receipt?:string; access?:Access
 }
 type Focus={sessionId:string;token:string;target:Selection;expires:number}
 type Turn=Focus & {read:boolean; submitted:boolean}
@@ -45,7 +51,21 @@ function validateTarget(t:Selection):Selection {
   if(!t || ![t.project,t.pageId,t.revision].every(v=>typeof v==='string' && /^[\w-]{1,80}$/.test(v))
     || !Number.isInteger(t.index)||!Number.isInteger(t.total)||t.index<0||t.index>=t.total||t.total>100
     || !sectionPattern.test(t.section)||typeof t.name!=='string'||typeof t.source!=='string')throw Error('页面引用无效')
-  return {project:t.project,revision:t.revision,pageId:t.pageId,index:t.index,total:t.total,
+  const scope=t.scope??'page'
+  if(!['page','selected','all'].includes(scope))throw Error('无效授权范围')
+  let snapshots:Snapshot[]|undefined
+  if(scope!=='page'){
+    const rows=t.snapshots
+    if(!Array.isArray(rows)||!rows.length||rows.length>t.total||
+      (scope==='all'&&rows.length!==t.total)||new Set(rows.map(row=>row.number)).size!==rows.length||
+      !rows.some(row=>row.number===t.index+1))throw Error('页面授权不完整')
+    snapshots=rows.map(row=>{
+      if(!Number.isInteger(row.number)||row.number<1||row.number>t.total||!sectionPattern.test(row.section)||
+        typeof row.source!=='string'||row.source.length>500)throw Error('授权页面无效')
+      return {...editable(row),number:row.number,section:row.section,source:row.source,hasPicture:!!row.hasPicture}
+    })
+  }
+  return {project:t.project,revision:t.revision,pageId:t.pageId,index:t.index,total:t.total,scope,snapshots,theme:t.theme,footer:t.footer,
     name:t.name.slice(0,120),section:t.section,page:editable(t.page),source:t.source.slice(0,500),
     hasPicture:!!t.hasPicture,remarks:typeof t.remarks==='string'?t.remarks.slice(0,5000):undefined,
     candidate:t.candidate?.slice(0,2).map(editable),
@@ -53,8 +73,10 @@ function validateTarget(t:Selection):Selection {
     feedback:!!t.feedback}
 }
 
-// A message owns a frozen page. The right pane may turn to another page while it runs.
 export class SlideBridge {
+  workspace?:WorkspaceFiles
+  readonly commands=new Commands()
+  private launchTurns=new Map<string,{expires:number;created:boolean}>()
   private active=new Map<string,Focus>()
   private queue=new Map<string,Focus>()
   private turns=new Map<string,Turn>()
@@ -63,6 +85,7 @@ export class SlideBridge {
   constructor(private readonly log?:Logger){}
   private prune(){
     const now=Date.now()
+    for(const [session,turn] of this.launchTurns)if(turn.expires<=now)this.launchTurns.delete(session)
     for(const [id,f] of this.active)if(f.expires<=now)this.detach(id,f.token)
     for(const store of [this.queue,this.turns])
       for(const [key,f] of store)if(f.expires<=now)store.delete(key)
@@ -70,6 +93,7 @@ export class SlideBridge {
   private detach(id:string,token:string){
     if(this.active.get(id)?.token!==token)return
     this.active.delete(id)
+    this.commands.revoke(id)
     this.answers.delete(id)
     for(const store of [this.queue,this.turns])
       for(const [key,item] of store)if(item.sessionId===id)store.delete(key)
@@ -88,12 +112,16 @@ export class SlideBridge {
     if(target){
       if(input.resume && active && active.token!==token)return {linked:false,reason:'other'}
       const selection=validateTarget(target)
-      if(active && (active.token!==token||active.target.project!==selection.project||active.target.revision!==selection.revision))
+      if(active && (active.token!==token||active.target.project!==selection.project||active.target.revision!==selection.revision||
+        active.target.scope!==selection.scope||active.target.snapshots?.map(row=>row.number).join()!==selection.snapshots?.map(row=>row.number).join()))
         this.detach(sessionId,active.token)
       this.active.set(sessionId,{sessionId,token,target:selection,expires:Date.now()+60000})
     }else if(active?.token!==token)return {linked:false,reason:active?'other':'missing'}
     else active.expires=Date.now()+60000
     const answer=this.answers.get(sessionId)
+    const request=this.commands.take(sessionId,token)
+    if(request?.kind==='batch'&&answer?.batch)return {linked:true,answer:{...answer,receipt:request.id}}
+    if(answer?.batch)return {linked:true}
     return {linked:true,answer:answer && answer.cursor>(cursor??0)?answer:undefined}
   }
   private resolve(session:string|undefined,ref:unknown){
@@ -102,47 +130,116 @@ export class SlideBridge {
     const turn=this.turns.get(ref)
     if(turn?.sessionId===session && this.active.get(session)?.token===turn.token)return turn
   }
-  readonly guard=(exec:Execution & {name:string;arguments?:{ref?:string}})=>{
-    if(exec.name==='ppt_studio' && !this.resolve(sessionOf(exec.agent),exec.arguments?.ref))return expired
+  readonly guard=(exec:Execution & {name:string;arguments?:{ref?:string;action?:string}})=>{
+    if(exec.name!=='ppt_studio')return
+    const session=sessionOf(exec.agent)
+    this.prune()
+    if(session&&['open','create'].includes(exec.arguments?.action??'')&&this.launchTurns.has(session))return
+    if(!this.resolve(session,exec.arguments?.ref))return expired
   }
   readonly tool={
     name:'ppt_studio',
     description: promptText.studio.toolDescription,
-    parameters:{type:'object',required:['ref','action'],additionalProperties:false,properties:{
-      ref:{type:'string'},action:{type:'string',enum:['context','edit','propose']},payload:{type:'string'}
+    parameters:{type:'object',required:['action'],additionalProperties:false,properties:{
+      ref:{type:'string'},action:{type:'string',enum:['open','create','context','outline','read','batch','edit','propose']},payload:{type:'string'}
     }},
     output:{schema:{type:'string'},render:(_:unknown,text:string)=>[{type:'text',text}]},
-    execute:async(input:{ref:string;action:string;payload?:string},exec:Execution)=>{
+    execute:async(input:{ref?:string;action:string;payload?:string},exec:Execution)=>{
       try{return await this.run(input,exec)}
       catch(error){
         this.log?.error('studio','tool failed',{
           action:input?.action,
           ref:typeof input?.ref==='string'?sessionTag(input.ref):undefined,
           session:sessionTag(sessionOf(exec.agent)),
-          error,
+          errorType:error instanceof Error?error.name:'unknown',
         })
         throw error
       }
     }
   }
-  private async run({ref,action,payload=''}:{ref:string;action:string;payload?:string},exec:Execution){
+  private async run({ref,action,payload=''}:{ref?:string;action:string;payload?:string},exec:Execution){
       exec.signal.throwIfAborted()
-      const t=this.resolve(sessionOf(exec.agent),ref)
+      const session=sessionOf(exec.agent)
+      this.prune()
+      if(action==='open'||action==='create'){
+        const turn=session&&this.launchTurns.get(session)
+        if(!session||!turn)throw Error('请在当前用户会话中发起 PPT 请求')
+        if(action==='open')return this.commands.request(session,{kind:'open'},exec.signal)
+        if(turn.created)throw Error('本轮已有新项目，请勿重复创建')
+        if(typeof payload!=='string'||payload.length>16*1024*1024)throw Error('新稿过大')
+        const input=JSON.parse(payload)
+        let creation:{deck:ReturnType<typeof createDeck>;media?:Record<string,string>}
+        if(input?.directory!==undefined){
+          if(!this.workspace||!exec.agent)throw Error('宿主未提供会话工作区文件服务，请直接提交 Markdown 或 pages')
+          creation=await fromWorkspace(this.workspace,exec.agent,exec.signal,input)
+        }else{
+          const deck=createDeck(input)
+          if([...imageLimits(deck).keys()].some(ref=>!deck.assets?.[ref]))throw Error('需要配图，请指定 directory 或提供内嵌 assets')
+          checkDeck(deck)
+          creation={deck}
+        }
+        if(this.launchTurns.get(session)!==turn||turn.created)throw Error('本轮创建授权已失效')
+        turn.created=true
+        try{
+          const result=await this.commands.request(session,{kind:'create',...creation},exec.signal)
+          this.log?.info('studio','creation acknowledged',{session:sessionTag(session),pages:creation.deck.pages.length})
+          return result
+        }
+        catch(error){
+          if(error instanceof Error&&error.message.includes('修正后重新提交'))turn.created=false
+          throw error
+        }
+      }
+      const t=this.resolve(session,ref)
       if(!t){
         this.log?.warn('studio','tool rejected',{reason:'expired',ref:sessionTag(ref),session:sessionTag(sessionOf(exec.agent))})
         throw Error(expired)
       }
       const target=t.target
+      const snapshots=target.snapshots??[{number:target.index+1,section:target.section,...target.page,source:target.source,hasPicture:target.hasPicture}]
+      const access:Access={scope:target.scope??'page',numbers:snapshots.map(row=>row.number)}
+      if(action==='outline'){
+        t.read=true
+        return JSON.stringify({name:target.name,total:target.total,scope:access.scope,theme:target.theme,footer:target.footer,
+          pages:snapshots.map(({number,section,title,layout,seconds,hasPicture})=>({number,section,title,layout,seconds,hasPicture}))})
+      }
+      if(action==='read'){
+        const numbers=JSON.parse(payload)
+        if(!Array.isArray(numbers)||!numbers.length||numbers.length>100)throw Error('请提供页码数组')
+        const pages=numbers.map(number=>{allowed(number,access);return snapshots.find(row=>row.number===number)})
+        t.read=true
+        return JSON.stringify(pages)
+      }
       if(action==='context'){
         t.read=true
         const {index,section,name,total,page,source,hasPicture,remarks,candidate}=target
         this.log?.debug('studio','context read',{
           ref:sessionTag(ref),session:sessionTag(t.sessionId),page:index+1,autoApply:!!target.autoApply,
         })
-        return JSON.stringify({number:index+1,section,name,total,page,source,hasPicture,remarks,candidate,
+        return JSON.stringify({number:index+1,section,name,total,page,source,hasPicture,remarks,candidate,access,
           autoApply:!!target.autoApply})
       }
       if(!t.read || t.submitted)throw Error('请先读取本页，每轮只能提交一次候选。')
+      if(action==='batch'){
+        if(typeof payload!=='string'||payload.length>8*1024*1024)throw Error('批量内容过大')
+        const batch=JSON.parse(payload)
+        validateBatch(batch,access,target.total)
+        const {project,revision,pageId,index,autoApply}=target
+        const answer={project,revision,pageId,index,autoApply,access,batch,cursor:++this.sequence,pages:[],reason:'会话批量改稿'}
+        this.answers.set(t.sessionId,answer)
+        t.submitted=true
+        try{
+          const result=await this.commands.request(t.sessionId,{kind:'batch',token:t.token},exec.signal)
+          this.log?.info('studio','batch acknowledged',{session:sessionTag(t.sessionId),scope:access.scope,
+            updates:batch.updates?.length??0,inserted:batch.insert?.length??0,removed:batch.delete?.length??0})
+          return result
+        }catch(error){
+          t.submitted=false
+          throw error
+        }finally{
+          if(this.answers.get(t.sessionId)===answer)this.answers.delete(t.sessionId)
+        }
+      }
       if(typeof payload!=='string'||!payload.trim()||payload.length>52000)throw Error('改稿内容为空或过长')
       let proposed:unknown
       if(action==='edit'){
@@ -155,9 +252,13 @@ export class SlideBridge {
       if(!Array.isArray(proposed)||proposed.length<1||proposed.length>2||target.total+proposed.length-1>100)
         throw Error('仅可修改本页或拆成两页，整份项目不超过 100 页。')
       const pages=proposed.map(editable)
+      const course=target.page.layout==='course'
+      if(course ? pages.length!==1||pages[0].layout!=='course' : pages.some(page=>page.layout==='course'))
+        throw Error('课程改稿请保留原版式和页面结构')
       const warnings:string[]=[]
       for(const [i,p] of pages.entries()){
         if(!p.title.trim() || (p.layout==='figure' && (i!==0||!target.hasPicture)))throw Error('标题为空或没有配图')
+        if(p.layout==='course')continue
         if(p.layout==='compare' && p.body.split('\n').filter(s=>s.trim()).length!==2)throw Error('对照页需要两行正文')
         const audit=layout({name:target.name,theme:'jade',pages:[{...blank(),...p,section:target.section,source:target.source}]},0)
         const errors=audit.errors.filter(x=>x!=='请添加配图')
@@ -201,6 +302,8 @@ export class SlideBridge {
       for(const m of user)this.queue.delete(key(m))
       const decision=await next()
       if(!user.length || decision.kind!=='enter')return decision
+      this.commands.revoke(id)
+      this.launchTurns.set(id,{expires:Date.now()+300000,created:false})
       for(const [ref,t] of this.turns)if(t.sessionId===id)this.turns.delete(ref)
       const live=this.active.get(id)
       if(!item||!live||live.token!==item.token||item.expires<=Date.now()||live.expires<=Date.now()||
@@ -222,7 +325,8 @@ export class SlideBridge {
         .replace('{{section}}',item.target.section)
         .replace('{{ref}}',ref)
       const text=fill(prompt.linked!)+'。'+(item.target.autoApply?prompt.autoApplyOn!:prompt.autoApplyOff!)+
-        '。'+prompt.pageScope!+'。'+fill(prompt.toolGate!)+'。'+prompt.safety!
+        '。'+(item.target.snapshots?prompt.batchScope!.replace('{{range}}',item.target.scope==='all'?'整份项目':item.target.snapshots.map(row=>row.number).join(',')):prompt.pageScope!)+
+        '。'+fill(prompt.toolGate!)+'。'+prompt.safety!
       return {...decision,messages:[...decision.messages,{role:'user',id:randomUUID(),source:{kind:'ppt-studio'},content:[{type:'text',text}]}]}
     })
   }

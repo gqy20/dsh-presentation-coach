@@ -1,0 +1,52 @@
+import {useEffect, useLayoutEffect, useRef} from 'react'
+import {api,pause} from '../workspace/transport'
+import type {Launch} from './commands'
+
+type Receive=(command:Launch)=>Promise<string>
+const panels=new Map<string,Receive>()
+export function useStudioPanel(sessionId:string|undefined,receive:Receive){
+  const latest=useRef(receive)
+  useLayoutEffect(()=>{latest.current=receive})
+  useLayoutEffect(()=>{
+    if(!sessionId)return
+    const receiver:Receive=command=>latest.current(command)
+    panels.set(sessionId,receiver)
+    return ()=>{if(panels.get(sessionId)===receiver)panels.delete(sessionId)}
+  },[sessionId])
+}
+
+export async function acknowledge(sessionId:string,id:string,apply:()=>Promise<string>){
+  let status:string|undefined,error:string|undefined
+  try{status=await apply()}catch(reason){error=reason instanceof Error?reason.message:'右栏操作失败'}
+  await api('studio-result',{sessionId,id,status,error})
+}
+
+export function useStudioLauncher(sessionId:string,open:()=>void,running:()=>boolean){
+  const latest=useRef({open,running})
+  latest.current={open,running}
+  useEffect(()=>{
+    let disposed=false,polling=false
+    async function receive(){
+      if(disposed||polling||document.hidden||!latest.current.running())return
+      polling=true
+      try{
+        const {command}=await api('studio-command',{sessionId}) as {command?:Launch&{id:string}}
+        if(!command)return
+        await acknowledge(sessionId,command.id,async()=>{
+          if(disposed)throw Error('已切换会话，请重新发送')
+          latest.current.open()
+          const until=Date.now()+7000
+          while(!disposed&&Date.now()<until){
+            const handle=panels.get(sessionId)
+            if(handle)return handle(command)
+            await pause(100)
+          }
+          throw Error('PPT 制作未就绪，请检查本会话是否正在试讲')
+        })
+      }catch{}finally{polling=false}
+    }
+    const timer=setInterval(receive,1500)
+    void receive()
+    return ()=>{disposed=true;clearInterval(timer)}
+  },[sessionId])
+}

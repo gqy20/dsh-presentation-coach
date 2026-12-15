@@ -17,6 +17,8 @@ await mkdir(assets, { recursive: true });
 await Promise.all([
   build({entryPoints:['src/studio/export.ts'],bundle:true,platform:'browser',format:'esm',
     target:'chrome120',outfile:resolve(assets,'studio.js')}),
+  build({entryPoints:['src/studio/pdf-export.ts'],bundle:true,platform:'browser',format:'esm',
+    target:'chrome120',outfile:resolve(assets,'pdf-export.js')}),
   build({ entryPoints: ['src/workspace/host.ts'], bundle: true, platform: 'node', format: 'cjs',
     target: 'node22', outfile: resolve(assets, 'host.cjs'), external: ['ws'] }),
   build({ entryPoints: ['src/workspace/pdf-engine.ts'], bundle: true, format: 'esm',

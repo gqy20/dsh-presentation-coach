@@ -1,15 +1,22 @@
 import type { Line, Report } from '../workspace/storage'
+import { classify, courseDraft, courseMetadata, type Course } from './course'
 
-export const layouts = { cover:'封面', points:'要点', compare:'对照', figure:'图文' }
+export const layouts = { cover:'封面', points:'要点', compare:'对照', figure:'图文', course:'课程' }
 export const themes = { jade:'松石', indigo:'靛蓝' }
+export const paragraphGaps=[0,6,12,18,24,30]
+export const footers = { page:'仅页码', source:'来源与页码', ruled:'横线、来源与页码', none:'无页脚' }
 export type Layout = keyof typeof layouts
 export type Picture = { data:string; ratio:number }
 export type Page = {
   id:string; layout:Layout; title:string; body:string; notes:string; source:string; seconds:number
   picture?: Picture; imageRef?:string
+  course?:Course
+  paragraphGap?:number
   section?:string; chapter?:true; group?:string
 }
-export type Deck = { name:string; pages:Page[]; theme:keyof typeof themes }
+export type Deck = { name:string; pages:Page[]; theme:keyof typeof themes; footer?:keyof typeof footers; assets?:Record<string,Picture> }
+export const sameAssets=(left:Deck,right:Deck)=>left.assets===right.assets || JSON.stringify(left.assets)===JSON.stringify(right.assets)
+export const footerOf = (deck:Deck) => deck.footer ?? 'ruled'
 export type Version = { id:string; date:number; reason:string; deck:Deck }
 export type Project = { id:string; revision:number; draft:Deck; versions:Version[]; schema?:number }
 export type Binding = { project:string; version:string; pages:string[] }
@@ -18,7 +25,7 @@ export const maxPages=100
 export const blank = (title='', layout:Layout='points'): Page =>
   ({id:uid(), title, layout, body:'', notes:'', source:'', seconds:60})
 export const project = (draft:Deck): Project => ({ id:uid(), revision:0, draft, versions:[] })
-export const empty = ():Deck => ({name:'未命名汇报',theme:'jade',pages:[blank('','cover')]})
+export const empty = ():Deck => ({name:'未命名汇报',theme:'jade',footer:'page',pages:[blank('','cover')]})
 export const duration = (s:number) => Math.floor(s/60)+' 分 '+String(s%60).padStart(2,'0')+' 秒'
 export const lines = (p:Page) => p.body.split(/\r?\n/).map(s=>s.trim()).filter(Boolean)
 export const noteSeconds = (p:Page) =>
@@ -62,8 +69,8 @@ export function continuation(page:Page,copy=false):Page {
 
 export function checkpoint(p:Project, reason:string): Project {
   const last=p.versions[0]?.deck
-  if(last===p.draft || (last?.name===p.draft.name && last.theme===p.draft.theme &&
-    last.pages.length===p.draft.pages.length && last.pages.every((page,i)=>{
+  if(last===p.draft || (last?.name===p.draft.name && last.theme===p.draft.theme && footerOf(last)===footerOf(p.draft) &&
+    sameAssets(last,p.draft) && last.pages.length===p.draft.pages.length && last.pages.every((page,i)=>{
       const other=p.draft.pages[i]
       if(page===other)return true
       const {picture:a,...left}=page, {picture:b,...right}=other
@@ -196,6 +203,14 @@ export function localEdit(p:Page, input:string):Page[]|undefined {
   }
 }
 
+function checkedPicture(pic:Picture){
+  if(!pic||typeof pic.data!=='string' || pic.data.length>6e6 || !/^data:image\/(jpeg|png);base64,[a-zA-Z0-9+/]+=*$/.test(pic.data)
+    || !Number.isFinite(pic.ratio) || pic.ratio<=0) throw Error('仅支持内嵌 PNG / JPEG')
+  return {data:pic.data,ratio:pic.ratio}
+}
+export function fromCourse(slides:string,script:string){
+  return parseBackup(JSON.stringify(courseDraft(slides,script)))
+}
 export function parseBackup(text:string):Deck {
   const data=JSON.parse(text)
   if(typeof data?.theme!=='string'||typeof data?.name!=='string' || !Array.isArray(data.pages) || !data.pages.length ||
@@ -208,11 +223,11 @@ export function parseBackup(text:string):Deck {
     if(!Number.isInteger(val.seconds)||val.seconds<1||val.seconds>3600||typeof val.source!=='string'||val.source.length>500)
       throw Error('请检查预计时长或来源')
     if(typeof val.imageRef==='string')page.imageRef=val.imageRef.slice(0,512)
-    const pic=val.picture
-    if(pic){
-      if(typeof pic.data!=='string' || pic.data.length>6e6 || !/^data:image\/(jpeg|png);base64,[a-zA-Z0-9+/]+=*$/.test(pic.data)
-         || !Number.isFinite(pic.ratio) || pic.ratio<=0) throw Error('仅支持内嵌 PNG / JPEG')
-      page.picture={data:pic.data,ratio:pic.ratio}
+    if(val.picture)page.picture=checkedPicture(val.picture)
+    if(val.course)page.course=courseMetadata(val.course)
+    if(val.paragraphGap!==undefined){
+      if(!paragraphGaps.includes(val.paragraphGap))throw Error('段距无效')
+      page.paragraphGap=val.paragraphGap
     }
     if(val.section!==undefined){
       if(typeof val.section!=='string'||!sectionPattern.test(val.section))throw Error('节号格式应为 2.3')
@@ -222,13 +237,29 @@ export function parseBackup(text:string):Deck {
     if(typeof val.group==='string'&&/^[\w-]{1,80}$/.test(val.group))page.group=val.group
     return normalizePage({...page,id:val.id,seconds:val.seconds,source:val.source})
   })
-  return {name:data.name.slice(0,120),theme:data.theme,pages}
+  if(data.footer!==undefined && (typeof data.footer!=='string'||!Object.hasOwn(footers,data.footer)))throw Error('页脚格式不正确')
+  const deck:Deck={name:data.name.slice(0,120),theme:data.theme,pages,...(data.footer && {footer:data.footer})}
+  if(data.assets){
+    const assets:Record<string,Picture>=Object.create(null)
+    let bytes=0
+    for(const page of deck.pages)for(const {ref} of page.course?.images??[]){
+      if(!Object.hasOwn(data.assets,ref)||assets[ref])continue
+      assets[ref]=checkedPicture(data.assets[ref])
+      bytes+=assets[ref].data.length
+      if(bytes>35e6)throw Error('图片合计过大')
+    }
+    deck.assets=assets
+  }
+  return deck
 }
 
 // Text interchange. Prefix each paragraph so headings in speaker notes remain literal.
 export function markdown(d:Deck) {
-  return '# '+d.name+'\n<!-- theme '+d.theme+' -->\n\n'+d.pages.map(p=>[
+  const footer=d.footer?'\n<!-- footer '+d.footer+' -->':''
+  return '# '+d.name+'\n<!-- theme '+d.theme+' -->'+footer+'\n\n'+d.pages.map(p=>[
     '<!-- page '+p.id+' '+p.layout+' '+p.seconds+(p.chapter?' chapter':p.group?' group-'+p.group:'')+' -->','## '+(p.section?p.section+' ':'')+p.title,
+    ...(p.course?['<!-- course '+encodeURIComponent(JSON.stringify(p.course))+' -->']:[]),
+    ...(p.paragraphGap===undefined?[]:['<!-- paragraph-gap '+p.paragraphGap+' -->']),
     ...p.body.split('\n').map(t=>'- '+t),...p.notes.split('\n').map(t=>'> '+t),
     '来源：'+p.source
   ].join('\n')).join('\n\n---\n\n')
@@ -237,22 +268,42 @@ export function parseMarkdown(input:string, fallback='汇报'):Deck {
   const text=input.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n')
   const name=text.match(/^# (.+)$/m)?.[1]?.trim() || fallback
   const theme=text.includes('<!-- theme indigo -->')?'indigo':'jade'
+  const footer=text.match(/^<!-- footer (\w+) -->$/m)?.[1]
   const pages:Page[]=[]
   let p:Page|undefined, meta:string[]|undefined
   let body:string[]=[],notes:string[]=[]
+  let raw=false,code=false
   const flush=()=>{
+    if(p&&raw&&body.some(line=>/^### |^\||\x60|\*\*|<br\s*\/?>/i.test(line))){
+      p.layout='course'
+      p.course={kind:classify(body),images:[],...(p.course?.highlight!==undefined?{highlight:p.course.highlight}:{})}
+      let inside=false
+      body=body.map(line=>{
+        if(line.startsWith('```'))inside=!inside
+        return inside||/^\*\*.+\*\*$/.test(line)?line:line.replace(/\x60[^\x60]+\x60|<br\s*\/?>/gi,part=>part.startsWith('\x60')?part:'\n')
+      })
+    }
     if(p) pages.push({...p,body:body.join('\n'),notes:notes.join('\n')})
-    p=undefined; body=[]; notes=[]
+    p=undefined; body=[]; notes=[];raw=false;code=false
   }
   for(const row of text.split('\n')){
+    if(raw&&(code||row.startsWith('```'))){
+      if(row.startsWith('```'))code=!code
+      body.push(row)
+      continue
+    }
     const header=row.match(/^<!-- page ([\w-]+) (\w+) (\d+)(?: (chapter|group-[\w-]+))? -->$/)
     if(header){flush();meta=header;continue}
     if(/^## /.test(row)){
       flush()
       p=blank(row.slice(3))
+      raw=!meta
       if(meta){p.id=meta[1];p.layout=meta[2] as Layout;p.seconds=Number(meta[3]);if(meta[4]==='chapter')p.chapter=true;else if(meta[4])p.group=meta[4].slice(6);meta=undefined}
     }else if(p){
-      if(row.startsWith('> ')) notes.push(row.slice(2))
+      if(row.startsWith('<!-- course ')&&row.endsWith(' -->'))p.course=courseMetadata(JSON.parse(decodeURIComponent(row.slice(12,-4))))
+      else if(/^<!-- paragraph-gap \d+ -->$/.test(row))p.paragraphGap=Number(row.split(' ')[2])
+      else if(raw&&/^<!--\s*highlight:\s*\d+\s*-->$/.test(row))p.course={kind:'code',images:[],highlight:Number(row.match(/\d+/)?.[0])}
+      else if(row.startsWith('> ')) notes.push(row.slice(2))
       else if(row.startsWith('来源：'))p.source=row.slice(3)
       else if(row.startsWith('- '))body.push(row.slice(2))
       else if(row.trim() && row!=='---' && !row.startsWith('<!--'))body.push(row)
@@ -260,53 +311,5 @@ export function parseMarkdown(input:string, fallback='汇报'):Deck {
   }
   flush()
   if(!pages.length)throw Error('没有识别到页面。请用「## 标题」开始每一页。')
-  return parseBackup(JSON.stringify({name,pages,theme}))
-}
-
-// Import the editable text of Harness Lab slides with their stable IDs, without running embedded HTML.
-export function fromCourse(slides:string,script:string):Deck {
-  const clean=(s:string)=>s.replace(/!\[.*?\]\(.*?\)/g,'').replace(/<br\s*\/?>/gi,'')
-    .replace(/<[^>]*>/g,'').replace(/\*\*|^[-#]+\s+|\x60/g,'').trim()
-  const notes=new Map<string,string>()
-  for(const part of script.split(/^### (?=片\d+)/m)){
-    const ref=part.split('\n')[0].match(/<!--\s*(L\d+-P[\w-]+)/)?.[1]
-    if(ref)notes.set(ref,part.split('\n').slice(1).filter(s=>s.trim()&&!s.startsWith('>')).map(clean).join('\n').trim())
-  }
-  const pages:Page[]=[]
-  for(const part of slides.split(/^---\s*$/m)){
-    const m=part.match(/<!--\s*(L\d+-P[\w-]+)\s+S\d+\s+(\w+)\s*\|\s*([\d.]+)\s*min\s*\|\s*(?:来源[:：])?([\s\S]*?)-->/)
-    if(!m)continue
-    const rows=part.replace(/<!--[\s\S]*?-->/g,'').split(/\r?\n/)
-    const h=rows.findIndex(r=>/^#{1,2} /.test(r))
-    const title=h<0?m[1]:clean(rows[h])
-    const body:string[]=[]
-    let subhead=''
-    for(const [i,row] of rows.entries()){
-      if(i===h || row.startsWith('```') || /^\s*\|[\s|:-]+\|\s*$/.test(row))continue
-      const value=clean(row).replace(/\[([^\]]+)\]\([^)]+\)/g,'$1')
-        .replace(/^\|\s*|\s*\|$/g,'').replace(/\s*\|\s*/g,'  ·  ')
-      if(!value)continue
-      if(/^### /.test(row)){
-        if(subhead)body.push(subhead)
-        subhead=value
-      }else{
-        body.push(subhead?subhead+'：'+value:value)
-        subhead=''
-      }
-    }
-    if(subhead)body.push(subhead)
-    const image=rows.find((r,i)=>i!==h&&/^!\[[^\]]*\]\(/.test(r))?.match(/^!\[([^\]]*)\]\(([^)]+)\)/)
-    const kind=m[2]==='cover'||m[2]==='divider'?'cover':image && body.length<=2?'figure':'points'
-    const imageRef=image?.[2]
-    // Number front matter separately before the first source-defined section.
-    const preface=pages.every(x=>x.section?.startsWith('0.')) && !heading(title).section
-    const chapterTitle=m[2]==='divider'?title.match(/^([一二三四五六七八九十])、\s*(.+)$/):null
-    const numbered=chapterTitle?{section:String('〇一二三四五六七八九十'.indexOf(chapterTitle[1]))+'.0',title:chapterTitle[2]}:heading(title)
-    pages.push({...blank(title,kind),...(preface?{section:'0.'+(pages.length+1)}:{}),...numbered,id:m[1],body:body.join('\n'),imageRef,
-      source:m[4].trim().slice(0,500),notes:notes.get(m[1])??'',seconds:Math.round(Number(m[3])*60)})
-  }
-  const expected=slides.match(/<!--\s*L\d+-P[\w-]+\s+S\d+/g)?.length
-  if(expected && pages.length!==expected)throw Error('部分页面没有识别成功，请检查片号、版式与时间标记')
-  if(!pages.length)throw Error('找不到带稳定片号的 slides.md 页面')
-  return parseBackup(JSON.stringify({name:pages[0].title,theme:'jade',pages}))
+  return parseBackup(JSON.stringify({name,pages,theme,footer}))
 }

@@ -3,6 +3,7 @@ import { createElement, useMemo } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { App } from './client'
 import { activityFeed, panelId, type PanelScope } from './session-activity'
+import { useStudioLauncher } from '../studio/launch'
 
 const panel = 'dsh-presentation-coach'
 export const inject = ['slots','sidebarRightTabs','sidebarRight','sessions','conversation']
@@ -50,6 +51,12 @@ function DraftPanel(props:Session){
 
     createElement(App,{session}))
 }
+function StudioAction({sessionId,open,running}:{sessionId:string;open:()=>void;running:()=>boolean}){
+  useStudioLauncher(sessionId,open,running)
+  return createElement('button',{type:'button',title:'PPT 制作','aria-label':'PPT 制作',onClick:open,
+    style:{display:'grid',placeItems:'center',width:32,height:32,border:0,borderRadius:8,
+      background:'transparent',color:'inherit',cursor:'pointer'}},createElement(PanelIcon))
+}
 export function apply(ctx:Runtime) {
   const add=<P,>(name:string,options:Record<string,unknown>,view:React.ComponentType<P>)=>{
     ctx.effect(()=>ctx.slots.inject(name,()=>ctx.slots.register({name,...options},view)))
@@ -74,11 +81,9 @@ export function apply(ctx:Runtime) {
     }
   })},props=>createElement(DraftPanel,{...props,key:props.sessionId}))
   add('conversation.input.left',{id:pluginId,inject:(sessionId:string)=>({sessionId})},Hint)
-  add<{open:()=>void}>('conversation.session.header.actions',{id:pluginId,
-    inject:(sessionId:string)=>({open:()=>ctx.sidebarRight.openTabIn(sessionId,panel)})},
-    ({open})=>createElement('button',{type:'button',title:title(),'aria-label':title(),onClick:open,
-      style:{display:'grid',placeItems:'center',width:32,height:32,border:0,borderRadius:8,
-        background:'transparent',color:'inherit',cursor:'pointer'}},createElement(PanelIcon)))
+  add('conversation.session.header.actions',{id:pluginId,
+    inject:(sessionId:string)=>({sessionId,open:()=>ctx.sidebarRight.openTabIn(sessionId,panel),
+      running:()=>ctx.sessions.binding(sessionId)?.session.getSnapshot().running??true})},StudioAction)
   const root = document.createElement('section')
   root.dataset.presentationCoach = ''
   root.setAttribute('aria-label', 'PPT 演讲搭子')

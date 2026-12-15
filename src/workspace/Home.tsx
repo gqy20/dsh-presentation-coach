@@ -146,7 +146,7 @@ export function Hints(){
       const name=button.dataset.tip||button.getAttribute('aria-label')
       if(!name)return
       timer=window.setTimeout(()=>{
-        if(!button.isConnected)return
+        if(!button.isConnected||button.matches(':disabled,[aria-expanded="true"]'))return
         const r=button.getBoundingClientRect()
         tip.textContent=name
         doc.body.append(tip)
@@ -156,7 +156,7 @@ export function Hints(){
     }
     root.addEventListener('mouseover',show)
     root.addEventListener('focusin',show)
-    const events=['mouseout','focusout','pointerdown','keydown','scroll']
+    const events=['mouseout','focusout','pointerdown','click','keydown','scroll']
     for(const k of events)root.addEventListener(k,hide,true)
     return ()=>{
       hide();root.removeEventListener('mouseover',show);root.removeEventListener('focusin',show)

@@ -75,6 +75,14 @@ function parseSource(files:SourceFile[],{md,notes,raw,name}:Awaited<ReturnType<t
   return {files,raw,deck,needsReview,unmatched}
 }
 
+export function lastSourceEdit(previous:Deck,next:Deck){
+  const prior=new Map(previous.pages.map(page=>[page.id,page]))
+  for(const page of [...next.pages].reverse()){
+    const old=prior.get(page.id)
+    if(!old||old!==page&&JSON.stringify(old)!==JSON.stringify(page))return page.id
+  }
+}
+
 export function mapSourcePages(source:Source,choices:ReadonlyMap<string,string>):Source {
   const unmatched=source.unmatched
   if(!choices.size)return source

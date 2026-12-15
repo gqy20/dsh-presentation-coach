@@ -92,7 +92,7 @@ test('不沿用过期排版检查，导出时拦截未访问页的新错误',asy
   await assert.rejects(renderPptx(invalid),/第 2 页/)
 })
 test('Markdown 关联只读导入，更新保留未变化页面及其片号，损坏时拒绝替换',async()=>{
-  const {readSource}=await moduleOf('studio/source')
+  const {readSource,lastSourceEdit}=await moduleOf('studio/source')
   let raw=model.markdown(example())
   const files=[{name:'draft.md',getFile:async()=>new File([raw],'draft.md')}]
   const one=await readSource(files)
@@ -102,6 +102,10 @@ test('Markdown 关联只读导入，更新保留未变化页面及其片号，�
   assert.equal(two.deck.pages[0].title,'早晨记录')
   assert.equal(two.deck.pages[0].id,one.deck.pages[0].id)
   assert.equal(two.deck.pages[1],one.deck.pages[1])
+  assert.equal(lastSourceEdit(one.deck,two.deck),one.deck.pages[0].id)
+  assert.equal(lastSourceEdit(two.deck,{...two.deck,pages:[...two.deck.pages].reverse()}),undefined)
+  const changed=two.deck.pages.map(page=>({...page,notes:'新讲稿'}))
+  assert.equal(lastSourceEdit(two.deck,{...two.deck,pages:changed}),changed[1].id)
   raw=''
   await assert.rejects(readSource(files,two),/没有识别/)
   assert.equal(two.deck.pages[0].title,'早晨记录')
@@ -185,12 +189,47 @@ test('Markdown 和项目文件保留片号、文本、来源、讲稿与主题',
   assert.throws(()=>model.parseBackup(JSON.stringify(d)),/重复/)
   assert.throws(()=>model.parseMarkdown('无标题'),/没有识别/)
 })
+test('全稿页脚控制预览、重排与导出，旧项目沿用原样式',async()=>{
+  const deck=example()
+  const plan=createPlanner()
+  const inspect=draftPlanner()
+  const previous=model.checkpoint(model.project(deck),'旧稿')
+  assert.equal(model.footerOf(deck),'ruled')
+  assert.equal(model.empty().footer,'page')
+  inspect(deck,0,true)
+  for(const footer of ['page','source','ruled','none']){
+    const draft={...deck,footer}
+    const sheet=plan(draft).sheets[1]
+    assert.deepEqual(sheet,layout(draft,1))
+    assert.deepEqual(inspect(draft,1).results[1].sheet,sheet)
+    assert.equal(sheet.items.some(item=>item.kind==='rect'&&item.y===637),footer==='ruled')
+    const xml=await ZipArchive.open(await renderPptx(draft)).text('ppt/slides/slide2.xml')
+    assert.equal(xml.includes('记录表 2'),['source','ruled'].includes(footer))
+    assert.equal(xml.includes('<a:t>2</a:t>'),footer==='page')
+    assert.equal(xml.includes('02 / 02'),['source','ruled'].includes(footer))
+    assert.deepEqual(model.parseMarkdown(model.markdown(draft)),draft)
+    assert.deepEqual(model.parseBackup(JSON.stringify(draft)),draft)
+    assert.equal(model.checkpoint({...previous,draft},'改页脚').versions.length,footer==='ruled'?1:2)
+  }
+  assert.throws(()=>model.parseBackup(JSON.stringify({...deck,footer:'bad'})),/页脚/)
+})
+test('课程保留围栏中的分隔线和通配符，讲稿不带下一节标题，海报使用讲稿标题',()=>{
+  const slides=['<!-- L9-P39 S2 editor | 1min | 来源: 示例 -->','## 3.1 规则','```text','---','paths:', '  - "analysis/**/*.py"','---','- 保留种子','```','---',
+    '<!-- L9-P44 S3 supplied | 1min | 来源: 手册 -->','![二维码](assets/code.png)'].join('\r\n')
+  const script='### 片1｜规则 <!-- L9-P39 -->\n说明\n---\n## S3 总结\n### 片2｜手册（1 min｜累计 1:00–2:00） <!-- L9-P44 -->\n讨论'
+  const deck=model.fromCourse(slides,script)
+  assert.equal(deck.pages.length,2)
+  assert.equal(deck.pages[0].body,'```text\n---\npaths:\n  - "analysis/**/*.py"\n---\n- 保留种子\n```')
+  assert.equal(deck.pages[0].notes,'说明')
+  assert.equal(deck.pages[1].title,'手册')
+  assert.equal(model.fromCourse(slides,'').pages[1].title,'二维码')
+})
 test('按稳定片号配对课程源文件，不依赖当前放映页码',()=>{
   const d=model.fromCourse('<!-- L10-P76 S1 spread | 1.25min | 来源: 表 1 -->\n## 结果\n实验<br>记录\n---\n<!-- L10-P02 S1 plate | 1min | 来源: 表 2 -->\n## 条件',
     '### 片1｜条件 <!-- L10-P02 -->\n- 另一页\n### 片2｜结果 <!-- L10-P76 -->\n- **观察** 差异\n> 备查 私人备注')
   assert.deepEqual(d.pages.map(o=>o.notes),['观察 差异','另一页'])
   assert.equal(d.pages[0].seconds,75)
-  assert.equal(d.pages[0].body,'实验记录')
+  assert.equal(d.pages[0].body,'实验\n记录')
 })
 test('重排、拆分、旧版试讲和同名项目相互隔离',()=>{
   const d=example(), p=model.checkpoint(model.project(d),'试讲'), r={studio:model.bind(p),lines:[{page:2,text:'原话'}]}
@@ -218,6 +257,18 @@ test('版面检查阻止空标题、过长正文、缺图或对照项不齐的�
   }
   assert.ok(layout(d,0).items.every(x=>x.x+x.w<=1280 && x.y+x.h<=720))
 })
+test('PDF 转换用的临时演示文稿不包含讲稿，后续 PPTX 导出仍保留讲稿',async()=>{
+  const deck=example()
+  const {sheets}=createPlanner()(deck)
+  const copy=ZipArchive.open(await renderPptx(deck,sheets,false))
+  assert.match(await copy.text('ppt/slides/slide1.xml'),/光照记录/)
+  for(const path of copy.paths.filter(path=>path.endsWith('.xml'))){
+    assert.doesNotMatch(await copy.text(path),/先说明观测时间|第一句|第二句/)
+  }
+  const normal=ZipArchive.open(await renderPptx(deck,sheets))
+  assert.match(await normal.text('ppt/notesSlides/notesSlide1.xml'),/先说明观测时间/)
+})
+
 test('导出使用真实 PPTX 文本和备注，特殊字符转义，插图进入媒体包',async()=>{
   const d=example()
   d.pages.push({...model.blank('图片','figure'),picture:{ratio:1,data:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGBbnRc7QAAAABJRU5ErkJggg=='}})
@@ -388,6 +439,21 @@ test('自动应用要求发送时授权持续有效，拆页也可应用',async(
   }
 })
 
+test('课程会话候选保留结构，不能改成要点或拆分，素材不进模型上下文',async()=>{
+  const {bridge,focus,base,queue,step,run}=bridgeFixture()
+  const page={...model.blank('数据','course'),course:{kind:'table',images:[{role:'title',ref:'secret.png'}]},body:'| 年份 | 数量 |\n| 2026 | 3 |'}
+  focus({page})
+  queue()
+  const ref=await step()
+  const context=await run(ref,'context')
+  assert.doesNotMatch(context,/secret.png/)
+  await assert.rejects(run(ref,'propose',JSON.stringify([{...page,layout:'points'}])),/原版式/)
+  await assert.rejects(run(ref,'propose',JSON.stringify([page,page])),/原版式/)
+  await run(ref,'edit','标题改成 数量变化')
+  const result=model.checkedPage(bridge.focus(base).answer.pages[0],page)
+  assert.equal(result.title,'数量变化')
+  assert.deepEqual(result.course,page.course)
+})
 test('会话改稿提示会告知自动应用状态和单页范围',async()=>{
   const grant=crypto.randomUUID()
   for(const authorization of [undefined,grant]){

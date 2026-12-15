@@ -11,6 +11,8 @@
 | 0.3 之前的旧宿主 | 兼容降级 | 无会话面板时右栏仍可确认改稿；不消费样式 meta 的渲染器由 launcher 回退注入 link（`--coach-styles-loaded` 探测）；旧版报告仅存课件名与页数，单独标明未经逐条核查 |
 | 更早 DSH 版本 | 部分兼容 | `host/*.mjs` 仅保留旧报告回听；旧 ASR、文字追问/研读路由已移除，未做回归 |
 
+隔离桌面验收通过 `scripts/desktop-harness.mjs` 启动：隐藏 `welcome.html` 欢迎/登录窗口并调用 `window.dshWelcome.skip()`，然后等待 `dsh-app://app` 主窗口。该行为绑定 DSH 0.3.0-rc.1；升级宿主后需重新确认，否则本地检查会每次弹出登录界面。
+
 浏览器 bundle 目标 chrome120（宿主 Node 侧 node22），使用 `@scope`、容器查询与 `:has`；AudioWorklet、IndexedDB、`crypto.subtle` 为必需能力。
 
 ## 开发与 CI
@@ -46,6 +48,8 @@
 
 ## 材料边界
 
+- 会话直接新建和批改依赖已启用插件的 DSH 会话窗口及原生工具调用。目录模式另需 DSH 的 `workingDirectory`、`fs` 服务，仅读取会话工作区内的课程文件和引用素材，原图合计最多 64 MiB。手动导入不依赖这两个服务。
 - 课件每页提取前 5000 字符，最多 100 页；单次研读请求 ≤16 MiB；上传渲染 ≤160 MiB。
 - 文献每场一份，PDF / Markdown / 文本；扫描件无文字层时需提供文本。
-- Markdown 关联每份 ≤2 MiB，只读文字；课程目录图片仅读取本目录 assets / practice 下引用的首张 PNG 或 JPEG。
+- Markdown 关联每份 ≤2 MiB，只读取文字和素材引用。导入课程目录时从所选根目录及其直接课程子目录的 `assets/`、`practice/` 读取引用的 PNG、JPEG 和静态 SVG。跨课引用需选择共同上级目录，拒绝越出根目录。单张 ≤12 MiB，去重后的内嵌图片数据合计最多 3500 万字符。
+- 课程使用 `course` 版式，项目 JSON 保存素材，Markdown 导出只带引用。旧插件不识别新课程版式。矩形表格最多 20 行、10 列，仍须通过版面检查。视频、动画、超链接和自定义 CSS 效果不保证保留。

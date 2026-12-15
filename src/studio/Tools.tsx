@@ -35,7 +35,17 @@ export function Tool({label,icon,disabled,onClick}:{label:string;icon:keyof type
   </button>
 }
 
-export function FileMenu({disabled,children}:{disabled:boolean;children:ReactNode}){
+type MenuProps={disabled:boolean;children:ReactNode}
+export function FileMenu(props:MenuProps){
+  return <ToolbarMenu {...props} label="文件" tip="文件与项目"/>
+}
+export function ExportMenu({disabled,onExport}:{disabled:boolean;onExport:(format:'pptx'|'pdf')=>void}){
+  return <ToolbarMenu disabled={disabled} label="导出" tip="导出" exporting>
+    <button type="button" onClick={()=>onExport('pptx')}>PPT</button>
+    <button type="button" onClick={()=>onExport('pdf')}>PDF</button>
+  </ToolbarMenu>
+}
+function ToolbarMenu({disabled,children,label,tip,exporting}:MenuProps&{label:string;tip:string;exporting?:boolean}){
   const [open,setOpen]=useState(false)
   const parent=useRef<HTMLDivElement>(null)
   const trigger=useRef<HTMLButtonElement>(null)
@@ -53,14 +63,21 @@ export function FileMenu({disabled,children}:{disabled:boolean;children:ReactNod
     }
   },[open])
   useEffect(()=>{if(disabled)setOpen(false)},[disabled])
-  return <div className="draft-file" ref={parent} onKeyDown={e=>{
+  return <div className={exporting?'draft-export-menu':'draft-file'} ref={parent} onKeyDown={e=>{
     if(open&&e.key==='Escape'){e.stopPropagation();setOpen(false);trigger.current?.focus()}
+    if(open&&exporting&&(e.key==='ArrowDown'||e.key==='ArrowUp')){
+      e.preventDefault()
+      const choices=Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('.draft-pop button'))
+      const index=choices.indexOf(e.target as HTMLButtonElement)
+      const step=e.key==='ArrowDown'?1:-1
+      choices[index<0?(step>0?0:choices.length-1):(index+step+choices.length)%choices.length]?.focus()
+    }
   }}>
-    <button type="button" ref={trigger} aria-label="文件" data-tip="文件与项目" aria-expanded={open}
+    <button type="button" ref={trigger} className={exporting?'draft-export':undefined} aria-label={label} data-tip={open?undefined:tip} aria-expanded={open}
       disabled={disabled} onClick={()=>setOpen(!open)}>
-      <Icon name="file" size={18}/><Icon name="down" size={13}/>
+      {exporting?<Icon name="export" size={18}/>:<><Icon name="file" size={18}/><Icon name="down" size={13}/></>}
     </button>
-    <div className="draft-pop" hidden={!open} role="group" aria-label="文件与项目"
+    <div className="draft-pop" hidden={!open} role="group" aria-label={exporting?'导出格式':tip}
       onClick={e=>{if((e.target as Element).closest('button')){setOpen(false);trigger.current?.focus()}}}
       onChange={()=>setOpen(false)}>
       {children}

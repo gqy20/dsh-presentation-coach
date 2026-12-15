@@ -13,6 +13,7 @@ export type PromptText = {
   autoApplyOn?: string
   autoApplyOff?: string
   pageScope?: string
+  batchScope?: string
   toolGate?: string
   safety?: string
 }

@@ -48,7 +48,7 @@ COACH_LOG_LEVEL=error   # 只看失败
 | `speech` | 实时识别启动、就绪、结束、失败、会话过期、凭据验证 |
 | `question` | 现场追问完成、模型、耗时、是否生成问题 |
 | `research` | 研读与独立核查完成、模型、工具活动、核查数量 |
-| `studio` | 会话改稿的页面关联、`ppt_studio` 读取、候选提交与拒绝 |
+| `studio` | 会话范围关联、`ppt_studio` 读取、候选提交、创建和批量操作回执、拒绝原因。回执表示右栏已响应，可能仍待确认。 |
 | `import` | PPT/PPTX 文本导入 |
 | `report` | 旧报告保存、列表、读取和录音回听 |
 | `render` | PowerPoint 导出启动、成功、失败 |

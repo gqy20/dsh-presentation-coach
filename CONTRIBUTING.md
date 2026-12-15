@@ -12,6 +12,20 @@ pnpm run logs:show -- --home <DSH_HOME> --level debug --last 200
 
 `pnpm run check` 串联类型检查、构建和测试，`pnpm test` 也会在运行测试前重新构建。工作区入口为 `../check.ps1 -Plugin coach`。界面变更遵循 [DESIGN.md](docs/DESIGN.md)，后续工作见 [ROADMAP.md](docs/ROADMAP.md)。接手开发先读 [架构与数据流](docs/ARCHITECTURE.md) 和 [兼容矩阵](docs/COMPATIBILITY.md)。
 
+### 隔离 DSH 桌面
+
+本地验收不要直接 `_electron.launch` 后把第一个窗口当主界面。DSH 0.3 在全新的 Electron profile 上会打开独立的 `welcome.html` 欢迎/登录窗口；直接点“继续”或 Escape 只是把窗口留在后台，下一次启动仍会弹。使用 `scripts/desktop-harness.mjs`：
+
+```js
+import { launchDesktop, assertWelcomeHidden, waitForMain } from './scripts/desktop-harness.mjs'
+
+const app = await launchDesktop({ home, userData, cwd })
+await assertWelcomeHidden(app)
+const page = await waitForMain(app)
+```
+
+`launchDesktop()` 会隐藏 `welcome.html` 窗口并调用 DSH 自带的 `window.dshWelcome.skip()`，再等待 `dsh-app://app` 主窗口和模型选择器。该实现绑定 DSH 0.3.0-rc.1，升级宿主后按 [兼容矩阵](docs/COMPATIBILITY.md) 重新确认。
+
 ## 测量预览与导出
 
 在独立 DSH Web 配置启用打好的插件，使用本机 Chrome。保管好仅监听回环地址的 DSH 启动日志，其中有登录令牌，不要提交。用专用空目录存放结果，页数相同的样例应分开测量。

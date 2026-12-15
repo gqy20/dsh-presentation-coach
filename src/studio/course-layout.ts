@@ -1,0 +1,240 @@
+import { blocks, richLines, tableNode, type Group } from './course-blocks'
+import { palettes, typography as style, units, type Element } from './geometry'
+import { box, drawCode, drawContext, drawCoverText, type Box, type Line } from './course-panels'
+import type { Deck, Page, Picture } from './model'
+import type { Course } from './course'
+
+type Role=Course['images'][number]['role']
+
+export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],errors:string[],warnings:string[]){
+  const {kind='text',images=[]}=page.course??{}
+  const {groups,intro,table,keyword,conclusion,caption,code,hasCode,fenced}=blocks(page.body,kind==='context')
+  const [accent,wash]=palettes[deck.theme]
+  const paragraphGap=page.paragraphGap===undefined?undefined:page.paragraphGap/.75
+  const {ink,margin,top,bottom}=style
+  const width=1280-2*margin
+  const refs=(role:Role)=>images.filter(image=>image.role===role)
+  const picture=(role:Role,index=0)=>{
+    const image=role==='icon'?images.find(item=>item.role===role&&item.slot===index):refs(role)[index]
+    return image&&deck.assets?.[image.ref]
+  }
+  const missing=images.filter(item=>!deck.assets?.[item.ref]&&!(item.role==='figure'&&page.picture&&item===refs('figure')[0]))
+  if(missing.length)warnings.push('未加载 '+missing.length+' 张素材，如 '+missing[0].ref.split('/').pop()+'，请从含共享素材的上级目录导入')
+  if(fenced)errors.push('代码块未闭合')
+  const pictures=[...refs('figure'),...refs('inset')].map(item=>deck.assets?.[item.ref]).filter((item):item is Picture=>!!item)
+  if(page.picture&&(kind==='plate'||kind==='poster'))pictures.splice(0,1,page.picture)
+  if(kind==='table'&&!table.length)errors.push('请用竖线分隔表格各列')
+  if(kind==='code'&&!hasCode)errors.push('请用三个反引号包围代码')
+  if(kind==='context'&&(groups.length!==2||intro.length))errors.push('记录对照需要两组三级标题和对应内容')
+  if(page.course?.highlight&&page.course.highlight>code.length)warnings.push('高亮行超出代码范围')
+  if((kind==='branch'||kind==='cycle')&&groups.length!==6)errors.push('此流程需要六个三级标题')
+  if(kind==='summary'&&groups.length!==5)errors.push('架构概览需要五个三级标题')
+  if((kind==='columns'||kind==='flow')&&groups.length<2)warnings.push('用 ### 小标题划分两组以上内容')
+  function fit(image:Picture|undefined,area:Box){
+    if(!image)return
+    const w=Math.min(area.w,area.h*image.ratio),h=w/image.ratio
+    items.push({kind:'image',...box(area.x+(area.w-w)/2,area.y+(area.h-h)/2,w,h),data:image.data})
+  }
+  function rect(area:Box,color:string){items.push({kind:'rect',...area,color})}
+  function stack(lines:Line[],area:Box,center=false,gap=8){
+    if(!lines.length)return
+    for(let shrink=0;shrink<=10;shrink++){
+      const drawn:Extract<Element,{kind:'text'}>[]=[]
+      let offset=0
+      for(const line of lines){
+        const base=line.size??style.body
+        const size=Math.max(Math.min(19,base),base-shrink)
+        if(drawn.length)offset+=line.before??gap
+        const rows=line.code||line.runs?[{value:line.value,runs:line.runs}]:richLines(line.value,area.w-size*.45,size)
+        for(const {value,runs} of rows){
+          const h=Math.ceil(size*1.38)
+          const fitted=runs&&line.runs&&shrink?runs.map(run=>({...run,size:run.size?run.size*size/base:undefined})):runs
+          drawn.push({kind:'text',...box(area.x,offset,area.w,h),value,runs:fitted,size,color:line.color??ink,
+            bold:!!line.bold,align:line.right?'right':center?'center':undefined,tracking:line.tracking,
+            font:line.font??(line.code?style.code:style.font)})
+          offset+=h
+        }
+      }
+      const height=offset
+      if(height>area.h||drawn.some(node=>units(node.value)*node.size+(node.tracking??0)*node.value.length>area.w)){
+        if(shrink<10)continue
+        errors.push('课程内容超出版面，请精简或拆页')
+      }
+      const start=area.y+Math.max(0,(area.h-height)/2)
+      for(const node of drawn)items.push({...node,y:start+node.y})
+      return
+    }
+  }
+  const headline=(value:string,size=style.heading,color=accent):Line=>({value,size,bold:true,color})
+  const paint={stack,rect,accent,gap:paragraphGap}
+  const body=(values:string[],size=style.body)=>values.map(value=>({value,size,color:style.bodyInk}))
+  const groupLines=(group:Group)=>[headline(group.heading),...body(group.lines)]
+  const all:Line[]=[...body(intro),...groups.flatMap(group=>[
+    {...headline(group.heading),before:paragraphGap??(caption?40:24)},
+    ...body(group.lines).map((line,index)=>({...line,before:index?(groups.length===1?paragraphGap??5:5):caption?16:9}))
+  ])]
+  const special=['cover','divider','closing'].includes(kind)
+  if((table.length||hasCode)&&special)errors.push('请切换到表格或代码版式以显示完整内容')
+  if(kind==='poster'&&pictures.length){
+    const full=deck.footer==='none'||deck.footer==='page'
+    gallery(box(0,0,1280,full?720:628))
+    return
+  }
+  if(kind==='poster'||kind==='plate'&&!pictures.length&&!all.length)errors.push('请补齐原稿配图')
+  if(special)fit(picture('background'),box(0,0,1280,720))
+  fit(picture('logo'),kind==='cover'?box(1108,47,82,40):box(1110,24,86,40))
+  if(kind==='cover'){
+    fit(pictures.at(-1),box(755,96,455,455))
+    if(pictures.length>1)fit(pictures[0],box(957,deck.footer==='source'||deck.footer==='ruled'?550:590,233,82))
+    drawCoverText(paint,page.title,intro,[...groups.flatMap(groupLines),...body(conclusion?[conclusion]:[])])
+    return
+  }
+  if(kind==='divider'||kind==='closing'){
+    const image=picture('title')??pictures[0]
+    const titleSize=Math.min(style.divider,Math.floor((image?700:width-28)/units(page.title)))
+    const content=kind==='divider'?[headline(page.title,Math.max(38,titleSize),ink),...all,...body(conclusion?[conclusion]:[])]:
+      [headline(page.title,34),...all,...conclusion.split(/<br\s*\/?>/i).map(line=>headline(line,style.discussion,ink))]
+    stack(content,box(margin,134,image?725:width,420),false,22)
+    fit(image,box(841,139,342,381))
+    return
+  }
+  const paired=kind==='context'&&groups.length===2&&!intro.length
+  const takeaway=conclusion.split(/<br\s*\/?>/i).map(line=>headline(line,paired?31:style.conclusion,ink))
+  const illustratedTable=table.length>0&&pictures.length===table[0].length-1&&pictures.length>1
+  const conclusionBottom=paired?615:illustratedTable&&(deck.footer==='page'||deck.footer==='none')?682:bottom
+  const reserve=conclusion?(units(conclusion)*style.conclusion>width-18||takeaway.length>1?92:62):0
+  const area=box(margin,top,width,bottom-top-reserve-10)
+  if(conclusion)stack(takeaway,box(margin,conclusionBottom-reserve-5,width,reserve),true,1)
+  if(kind==='agenda'){
+    if(groups.length||table.length||hasCode)errors.push('大纲每行一个章节，请移除小标题、表格或代码')
+    stack([headline(page.title,53,ink)],box(margin,top,340,area.h))
+    intro.forEach((line,index)=>{
+      const height=area.h/intro.length,y=top+height*index
+      fit(picture('icon',index),box(477,y+8,72,height-16))
+      stack([headline(line,33,ink)],box(572,y,622,height))
+    })
+    return
+  }
+  const icon=picture('title')
+  fit(icon,box(92,39,54,54))
+  const titleStart=92+(icon?69:0)
+  const titleEnd=keyword?820:1090
+  const title=!/^\d+\.0$/.test(section)&&(page.section||!images.length)?section+'　'+page.title:page.title
+  stack([headline(title,style.title,ink)],box(titleStart,17,titleEnd-titleStart,104))
+  if(keyword)stack([{value:keyword,color:accent,size:24,right:true}],box(810,34,258,72))
+  if(!page.body.trim()&&!pictures.length)errors.push('请填写正文')
+  function gallery(area:Box){
+    if(!pictures.length)return
+    const cols=pictures.length<=2?pictures.length:Math.ceil(Math.sqrt(pictures.length))
+    const span=area.w/cols, height=area.h/Math.ceil(pictures.length/cols)
+    pictures.forEach((pic,index)=>fit(pic,box(area.x+index%cols*span+6,area.y+Math.floor(index/cols)*height+6,span-12,height-12)))
+  }
+  if(table.length){
+    if(all.length||code.length)errors.push('表格页请将补充说明标为独立结论')
+    const icons=illustratedTable
+    const side=!!pictures.length&&!icons
+    const inset=side?Math.round(area.w*.31):0
+    const tableArea=icons?box(92,216,1096,Math.min(376,conclusionBottom-reserve-226)):
+      box(margin+inset,top,width-inset,area.h)
+    const node=tableNode(table,tableArea,style.table,accent,style.bodyInk,wash,errors,icons)
+    if(node){
+      items.push(node)
+      if(side)gallery(box(margin,top,inset-24,area.h))
+      if(icons){
+        let left=node.x+node.widths[0]
+        pictures.forEach((pic,index)=>{
+          fit(pic,box(left,node.y-105,node.widths[index+1],104))
+          left+=node.widths[index+1]
+        })
+      }
+    }
+    return
+  }
+  if(hasCode){
+    drawCode(paint,caption,code,page.course?.highlight,area)
+    const lift=pictures.length?96:0
+    if(lift)gallery(box(92,top,436,lift))
+    stack(all,box(92,top+lift,436,area.h-lift-(caption?22:0)),false,paragraphGap??10)
+    return
+  }
+  if(paired){drawContext(paint,groups);return}
+  if(kind==='summary'&&groups.length===5&&!intro.length){
+    const [first,model,execute,govern,last]=groups
+    const [result,...extra]=last.lines
+    for(const [index,group] of [first,{...last,lines:[result??'']}].entries()){
+      const left=index?965:57
+      fit(pictures[index],box(left,219,255,145))
+      stack(groupLines(group),box(left,364,255,118),true)
+    }
+    stack([headline(model.heading,27),...body(model.lines,24)],box(322,109,636,86),true,1)
+    stack([headline('↕',31)],box(580,192,120,44),true)
+    rect(box(346,240,588,252),wash)
+    stack([headline(extra[0]??'',29,ink)],box(350,243,580,53),true)
+    for(const [index,group] of [execute,govern].entries()){
+      stack([headline(group.heading,28),...body(group.lines,24)],box(351+index*289,297,287,182),true,5)
+      stack([headline('→',37)],box(index?932:293,322,55,58),true)
+    }
+    stack(extra.slice(1).map(line=>headline(line,24)),box(322,493,636,area.h+top-493),true)
+    return
+  }
+  const illustrated=pictures.length===groups.length&&groups.length>1&&kind==='columns'
+  if(pictures.length===2&&!groups.length&&intro.length===2){
+    for(const [index,pic] of pictures.entries()){
+      const left=margin+index*(width/2+10)
+      fit(pic,box(left,top,width/2-10,area.h-80))
+      stack(body([intro[index]],24),box(left,top+area.h-78,width/2-10,78),true)
+    }
+    return
+  }
+  if(pictures.length&&!illustrated){
+    const imageWidth=all.length?Math.round(width*(pictures[0].ratio<1.12 ? .39 : .57)):width
+    gallery(box(margin,top,imageWidth,area.h))
+    const left=margin+imageWidth+34
+    if(groups.length>1&&!intro.length&&paragraphGap===undefined){
+      const height=area.h/groups.length
+      groups.forEach((group,index)=>stack(groupLines(group),box(left,top+height*index,width-imageWidth-34,height),false,5))
+    }else if(all.length)stack(all,box(left,top,width-imageWidth-34,area.h),false,paragraphGap??11)
+    return
+  }
+  if(kind!=='text'&&groups.length>=2&&!intro.length){
+    if(groups.length>9){errors.push('分栏过多，请拆页');return}
+    const cols=groups.length===4?2:Math.min(groups.length,3)
+    const count=Math.ceil(groups.length/cols)
+    const span=width/cols
+    const branching=['cycle','branch'].includes(kind)&&groups.length===6
+    const height=(area.h-(branching?64:0))/count
+    const link=(value:string,x:number,y:number)=>stack([headline(value,35)],box(x-26,y-26,52,52),true)
+    for(const [index,group] of groups.entries()){
+      const row=Math.floor(index/cols),column=index%cols
+      const left=margin+column*span,y=top+height*row+(branching&&row?64:0)
+      const image=picture('icon',index)??pictures[index]
+      const lift=image?height*.47:0
+      fit(image,box(left+16,y+6,span-32,lift-10))
+      const center=!!image||branching||kind==='flow'
+      const padding=branching?31:12
+      const lines=groupLines(group)
+      if(!branching&&group.lines.length){
+        const widest=Math.max(...group.lines.map(line=>units(line.replace(/\*\*/g,''))))
+        const fitSize=Math.floor((span-2*padding)/(widest+.5))
+        if(fitSize>=style.small)for(const line of lines.slice(1))line.size=Math.min(style.body,fitSize)
+      }
+      stack(lines,box(left+padding,y+lift,span-2*padding,height-lift),center,paragraphGap??8)
+      if(column<cols-1&&(kind==='flow'||branching&&!row))link('→',left+span,y+height*(image ? .25 : .48))
+    }
+    if(branching){
+      const mid=top+height+32
+      if(kind==='cycle'){
+        link('↑',margin+span*.5,mid)
+        link('↓',margin+span*1.5,mid)
+        link('←',margin+span,mid+32+height/2)
+        link('→',margin+span*2,mid+32+height/2)
+      }else{
+        rect(box(margin+span*.5,mid-16,2*span,2),accent)
+        rect(box(margin+span*2.5,mid-48,2,34),accent)
+        for(const column of [0,1,2])link('↓',margin+span*(column+.5),mid+6)
+      }
+    }
+    return
+  }
+  stack(all,area,false,paragraphGap??16)
+}

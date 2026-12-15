@@ -105,10 +105,16 @@ test('追问与独立核查都走原生 Agent，追问长度有硬上限',async 
 test('0.3 连接身份来自宿主，非所有者不能管理凭据或更换页面关联',async t=>{
   const host=harness(t)
   const peer={principal:{kind:'guest'}}
-  for(const op of ['speech-forget','speech-status','studio-focus','research','import']){
+  for(const op of ['speech-forget','speech-status','studio-focus','studio-command','studio-result','research','import','export-pdf']){
     assert.equal((await host.request({owner:true},op,peer)).status,403)
   }
   assert.equal((await host.request({},'speech-status',{principal:{kind:'owner'}})).status,200)
+})
+
+test('PDF 转换拒绝无效的文件，不启动 PowerPoint',async t=>{
+  const result=await harness(t).request({name:'demo.pptx'},'export-pdf')
+  assert.equal(result.status,400)
+  assert.match(result.body.error,/无效的 PPTX/)
 })
 
 test('新宿主使用 DSH 鉴权，访问者只能读取公共界面资源',async t=>{
@@ -127,6 +133,9 @@ test('新宿主使用 DSH 鉴权，访问者只能读取公共界面资源',asyn
   assert.equal(css.status,200)
   assert.equal(css.headers['content-type'],'text/css')
   assert.match(css.body.toString(),/coach-styles-loaded/)
+  const pdfExport=await asset('pdf-export.js')
+  assert.equal(pdfExport.status,200)
+  assert.match(pdfExport.body.toString(),/renderImagePdf/)
   assert.equal((await asset('import-powerpoint.ps1')).status,403)
   assert.equal((await asset('host.cjs')).status,403)
 })

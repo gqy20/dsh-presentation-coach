@@ -8,7 +8,7 @@ import { isAllowed, unexpectedFiles } from '../scripts/package-files.mjs';
 test('白名单放行发布资源，拒绝源码、凭据与未知产物', () => {
   for (const name of ['package.json', 'index.js', 'definitions.json', 'docs/DETAIL.md',
     'locale/zh.json', 'host/reports.mjs', 'host/feedback.mjs', 'host/export-slides.ps1',
-    'workspace-assets/client.js', 'workspace-assets/host.cjs', 'workspace-assets/client.css'])
+    'workspace-assets/client.js', 'workspace-assets/host.cjs', 'workspace-assets/client.css','workspace-assets/pdf-export.js'])
     assert.ok(isAllowed(name), name);
   for (const name of ['src/workspace/host.ts', 'docs/DESIGN.md', 'docs/ROADMAP.md',
     '.env', 'client.js', 'host/secret.txt', 'workspace-assets/client.js.map',

@@ -9,7 +9,7 @@ import { api, listen } from './transport'
 import { read, save, stamp, type Line, type Report } from './storage'
 import { checkReport, reportFormat } from './formats'
 import { Slide, draftSlides, openPdf, openSavedDeck, type SlideDocument } from './slides'
-import { Progress, useSessionWork } from './progress'
+import { Feedback, useSessionWork } from './progress'
 import { Icon } from '../studio/Tools'
 import { Home, Timer, Hints } from './Home'
 import { Studio } from '../studio/Studio'
@@ -486,8 +486,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
       if (!locked && !pane) selectDeck(event.dataTransfer.files[0])
     }}>
     <Hints/>
-    <Progress text={operation}/>
-    {error && <p role="alert">{error}</p>}
+    <Feedback progress={operation} error={error} dismiss={()=>setError('')}/>
     {pane === 'history' && <Review initialId={reviewId} entries={history} currentId={report.current?.id}
       current={pdf ? {linked:!!studio,pdf, lines, audio:audioUrl, snapshot:liveRecording.current} : undefined} locked={locked}
       canStop={canStop} stop={busy ? () => void stop.current?.() : undefined} onReturn={leaveReview}

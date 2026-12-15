@@ -17,6 +17,12 @@ export const inject = ['webServer', 'credentials', 'agents', 'tools', 'agentDefa
 export function apply(ctx) {
   log.info('plugin', 'started', { version, pid: process.pid })
   const { bridge } = workspace.apply(ctx, log)
+  ctx.inject?.(['fs','workingDirectory'], scope => {
+    scope.effect(() => {
+      bridge.workspace = scope
+      return () => { if (bridge.workspace === scope) bridge.workspace = undefined }
+    }, 'dsh-presentation-coach: course files')
+  })
   ctx.effect(() => applyDefinitions(ctx, log), 'dsh-presentation-coach: definitions')
   ctx.effect(() => applyHost(ctx, log), 'dsh-presentation-coach: powerpoint routes')
   ctx.effect(() => applyReports(ctx, log), 'dsh-presentation-coach: saved report routes')

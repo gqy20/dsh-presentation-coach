@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { importSlides } from './powerpoint'
+import { convertSlides } from './powerpoint'
 import { questionLimit } from './definitions'
 import WebSocket from 'ws'
 import { evaluate, validateSources } from './evidence'
@@ -209,6 +209,7 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger) {
   const sessions = new Map<string, Recognition>()
   const assets: Record<string, [string, string]> = {
     'studio.js':['studio.js','text/javascript'],
+    'pdf-export.js':['pdf-export.js','text/javascript'],
     'pdf.js': ['pdf.js', 'text/javascript'], 'client.css': ['client.css', 'text/css'],
     'worker.mjs': ['worker.mjs', 'text/javascript'], 'capture.js': ['capture.js', 'text/javascript'],
   }
@@ -221,6 +222,7 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger) {
     }, 30000)
     return () => {
       clearInterval(timer)
+      bridge.commands.close()
       for (const s of sessions.values()) s.fail('插件已卸载')
       log.debug('speech', 'sessions disposed', { count: sessions.size })
       sessions.clear()
@@ -266,11 +268,19 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger) {
         reqLog.warn('route', 'rejected', { reason: 'origin or method' })
         json({ error: '需要从插件工作区操作' }, 403); return
       }
+      if(op==='studio-command'||op==='studio-result'){
+        const {sessionId,id,error,status}=JSON.parse((await body(req,8192)).toString())
+        if(typeof sessionId!=='string'||!sessionId||sessionId.length>256)throw Error('会话无效')
+        if(op==='studio-command')json({command:bridge.commands.take(sessionId)})
+        else json({ok:bridge.commands.reply(sessionId,id,typeof error==='string'?error.slice(0,800):undefined,
+          typeof status==='string'?status.slice(0,200):undefined)})
+        return
+      }
       if(op==='studio-focus'){
         if(!ctx.on||!ctx.tools?.guard)throw Error('当前宿主不支持原生改稿')
-        const input = JSON.parse((await body(req,384*1024)).toString())
+        const input = JSON.parse((await body(req,10*1024*1024)).toString())
         const result = bridge.focus(input)
-        reqLog.info('studio', 'focus', {
+        if(input.target||input.clear)reqLog.debug('studio', 'focus', {
           linked: result.linked,
           clear: !!input.clear,
           reason: 'reason' in result ? result.reason : undefined,
@@ -280,15 +290,24 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger) {
         json(result)
         return
       }
+      if (op === 'export-pdf') {
+        const bytes=await body(req,256*1024*1024)
+        if(bytes.length<4||bytes.readUInt32LE(0)!==0x04034b50)throw Error('无效的 PPTX 文件')
+        const {pdf}=await convertSlides(bytes,'pptx',true)
+        reqLog.info('render','pdf exported',{bytes:pdf.length,durationMs:Date.now()-started})
+        res.writeHead(200,{'content-type':'application/pdf','cache-control':'no-store','x-coach-request-id':requestId})
+        res.end(pdf)
+        return
+      }
       if (op === 'import') {
         const bytes = await body(req, 256 * 1024 * 1024)
-        const result = await importSlides(bytes, url.searchParams.get('format'))
+        const result = await convertSlides(bytes, url.searchParams.get('format'))
         reqLog.info('import', 'completed', {
           format: url.searchParams.get('format'),
           bytes: bytes.byteLength,
           notes: result.notes.length,
         })
-        json(result)
+        json({pdf:result.pdf.toString('base64'),notes:result.notes})
         return
       }
       if (op === 'speech-status') {

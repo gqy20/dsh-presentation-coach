@@ -1,4 +1,5 @@
 [data-presentation-coach] {
+  position: relative;
   --coach-styles-loaded: 1;
   --coach-control: 9px;
   --coach-group: 12px;
@@ -23,8 +24,28 @@
 
 @scope ([data-presentation-coach]) {
   * { box-sizing: border-box; }
-  .coach-progress { display:flex; align-items:center; gap:12px; flex:none; padding:6px 14px; color:#295746; font-size:13px; background:#eff7f3; }
-  .coach-progress progress { flex:1; min-width:30px; height:6px; accent-color:#28614e; }
+  .coach-feedback {
+    position:absolute; z-index:2; inset-inline:0; bottom:14px; margin:0 auto;
+    display:flex; align-items:center; gap:9px; width:fit-content; max-width:min(480px,calc(100% - 24px));
+    padding:7px 13px; border-radius:var(--coach-group); color:white; background:#203d35;
+    box-shadow:0 3px 14px #122b2526; font-size:13px; line-height:1.5; overflow-wrap:anywhere;
+  }
+  .coach-feedback[role=status] { pointer-events:none }
+  .coach-feedback i {
+    width:13px; height:13px; flex:none; border:2px solid #ffffff55; border-top-color:white;
+    border-radius:50%; animation:coach-spin .8s linear infinite;
+  }
+  @media(prefers-reduced-motion:reduce){.coach-feedback i{animation:none}}
+  .coach-feedback[role=alert] {
+    margin:0 auto; padding:6px 8px 6px 13px; color:#873e1d; background:#fff6ed; border:1px solid #e9c8ae;
+  }
+  .coach-feedback[role=alert] span { min-width:0; max-height:22cqh; overflow:auto }
+  .coach-feedback[role=alert] button {
+    flex:none; height:28px; min-width:28px; padding:0 6px; background:transparent; color:inherit;
+    font-size:13px; font-weight:600; border:0; border-radius:6px; cursor:pointer;
+  }
+  .coach-feedback[role=alert] button:enabled:hover { background:#f6e4d4 }
+  .coach-feedback[role=alert] button[aria-label] { font-size:18px }
   main { max-width: 1440px; margin: auto; padding: 0 clamp(16px, 3cqw, 42px) 32px; }
   .presenting {
     --coach-footer: clamp(144px, 25cqh, 236px);
@@ -38,7 +59,6 @@
   .presenter > .toolbar { flex:none; gap:16px; }
   .toolbar audio { width:min(33cqw, 320px); height:32px; flex:none; }
   .title button { flex:none; color:var(--coach-muted); }
-  .presenting > [role=alert] { max-height:15cqh; overflow:auto; overflow-wrap:anywhere; }
   h1, h2, p, blockquote { margin: 0; }
   h1, h2, article strong { font-weight: 600; }
   :focus-visible { outline: 2px solid var(--coach-accent); outline-offset: 2px; }

@@ -1,0 +1,189 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {build} from 'esbuild'
+import {renderPptx} from '../workspace-assets/studio.js'
+
+const bundle=await build({stdin:{resolveDir:process.cwd(),contents:[
+  "export * from './src/studio/model'",
+  "export * from './src/studio/layout'",
+  "export * from './src/studio/geometry'",
+  "export * from './src/studio/actions'",
+  "export * from './src/pptx/zip'",
+].join('\n')},platform:'node',format:'esm',bundle:true,write:false,plugins:[{
+  name:'without-database',setup(builder){
+    builder.onResolve({filter:/^\.\/library$/},()=>({path:'library',namespace:'mock'}))
+    builder.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:'export function storeProject(){throw Error()}'}))
+  }
+}]})
+const {layout,drawables,parseBackup,markdown,parseMarkdown,fromCourse,assetPath,courseFolders,readProject,createPlanner,ZipArchive}=
+  await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
+const page=(body,type='reference')=>'<!-- L2-P04 S0 '+type+' | 1min | 来源: 测试 -->\n## 1.1 演示\n'+body
+const data='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGBbnRc7QAAAABJRU5ErkJggg=='
+const xmlOf=async deck=>ZipArchive.open(await renderPptx(deck)).text('ppt/slides/slide1.xml')
+
+test('课程封面按课次、主标题、中英副标题分别设色和选字',async()=>{
+  const deck=fromCourse(page('## Harness 的设计原理\n## 执行与治理','cover').replace('1.1 演示','第七课　智能体运行架构'),'')
+  const items=layout(deck,0).items
+  assert.equal(items.find(node=>node.value==='第七课').color,'A54E23')
+  assert.equal(items.find(node=>node.value==='执行与治理').font,'Noto Serif SC')
+  const title=items.find(node=>node.value==='Harness 的设计原理')
+  assert.deepEqual(title.runs.map(run=>run.font),['Georgia','思源黑体 CN'])
+  const xml=await xmlOf(deck)
+  for(const font of ['Noto Serif SC','Georgia','思源黑体 CN'])assert.ok(xml.includes(font))
+  assert.match(xml,/val="A54E23"/)
+  assert.match(xml,/<a:latin typeface="Georgia"[^>]*\/><a:ea typeface="思源黑体 CN"/)
+  assert.doesNotMatch(xml,/<a:ea typeface="Georgia"/)
+})
+
+test('记录对照的字段与值分列，对应行居中对齐，强调字段留在面板中',async()=>{
+  const deck=fromCourse(page('<!-- _class: comparison context -->\n### 会话记录\n记录甲<br>记录乙\n### 本轮上下文\n对象　段落<br>**可用依据　原文**','comparison'),'')
+  assert.equal(deck.pages[0].course.kind,'context')
+  const {items,errors}=layout(deck,0)
+  assert.deepEqual(errors,[])
+  const at=value=>items.find(node=>node.value===value)
+  assert.equal(at('对象').x,at('可用依据').x)
+  assert.ok(at('对象').x<at('段落').x)
+  assert.equal(at('段落').y,at('记录甲').y)
+  assert.equal(at('原文').bold,true)
+  assert.doesNotMatch(await xmlOf(deck),/\*\*/)
+})
+
+test('Markdown 行内代码、围栏、缩进、空行及高亮行号保持原意',async()=>{
+  const body='输入 \x60<br>\x60 和 \x60**.md\x60\n<!-- highlight: 3 -->\n\x60\x60\x60md\n---\n\n  - "analysis/**/*.py"\n\x60\x60\x60'
+  for(const deck of [fromCourse(page(body),''),parseMarkdown('## 示例\n'+body)]){
+    const {items,errors}=layout(deck,0)
+    assert.deepEqual(errors,[])
+    const at=value=>items.find(node=>node.value===value)
+    assert.equal(at('输入 <br> 和 **.md').runs[1].font,'Consolas')
+    assert.ok(at('Markdown'))
+    assert.equal(at('  - "analysis/**/*.py"').bold,true)
+    assert.equal(at('2').y-at('1').y,at('3').y-at('2').y)
+    assert.equal(parseMarkdown(markdown(deck)).pages[0].course.highlight,3)
+    assert.match(await xmlOf(deck),/  - &quot;analysis\/\*\*\/\*\.py&quot;|  - "analysis\/\*\*\/\*\.py"/)
+  }
+})
+
+test('段距按磅保存，分组间距独立于组内换行，支持零段距',()=>{
+  const deck=fromCourse(page('### 甲\n第一行<br>第二行\n### 乙\n第三行'),'')
+  deck.pages[0].course.kind='text'
+  const distance=gap=>{
+    deck.pages[0].paragraphGap=gap
+    const {items}=layout(deck,0)
+    const y=value=>items.find(node=>node.value===value).y
+    assert.deepEqual(parseMarkdown(markdown(deck)),deck)
+    return [y('乙')-y('甲'),y('第二行')-y('第一行')]
+  }
+  const tight=distance(0),loose=distance(18)
+  assert.equal(loose[0]-tight[0],24)
+  assert.equal(loose[1],tight[1])
+  deck.pages[0].paragraphGap=-1
+  assert.throws(()=>parseBackup(JSON.stringify(deck)),/段距/)
+})
+
+test('图标、表头和内容共用列中心线，并在原生表格中居中',async()=>{
+  const deck=fromCourse(page('![](a.png) ![](b.png)\n| 项目 | Git | Agent |\n|---|---|---|\n| 操作前 | pre-commit 检查待提交的改动 | 核查 |'),'')
+  deck.assets={'a.png':{ratio:1,data},'b.png':{ratio:1.3,data}}
+  const {items}=layout(deck,0)
+  const icons=items.filter(node=>node.kind==='image')
+  const center=node=>node.x+node.w/2
+  for(const [i,label] of ['Git','Agent','pre-commit 检查待提交的改动','核查'].entries()){
+    const cell=drawables(items).find(node=>node.value===label)
+    assert.equal(cell.align,'center')
+    assert.ok(Math.abs(center(cell)-center(icons[i%2]))<.01)
+  }
+  assert.equal((await xmlOf(deck)).match(/<a:pPr [^>]*algn="ctr"/g).length,4)
+})
+
+test('课程按小标题分栏，保留换行、行内加粗与独立结论，编辑后立即重排',async()=>{
+  const deck=fromCourse(page('### 甲\n原文**重点**<br>新行\n### 乙\n**材料**\n**本页结论**'),'')
+  const sheet=layout(deck,0)
+  const text=value=>sheet.items.find(item=>item.value===value)
+  assert.equal(deck.pages[0].course.kind,'columns')
+  assert.ok(text('甲').x<text('乙').x)
+  assert.ok(text('新行').y>text('原文重点').y)
+  assert.equal(text('原文重点').runs[1].bold,true)
+  assert.equal(text('本页结论').align,'center')
+  assert.equal(text('材料').align,undefined)
+  const xml=await xmlOf(deck)
+  assert.doesNotMatch(xml,/\*\*|###|<br>/)
+  deck.pages[0].body='### 甲\n改后\n### 乙\n内容'
+  assert.doesNotMatch(await xmlOf(deck),/原文重点|本页结论/)
+  assert.deepEqual(parseMarkdown(markdown(deck)),deck)
+})
+
+test('原生表格复用预览的行数和列数，拒绝错列与溢出',async()=>{
+  const deck=fromCourse(page('| 项目 | 时间 | 结果 |\n|---|---|---|\n| 核查 | 1 | A & B |\n**结论**','matrix'),'')
+  const table=layout(deck,0).items.find(node=>node.kind==='table')
+  assert.equal(table.heights.length,2)
+  assert.equal(table.widths.length,3)
+  const cells=drawables([table]).filter(item=>item.kind==='text')
+  assert.deepEqual(cells.map(item=>item.value),['项目','时间','结果','核查','1','A & B'])
+  assert.equal(cells[0].x,cells[3].x)
+  assert.ok(cells[3].y>cells[0].y)
+  const xml=await xmlOf(deck)
+  assert.match(xml,/<a:tbl>/)
+  assert.equal(xml.match(/<a:tc>/g).length,6)
+  assert.match(xml,/A &amp; B/)
+  deck.pages[0].body+=' \n| 少一列 | 2 |'
+  await assert.rejects(renderPptx(deck),/表格/)
+  deck.pages[0].body='| 长文 | '+ '字'.repeat(500)+' |'
+  await assert.rejects(renderPptx(deck),/表格/)
+})
+
+test('仅允许选定根目录中的素材，目录层级和同名文件不串课',async()=>{
+  assert.equal(assetPath('alpha','../assets/logo.png'),'assets/logo.png')
+  assert.equal(assetPath('alpha','../beta/assets/chart.svg'),'beta/assets/chart.svg')
+  assert.equal(assetPath('alpha','assets/chart.svg'),'alpha/assets/chart.svg')
+  assert.equal(assetPath('..','assets/chart.svg'),undefined)
+  for(const ref of ['../../assets/private.png','/assets/test.png','https://site/logo.png','assets/../private/chart.svg',
+    'assets/..\\private.png','assets/%2e%2e/private.png','assets/x.svg?x=1','assets/file.js'])assert.equal(assetPath('alpha',ref),undefined)
+  assert.equal(assetPath('','../assets/logo.png'),undefined)
+  const files=['alpha','beta'].map(folder=>Object.assign(new File([page(folder)],'slides.md'),{webkitRelativePath:'root/'+folder+'/slides.md'}))
+  assert.deepEqual(courseFolders(files),['alpha','beta'])
+  assert.equal((await readProject(files,'beta')).pages[0].body,'beta')
+  assert.deepEqual(courseFolders([...files,new File([''],'slides.md')]),[])
+})
+
+test('三栏图文、循环与判断流程由结构决定，可换主题，不依赖特定片号',()=>{
+  const content=Array.from({length:6},(_,index)=>'### 组'+index+'\n说明').join('\n')
+  const cases=[
+    ['stages','columns',[]],['feedback','flow',['→']],
+    ['goalCycle','cycle',['→','↑','↓','←']],['judgement','branch',['→','↓']]
+  ]
+  for(const [name,kind,arrows] of cases){
+    const deck=fromCourse(page('<!-- _class: teaching workshop-'+name+' -->\n'+content+'\n**要点**'),'')
+    assert.equal(deck.pages[0].course.kind,kind)
+    const sheet=layout({...deck,theme:'indigo'},0)
+    assert.deepEqual(sheet.errors,[])
+    assert.ok(sheet.items.some(item=>item.color==='354D95'))
+    for(const arrow of arrows)assert.ok(sheet.items.some(item=>item.value===arrow))
+    assert.ok(sheet.items.every(item=>item.x>=0&&item.y>=0&&item.x+item.w<=1280&&item.y+item.h<=720))
+  }
+})
+
+test('课程图像按引用加载，缓存随素材变化，JSON 保存图片而 Markdown 只保存引用',async()=>{
+  const deck=fromCourse(page('![](assets/a.png) ![](assets/b.svg)\n**图示**','plate'),'')
+  const plan=createPlanner()
+  assert.ok(plan(deck).errors.length)
+  deck.assets={'assets/a.png':{ratio:1,data},'assets/b.svg':{ratio:1,data}}
+  assert.deepEqual(plan(deck).errors,[])
+  const images=plan(deck).sheets[0].items.filter(node=>node.kind==='image')
+  assert.equal(images.length,2)
+  assert.ok(images[0].x+images[0].w<=images[1].x)
+  const restored=parseBackup(JSON.stringify(deck))
+  assert.equal(restored.assets['assets/b.svg'].data,data)
+  assert.equal((await xmlOf(restored)).match(/<p:pic>/g).length,2)
+  assert.deepEqual(parseMarkdown(markdown(deck)).pages,deck.pages)
+  assert.doesNotMatch(markdown(deck),/base64/)
+  deck.assets['assets/b.svg'].data='data:image/svg+xml;base64,AA=='
+  assert.throws(()=>parseBackup(JSON.stringify(deck)),/PNG/)
+})
+
+test('一般 Markdown 的围栏保留代码和分页符，代码字体与表格生效',async()=>{
+  const deck=parseMarkdown('## 规则\n\x60\x60\x60text\n---\n## 代码\n  - test\n\x60\x60\x60\n## 表格\n| A | B |\n|---|---|\n| 1 | 2 |')
+  assert.equal(deck.pages.length,2)
+  assert.equal(deck.pages[0].course.kind,'code')
+  assert.equal(deck.pages[1].course.kind,'table')
+  assert.match(await xmlOf(deck),/Consolas/)
+  assert.match(await xmlOf(deck),/  - test/)
+})

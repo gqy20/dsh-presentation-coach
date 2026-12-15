@@ -1,32 +1,11 @@
-import { numbers, sectionPattern, lines, noteSeconds, type Deck } from './model'
+import { footerOf, numbers, sectionPattern, lines, noteSeconds, type Deck } from './model'
 
 // Same 1280×720 coordinate space and academic palette as Harness Lab courses/pptx/spec.json.
 // All geometry, including wrapping, is shared by the SVG and editable PPTX painters.
-export type Element =
-  | {kind:'text';x:number;y:number;w:number;h:number;value:string;size:number;color:string;bold:boolean}
-  | {kind:'rect';x:number;y:number;w:number;h:number;color:string}
-  | {kind:'image';x:number;y:number;w:number;h:number;data:string}
-const palettes={
-  jade:['006A70','E1EBEA','173D41','479FA1'],
-  indigo:['354D95','E9EDFA','182752','6379B5']
-}
-const ink='192E33', muted='50666A'
-function units(s:string) {
-  return Array.from(s).reduce((sum,c)=>sum+(/[^\x00-\x7f]/u.test(c)?1.04:/[MW@%]/.test(c)?.94:/[il.,' ]/.test(c)?.36:.64),0)
-}
-function wrap(s:string, width:number, size:number) {
-  const result:string[]=[]
-  let buffer=''
-  for(const token of s.match(/\d+(?:\.\d+)?\s?(?:次|个|组|例|页|种|人|年|月|天|秒|%|％)|[a-zA-Z0-9]+(?:[.-][a-zA-Z0-9]+)*|./gu)??[]){
-    if(buffer && units(buffer+token)*size>width && !/^[，。；：、？！）》]/.test(token)){
-      result.push(buffer.trim())
-      buffer=''
-    }
-    buffer+=token
-  }
-  if(buffer.trim()) result.push(buffer.trim())
-  return result
-}
+import { palettes, typography, units, wrap, type Element } from './geometry'
+import { drawCourse } from './course-layout'
+export type {Element} from './geometry'
+const {ink,muted}=typography
 export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
   const p=deck.pages[index], [accent,wash,dark,light]=palettes[deck.theme]
   const items:Element[]=[], errors:string[]=[], warnings:string[]=[]
@@ -50,9 +29,11 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
   if(!p.title.trim())errors.push('请填写标题')
   if(!Number.isInteger(p.seconds)||p.seconds<1||p.seconds>3600)errors.push('预计时长应在 1 至 3600 秒之间')
   if(p.notes.trim() && noteSeconds(p)>p.seconds)warnings.push('讲稿预计超时 '+(noteSeconds(p)-p.seconds)+' 秒')
-  if(p.picture && p.layout!=='figure')warnings.push('此版式不会导出配图')
+  if(p.picture && p.layout!=='figure'&&!(p.layout==='course'&&['poster','plate'].includes(p.course?.kind??'')))warnings.push('此版式不会导出配图')
   rect(0,0,1280,720,'FFFFFF')
-  if(p.layout==='cover'){
+  if(p.layout==='course'){
+    drawCourse(deck,p,section,items,errors,warnings)
+  }else if(p.layout==='cover'){
     rect(0,0,1280,720,dark)
     const labelX=76+Math.ceil(units(section)*40)+24
     label(section,76,61,labelX-76,40,'8CDED4',true)
@@ -61,7 +42,7 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
     let y=Math.max(406,bottom+26)
     for(const text of body){
       if(y>558){errors.push('封面副标题过长');break}
-      y+=block(text,76,y,1100,30,Math.max(1,Math.floor((601-y)/41)),'E1EBEA')+8
+      y+=block(text,76,y,1100,30,Math.max(1,Math.floor((601-y)/41)),'E1EBEA')+(p.paragraphGap??6)/.75
     }
   }else{
     rect(68,59,9,50,accent)
@@ -98,7 +79,8 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
       // First reduce the vertical gaps, then use a smaller body size for dense source pages.
       // If no readable option fits we reject the export, without shortening the source.
       const options=fig?[[26,23],[25,14],[24,9]]:[[32,27],[32,16],[30,14],[28,10],[26,8],[24,6]]
-      const measure=([size,gap]:number[])=>{
+      const measure=([size,defaultGap]:number[])=>{
+        const gap=p.paragraphGap===undefined?defaultGap:p.paragraphGap/.75
         const pitch=Math.round(size*1.38)
         const groups=body.map(t=>wrap(t,w-85-size*.85,size))
         return {size,pitch,groups,gap,height:groups.reduce((n,g)=>n+g.length*pitch+gap,0)-gap}
@@ -121,30 +103,38 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
     }
   }
   const color=p.layout==='cover'?'B7E3DF':muted
-  rect(68,637,1144,2,p.layout==='cover'?light:wash)
-  const footer=p.source.trim() || (p.layout==='cover'?'':deck.name)
-  block(footer,70,651,1040,17,2,color)
-  label(page+' / '+String(deck.pages.length).padStart(2,'0'),1118,656,98,19,color,true)
+  const footer=footerOf(deck)
+  if(footer==='ruled')rect(68,637,1144,2,p.layout==='cover'?light:wash)
+  if(footer==='ruled'||footer==='source'){
+    block(p.source.trim() || (footer==='ruled'&&p.layout!=='cover'?deck.name:''),70,651,1040,17,2,color)
+  }
+  if(footer==='page'&&!(p.layout==='course'&&['cover','poster'].includes(p.course?.kind??'')))
+    label(String(index+1),1170,656,66,typography.page,color)
+  if(footer==='ruled'||footer==='source')label(page+' / '+String(deck.pages.length).padStart(2,'0'),1118,656,98,19,color,true)
   return {items,errors:[...new Set(errors)],warnings}
 }
 export type Sheet=ReturnType<typeof layout>
 
+function layoutKey(deck:Deck,index:number,section:string){
+  return [index,deck.pages.length,section,deck.theme,footerOf(deck),deck.name].join('/')
+}
+
 // Keep a single editor's immutable page results. Off-screen pages do not
 // participate in an edit, even if numbering or the theme changed globally.
 export function draftPlanner(draw=layout){
-  const cache=new Map<string,{page:Deck['pages'][number];key:string;sheet:Sheet}>()
+  const cache=new Map<string,{page:Deck['pages'][number];assets:Deck['assets'];key:string;sheet:Sheet}>()
   function inspect(deck:Deck,active:number,full=false){
     const sections=numbers(deck)
     const ids=new Set(deck.pages.map(p=>p.id))
     for(const id of cache.keys())if(!ids.has(id))cache.delete(id)
     const results=deck.pages.map((page,i)=>{
-      const key=[i,deck.pages.length,sections[i],deck.theme,deck.name].join('/')
+      const key=layoutKey(deck,i,sections[i])
       const previous=cache.get(page.id)
-      const valid=previous?.page===page && previous.key===key
+      const valid=previous?.page===page && previous.key===key && previous.assets===deck.assets
       if(!full && valid)return {sheet:previous.sheet,pending:false}
       if(!full && i!==active)return {sheet:previous?.sheet,pending:true}
       const sheet=draw(deck,i,sections[i])
-      cache.set(page.id,{page,key,sheet})
+      cache.set(page.id,{page,assets:deck.assets,key,sheet})
       return {sheet,pending:false}
     })
     const errors=results.flatMap(({sheet,pending},i)=>pending?[]:
@@ -155,15 +145,15 @@ export function draftPlanner(draw=layout){
 }
 
 export function createPlanner(){
-  const cache=new WeakMap<Deck['pages'][number],{key:string;sheet:Sheet}>()
+  const cache=new WeakMap<Deck['pages'][number],{assets:Deck['assets'];key:string;sheet:Sheet}>()
   return (deck:Deck)=>{
     const sections=numbers(deck)
     const sheets=deck.pages.map((page,i)=>{
-      const key=[i,deck.pages.length,sections[i],deck.theme,deck.name].join('/')
+      const key=layoutKey(deck,i,sections[i])
       const hit=cache.get(page)
-      if(hit?.key===key)return hit.sheet
+      if(hit?.key===key&&hit.assets===deck.assets)return hit.sheet
       const sheet=layout(deck,i,sections[i])
-      cache.set(page,{key,sheet})
+      cache.set(page,{assets:deck.assets,key,sheet})
       return sheet
     })
     return {sections,sheets,errors:problems(deck,sheets)}

@@ -76,7 +76,8 @@ for(const fixture of fixtures){
      await saved()
    }
    const start=performance.now()
-   const [dl]=await Promise.all([page.waitForEvent('download'),click('导出 PPTX')])
+   await click('导出')
+   const [dl]=await Promise.all([page.waitForEvent('download'),click('PPT')])
    exports.push(performance.now()-start)
    if(i===1)await dl.saveAs(join(dirname(out),count+'.pptx'))
    assert.equal(await dl.failure(),null)

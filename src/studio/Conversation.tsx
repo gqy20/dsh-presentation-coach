@@ -86,7 +86,9 @@ export function useConversation(session:Session|undefined, target:Selection,disa
       void send(id,{...base,target:selection,cursor,resume}).then(resp=>{
         if(disposed||current!==serial)return
         if(!resp.linked){owned=false;clear();status('other');return}
-        label={text:'PPT · '+selection.section+' · 第 '+(selection.index+1)+' 页',unlink:()=>setEnabled(false)}
+        const range=selection.scope==='all'?'整份项目 · '+selection.total+' 页':selection.scope==='selected'?
+          '选定 '+selection.snapshots?.length+' 页':selection.section+' · 第 '+(selection.index+1)+' 页'
+        label={text:'PPT · '+range,unlink:()=>setEnabled(false)}
         show(id,label);status('active');handle(resp)
       }).catch(()=>{if(!disposed && current===serial){clear();status('failed')}})
     }
@@ -116,7 +118,7 @@ export function useConversation(session:Session|undefined, target:Selection,disa
   },[id,enabled,visible,disabled,revision])
   useLayoutEffect(()=>push.current?.(identity),[id,enabled,visible,disabled,revision,identity])
   const linked=enabled&&visible&&!disabled&&state==='active'
-  const hint=disabled?'正在保存':!enabled?'关联到对话':state==='other'?'其他窗口已关联，点击断开':state==='failed'?'关联失败，点击断开后重试':linked?'解除关联。本页文字、讲稿与来源会提供给会话模型，反馈页还会附带试讲反馈。':'正在关联'
+  const hint=disabled?'关联暂停':!enabled?'关联到对话':state==='other'?'其他窗口已关联，点击断开':state==='failed'?'关联失败，点击断开后重试':linked?'解除关联。范围内的文字、讲稿与来源可供会话模型读取。':'正在关联'
   return {anchor,button:id?<button className="draft-binding" aria-pressed={linked}
     aria-label={linked?'解除页面关联':enabled?'切换页面关联':'关联到对话'}
     data-tip={hint} aria-description={hint} data-link-state={enabled&&!disabled?state:'idle'}

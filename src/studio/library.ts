@@ -1,6 +1,6 @@
 import { read, update } from '../workspace/storage'
 import { packProject, unpackProject } from '../workspace/formats'
-import { project, type Project, type Deck } from './model'
+import { checkpoint, project, type Project, type Deck } from './model'
 
 type Entry={id:string;name:string;date:number}
 const listKey='studio:index'
@@ -26,6 +26,7 @@ export async function storeProject(p:Project){
   })
   return next
 }
-export async function createProject(deck:Deck){
-  return storeProject(project(deck))
+export async function createProject(deck:Deck,reason?:string){
+  const initial=project(deck)
+  return storeProject(reason?checkpoint(initial,reason):initial)
 }

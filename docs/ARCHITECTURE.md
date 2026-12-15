@@ -54,13 +54,16 @@ flowchart LR
 
 ## 构建产物
 
+课程源稿由 `src/studio/course.ts` 按片号拆页、配对备注并提取版式和素材引用。`actions.ts` 从用户所选文件集合解析引用，解码后将图片存入项目共享的 `assets`。正文是可编辑 Markdown 子集，`course-blocks.ts` 每次重排从当前正文提取分组、强调、结论、表格和代码。`course-layout.ts` 使用 `geometry.ts` 的字体、字号、边距和主题色生成绘制元素。`Preview.tsx` 和 `export.ts` 共享元素、折行与表格尺寸，分别输出 SVG 和可编辑 PPTX。
+
 `scripts/build.mjs`（esbuild）产出，全部在 `workspace-assets/`，已整体 gitignore：
 
 | 产物 | 来源 | 用途 |
 |---|---|---|
 | `client.js` | `src/workspace/launcher.ts`（CJS，react 外部化） | 浏览器主 bundle，`wrap.mjs` 包成 Loader factory 并内联样式 |
 | `host.cjs` | `src/workspace/host.ts`（node22，ws 外部化） | 0.3 宿主路由：语音、追问、研读、导入、静态资源 |
-| `studio.js` | `src/studio/export.ts`（ESM） | 导出 PPTX 的懒加载 bundle，页面内容不经宿主 |
+| `studio.js` | `src/studio/export.ts`（ESM） | 浏览器生成可编辑 PPTX；桌面 PDF 转换前生成不含讲稿的临时 PPTX |
+| `pdf-export.js` | `src/studio/pdf-export.ts`（ESM） | Web 或桌面转换失败时按需加载，逐页绘制 2560 × 1440 画布并用 pdf-lib 合成图片版 PDF |
 | `pdf.js` / `worker.mjs` | `src/workspace/pdf-engine.ts` / pdfjs-dist | PDF 文本提取 |
 | `client.css` | workspace + studio 两份 CSS 拼接 | 随 bundle meta 安装，旧宿主由 launcher 回退 link |
 | `capture.js` | `src/workspace/capture.js` 原样复制 | AudioWorklet，16 kHz 单声道 PCM |
@@ -94,8 +97,9 @@ flowchart LR
 | `/start` `/audio` `/finish` `/events` | 同上 | 0.3 语音链路（浏览器轮询 events） |
 | `/question` `/research` | 同上 | 追问、研读与独立核查（DSH 默认 agents） |
 | `/speech-status` `/speech-verify` `/speech-forget` | 同上 | 凭据验证与遗忘，密钥不回传 |
-| `/studio-focus` | 同上 | 会话改稿的页面关联 |
+| `/studio-focus`、`/studio-command`、`/studio-result` | 同上 | 范围快照、打开与新建请求、右栏结果回执 |
 | `/import` | 同上 | PPT/PPTX 文本导入（PowerShell） |
+| `/export-pdf` | 同上 | 桌面宿主用 PowerPoint 将不含讲稿的临时 PPTX 转成 PDF，返回二进制并清理临时目录 |
 | `/pdf.js` `/studio.js` `/capture.js` `/client.css` 等 | 同上 | 静态分发构建产物 |
 
 ## 关键数据流
@@ -111,9 +115,9 @@ flowchart LR
 
 ### 会话改稿
 
-1. 右栏选中项目与页后，`studio-focus` 固定「项目 + 草稿 revision + 片号」；输入框旁 Hint 显示关联，可解绑。
-2. 用户经 DSH 原输入框发消息，`src/studio/agent.ts` 在 `agent/pre-step` 校验引用有效性，模型经 `ppt_studio` 工具读取该页文字/讲稿/来源/候选，只能提交候选稿，不能改来源、节号与片号。
-3. 右栏默认开启自动应用，关闭后由讲者确认再写入。开启时宿主记录发送时的会话授权，右栏在保存前复查授权、草稿版本和片号，只自动应用绑定页的修改。两种方式共用修改前版本和撤销流程。换项目或修改原稿会使旧引用失效，跨会话与重复提交被拒绝。
+1. `agent/pre-step` 处理用户消息后，当前会话可调用 `ppt_studio.open` 或 `create`，无需已绑定的页面。会话标题栏在智能体运行期间领取请求并打开本会话右栏。新建只创建独立项目，目录模式使用 DSH 的 workingDirectory、fs 服务核对工作区边界，图片在浏览器解码。
+2. 右栏通过 `studio-focus` 关联项目、草稿版本和页码范围。发送时冻结允许读取的文字和片号。原有 `context/edit/propose` 处理绑定页，`outline/read/batch` 处理授权范围。整稿授权才可调整结构和全稿属性。更换项目、范围、版本或解绑会撤销旧引用。
+3. `batch.ts` 根据提交前的页码执行更新、删除、排列保留页和按锚点插入。右栏复核授权和版面，关闭自动应用时先预览。保存使用原有版本快照、乐观锁和 IndexedDB 单事务，成功后追加一次撤销记录。打开、新建和批量提交通过一次性请求 ID 等待回执。超时需核对状态，不能据此推断写入成功或失败。
 
 ### 存储
 

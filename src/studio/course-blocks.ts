@@ -1,0 +1,90 @@
+import { typography, units, wrap, type Cell, type Element, type Run } from './geometry'
+
+export type Group={heading:string;lines:string[]}
+
+export function blocks(input:string,context=false){
+  const groups:Group[]=[], intro:string[]=[], code:string[]=[], table:string[][]=[]
+  let keyword='',conclusion='',caption='',fenced=false,hasCode=false
+  const rows=input.split(/\r?\n/)
+  for(const row of rows){
+    const line=row.trim()
+    if(line.startsWith('\x60\x60\x60')){
+      const language=line.slice(3).trim()
+      if(!fenced&&!caption&&language&&language!=='text')caption=/^(md|markdown)$/i.test(language)?'Markdown':language
+      fenced=!fenced;hasCode=true;continue
+    }
+    if(fenced){code.push(row);continue}
+    if(!line)continue
+    if(line.startsWith('> ')&&!keyword){keyword=line.slice(2);continue}
+    if(line.startsWith('#### ')&&!caption&&input.includes('```')){caption=line.slice(5);continue}
+    if(line.startsWith('### ')){groups.push({heading:line.slice(4).trim(),lines:[]});continue}
+    if(/^\|.*\|$/.test(line)){
+      const cells=line.slice(1,-1).split(/(?<!\\)\|/).map(cell=>cell.trim().replace(/\\\|/g,'|'))
+      if(!cells.every(cell=>/^:?-{3,}:?$/.test(cell)))table.push(cells)
+      continue
+    }
+    const target=groups.at(-1)?.lines??intro
+    target.push(line)
+  }
+  const last=groups.at(-1)?.lines??intro
+  let emphasis=last.length-1
+  while(emphasis>=0&&!/^\*\*.+\*\*$/.test(last[emphasis]))emphasis--
+  // A bold key/value pair belongs to the comparison panel, even without a takeaway.
+  if(context&&emphasis>=0&&/^\*\*.{1,10}?(?:　+|\s{2,}|：)/.test(last[emphasis]))emphasis=-1
+  if(emphasis>=0)conclusion=last.splice(emphasis,1)[0].slice(2,-2)
+  return {groups,intro,table,keyword,conclusion,caption,code,hasCode,fenced}
+}
+
+export function richLines(value:string,width:number,size:number){
+  const runs:Run[]=value.split(/(\x60[^\x60]+\x60|\*\*[^*]+\*\*)/g).filter(Boolean).map(text=>{
+    if(text.startsWith('\x60')&&text.endsWith('\x60')&&text.length>2)
+      return {text:text.slice(1,-1),bold:false,font:typography.code}
+    const bold=text.startsWith('**')&&text.endsWith('**')&&text.length>4
+    return {text:bold?text.slice(2,-2):text,bold}
+  })
+  const plain=runs.map(run=>run.text).join('')
+  let cursor=0
+  return wrap(plain,width,size).map(line=>{
+    const start=plain.indexOf(line,cursor)
+    cursor=start+line.length
+    let offset=0
+    const parts:Run[]=[]
+    for(const run of runs){
+      const text=run.text.slice(Math.max(0,start-offset),Math.max(0,cursor-offset))
+      if(text)parts.push({...run,text})
+      offset+=run.text.length
+      if(offset>=cursor)break
+    }
+    return {value:line,runs:parts.some(part=>part.bold||part.font)?parts:undefined}
+  })
+}
+
+export function tableNode(rows:string[][],box:{x:number;y:number;w:number;h:number},
+  size:number,accent:string,ink:string,line:string,errors:string[],illustrated=false):Extract<Element,{kind:'table'}>|undefined{
+  const count=rows[0]?.length
+  if(!count||count>10||rows.length>20||rows.some(row=>row.length!==count)){
+    errors.push('请核对表格列数，单页最多 20 行、10 列')
+    return
+  }
+  const weight=rows[0].map((_,column)=>Math.max(5,...rows.map(row=>units(row[column])))+2)
+  const total=weight.reduce((sum,item)=>sum+item,0)
+  const widths=illustrated&&count===3?[.24,.372,.388].map(fraction=>box.w*fraction):weight.map(item=>box.w*item/total)
+  for(let font=size;font>=20;font--){
+    const cells:Cell[][]=rows.map((row,index)=>row.map((value,column)=>{
+      const strong=/^\*\*.+\*\*$/.test(value)
+      const cellSize=illustrated&&!index?font+3:font
+      const lines=wrap(value.replace(/\*\*/g,''),widths[column]-20,cellSize)
+      return {lines,bold:!index||!column||strong,color:index?ink:accent,size:cellSize,
+        align:illustrated&&column>0?'center':undefined}
+    }))
+    const needed=cells.map(row=>Math.ceil(Math.max(font,...row.map(cell=>cell.lines.length*cell.size))*1.4)+10)
+    const height=needed.reduce((sum,item)=>sum+item,0)
+    if(height>box.h)continue
+    if(cells.some(row=>row.some((cell,column)=>cell.lines.some(text=>units(text)*cell.size>widths[column]-16))))continue
+    const extra=Math.min(illustrated?50:42,(box.h-height)/rows.length)
+    const heights=needed.map(value=>value+extra)
+    const used=height+extra*rows.length
+    return {kind:'table',...box,y:box.y+(box.h-used)/2,h:used,widths,heights,cells,line}
+  }
+  errors.push('表格超出版面，请精简或拆页')
+}
