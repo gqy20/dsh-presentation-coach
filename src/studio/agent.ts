@@ -10,17 +10,18 @@ import {courseMetadata,type Course} from './course'
 import { imageLimits } from './media'
 import { batchRefs,allowed, checkDeck, createDeck, expandBatch, validateBatch, type Access, type Snapshot, type Batch } from './batch'
 
+import {designOf,type Design} from './design'
 export type Editable=Pick<Page,typeof styleKeys[number]|'paragraphGap'|'layout'|'title'|'body'|'notes'|'seconds'>
 export type Selection={
   references?:Reference[]
   project:string; revision:string; pageId:string; index:number; total:number; section:string
   name:string; page:Editable; hasPicture:boolean; source:string
   remarks?:string; candidate?:Editable[]; autoApply?:string; feedback?:boolean
-  clip?:string; course?:Course; scope?:Access['scope']; snapshots?:Snapshot[]; theme?:string; footer?:string
+  clip?:string; course?:Course; design?:Design; scope?:Access['scope']; snapshots?:Snapshot[]; theme?:string; footer?:string
 }
 export type Suggestion=Pick<Selection,'project'|'revision'|'pageId'|'index'> & {
   cursor:number; traceId?:string; media?:Record<string,string>; pages:Editable[]; reason:string; autoApply?:string
-  format?:'pptx'|'pdf'|'both'; batch?:import('./batch').Batch; receipt?:string; access?:Access
+  previewPage?:number; format?:'pptx'|'pdf'|'both'; batch?:import('./batch').Batch; receipt?:string; access?:Access
 }
 type Focus={consumed?:string[];sessionId:string;token:string;target:Selection;expires:number}
 type Turn=Focus & {read:boolean; submitted:boolean;failed?:Batch}
@@ -48,7 +49,7 @@ export interface ConversationHost{
 }
 const reasons={REF_EXPIRED:'引用已过期，请重新发送',REF_MISSING:'请提供本轮 PPT 引用',REF_REVOKED:'关联已解除，请先重新关联',REF_SUPERSEDED:'请使用新一轮引用',REVISION_CONFLICT:'项目版本已变化，请重新发送',SCOPE_CHANGED:'授权范围已变化，请重新发送',PANEL_OFFLINE:'右栏已断联，请检查面板'}
 type Reason=keyof typeof reasons
-const actions=['status','help','open','create','context','outline','read','batch','export','edit','propose']
+const actions=['status','help','open','create','context','outline','read','preview','batch','export','edit','propose']
 function parsePayload(payload:string){
   try{return JSON.parse(payload)}catch{throw new CoachError('INVALID_JSON','请检查 payload 的 JSON 格式',{field:'payload'})}
 }
@@ -92,7 +93,7 @@ function validateTarget(t:Selection):Selection {
         reference.shot!==undefined&&(typeof reference.shot!=='string'||!/^iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(reference.shot)))throw Error('选区无效')
     }
   }
-  return {references:t.references,project:t.project,revision:t.revision,pageId:t.pageId,index:t.index,total:t.total,scope,snapshots,theme:t.theme,footer:t.footer,
+  return {references:t.references,project:t.project,revision:t.revision,pageId:t.pageId,index:t.index,total:t.total,scope,snapshots,design:t.design&&designOf(t.design),theme:t.theme,footer:t.footer,
     clip:t.clip,name:t.name.slice(0,120),section:t.section,page:editable(t.page),...(t.course&&{course:courseMetadata(t.course)}),source:t.source.slice(0,500),
     hasPicture:!!t.hasPicture,remarks:typeof t.remarks==='string'?t.remarks.slice(0,5000):undefined,
     candidate:t.candidate?.slice(0,2).map(editable),
@@ -207,7 +208,13 @@ export class SlideBridge {
     parameters:{type:'object',required:['action'],additionalProperties:false,properties:{
       ref:{type:'string'},action:{type:'string',enum:actions},payload:{type:'string'}
     }},
-    output:{schema:{type:'string'},render:(_:unknown,text:string)=>[{type:'text',text}]},
+    output:{schema:{type:'string'},render:(_:unknown,text:string)=>{
+      if(text.startsWith('{"previewAttachment":')){
+        const {previewAttachment,...data}=JSON.parse(text)
+        return [{type:'text',text:JSON.stringify(data)},{type:'image',attachment:previewAttachment}]
+      }
+      return [{type:'text',text}]
+    }},
     execute:async(input:{ref?:string;action:string;payload?:string},exec:Execution)=>{
       const start=Date.now()
       const action=actions.includes(input?.action)?input.action:'unknown'
@@ -246,6 +253,8 @@ export class SlideBridge {
       if(action==='status'&&!ref){
         if(!session||!this.launchTurns.has(session))throw Error('请在当前用户会话中查询')
         const linked=!!this.active.get(session)
+        const current=[...this.turns.entries()].find(([,turn])=>turn.sessionId===session&&this.launchTurns.get(session)?.agent.deref()===exec.agent&&!turn.submitted&&turn.token===this.active.get(session)?.token)
+        if(current)return JSON.stringify({linked,ref:current[0],next:'用本轮 ref 读取授权页面'})
         return JSON.stringify({linked,next:linked?'带本轮 ref 查询摘要；无 ref 请重新发送':'用 open 打开右栏，选择项目并关联对话'})
       }
       if(action==='open'||action==='create'){
@@ -284,13 +293,13 @@ export class SlideBridge {
       const access:Access={scope:target.scope??'page',numbers:snapshots.map(row=>row.number)}
       if(action==='status'){
         t.read=true
-        return JSON.stringify({name:target.name,revision:target.revision,number:target.index+1,total:target.total,theme:target.theme,footer:target.footer,
+        return JSON.stringify({name:target.name,revision:target.revision,number:target.index+1,total:target.total,design:target.design,theme:target.theme,footer:target.footer,
           scope:access.scope,numbers:access.scope==='selected'?access.numbers:undefined,autoApply:!!target.autoApply&&target.autoApply===this.active.get(t.sessionId)?.target.autoApply,submitted:t.submitted})
       }
       if(action==='outline'){
         t.read=true
-        return JSON.stringify({name:target.name,total:target.total,scope:access.scope,theme:target.theme,footer:target.footer,
-          pages:snapshots.map(({number,section,title,layout,seconds,hasPicture})=>({number,section,title,layout,seconds,hasPicture}))})
+        return JSON.stringify({name:target.name,total:target.total,scope:access.scope,design:target.design,theme:target.theme,footer:target.footer,
+          pages:snapshots.map(({number,section,title,layout,seconds,hasPicture,course})=>({number,section,title,layout,variant:course?.kind,seconds,hasPicture}))})
       }
       if(action==='read'){
         const query=parsePayload(payload)
@@ -312,10 +321,33 @@ export class SlideBridge {
         this.log?.debug('studio','context read',{
           traceId,ref:sessionTag(ref),session:sessionTag(t.sessionId),page:index+1,autoApply:!!target.autoApply,
         })
-        return JSON.stringify({references:target.references?.map(({shot:_,...ref})=>ref),canvas:[1280,720],theme:target.theme,palette:palettes[target.theme as keyof typeof palettes],number:index+1,section,name,total,page,course:target.course,clip:target.clip,source,hasPicture,remarks,candidate,access,
+        return JSON.stringify({references:target.references?.map(({shot:_,...ref})=>ref),canvas:[1280,720],design:target.design,theme:target.theme,palette:palettes[target.theme as keyof typeof palettes],number:index+1,section,name,total,page,course:target.course,clip:target.clip,source,hasPicture,remarks,candidate,access,
           autoApply:!!target.autoApply})
       }
       if(t.submitted)throw new CoachError('ALREADY_SUBMITTED','每轮只能提交一次候选。',{next:'check_status'})
+      if(action==='preview'){
+        const number=payload?parsePayload(payload)?.number:target.index+1
+        allowed(number,access)
+        if(this.answers.has(t.sessionId))throw Error('请等待上一项操作结束')
+        const {project,revision,pageId,index}=target
+        const answer:Suggestion={project,revision,pageId,index,access,batch:{},previewPage:number,cursor:++this.sequence,pages:[],reason:'预览'}
+        this.answers.set(t.sessionId,answer)
+        try{
+          const reply=await this.commands.request(t.sessionId,{kind:'batch',token:t.token},exec.signal,traceId)
+          if(this.resolve(session,ref)!==t)throw this.invalid(session,ref)
+          const {png,boxes,errors,warnings}=JSON.parse(reply)
+          const data={number,canvas:[1280,720],boxes,errors,warnings}
+          t.read=true
+          try{
+            const route=(exec.agent as Agent&{model?:{current:()=>{provider:string;model:string}|undefined}}).model?.current()
+            if(this.vision&&route&&png&&(await this.vision.llm.resolveModelInfo(route.provider,route.model)).inputModalities?.includes('image')){
+              const [previewAttachment]=await this.vision.attachments.saveImages([{data:Buffer.from(png,'base64'),mediaType:'image/png',name:'slide-'+number+'.png'}])
+              if(previewAttachment&&this.resolve(session,ref)===t)return JSON.stringify({previewAttachment,...data})
+            }
+          }catch{this.log?.warn('studio','preview image unavailable',{number})}
+          return JSON.stringify(data)
+        }finally{if(this.answers.get(t.sessionId)===answer)this.answers.delete(t.sessionId)}
+      }
       if(!t.read&&action!=='export')throw new CoachError('READ_REQUIRED','请先读取本页。',{next:'read'})
       if(action==='batch'||action==='export'){
         if(typeof payload!=='string'||payload.length>8*1024*1024)throw new CoachError('PAYLOAD_TOO_LARGE','批量内容过大',{field:'payload',allowed:[0,8*1024*1024]})

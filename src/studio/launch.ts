@@ -29,7 +29,7 @@ export function useStudioLauncher(sessionId:string,open:()=>void,running:()=>boo
   useEffect(()=>{
     let disposed=false,polling=false
     async function receive(){
-      if(disposed||polling||document.hidden||!latest.current.running())return
+      if(disposed||polling||!latest.current.running())return
       polling=true
       try{
         const {command}=await api('studio-command',{sessionId}) as {command?:Launch&{id:string}}

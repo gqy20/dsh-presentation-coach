@@ -157,3 +157,9 @@ pnpm run test:live:report -- --out .build-tmp/live/<目录> --baseline <旧测�
 ## 放映预览
 
 没有 PowerPoint 时使用内置预览，复杂的旋转、渐变、图表和 SmartArt 可能与原稿有差异。
+
+## 科研排版与预览
+
+在「设置 → 演示文稿 → 科研排版」调整当前项目的大图解读方向、左右布局图宽（40%–75%）、正文对齐和项目符号。规则随项目版本、JSON 和 Markdown 源稿保存。旧项目默认上图下文。选择自动后，有正文且图片宽高比小于 1.35 时使用左图右文，其他情况使用上图下文。单页可指定 figure-left、figure-right 或 figure-auto。论文截图封面 paper-header 使用一张原图、下方中文标题和居中正文，姓名与日期写在同一行。
+
+智能体可在 status、outline 或 context 读取 design。创建和整稿修改可提交完整的 `design` 对象，例如 `{"direction":"auto","share":60,"align":"left","bullets":false}`。preview 传 `{"number":5}` 检查当前授权版本的单页，不保存修改。支持视觉输入时尝试附加本地渲染图，否则只返回前 60 个元素的边界、错误与警告。保存后需在新一轮取得新版引用。status 仅向原智能体返回当前轮仍有效且未提交的引用。

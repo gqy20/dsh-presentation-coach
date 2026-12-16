@@ -52,7 +52,7 @@ export function Hint({sessionId}:{sessionId:string}){
       <button aria-label={'移除引用 '+(index+1)} style={{border:0,color:'#185840',background:'none',cursor:'pointer'}} onClick={()=>hint.quotes?.remove(ref)}>×</button>
     </span>)}
     <span style={{display:'inline-flex',alignItems:'center',background:'#e6f3ec',color:'#185840',fontSize:12,
-      borderRadius:999,paddingLeft:9,whiteSpace:'nowrap'}}>
+      borderRadius:999,paddingLeft:9,whiteSpace:'nowrap',fontVariantNumeric:'tabular-nums',flexShrink:0}}>
       {hint.text}
       <button type="button" aria-label={'解除关联 · '+hint.text} title="解除关联，保留已输入的文字"
         onClick={hint.unlink} style={{display:'grid',placeItems:'center',width:26,height:26,border:0,background:'transparent',color:'inherit',cursor:'pointer'}}><Icon name="close" size={13}/></button>
@@ -108,7 +108,10 @@ export function useConversation(session:Session|undefined, target:Selection,disa
     let disposed=false,serial=0,cursor=0,polling=false,owned=true
     let currentTarget=''
     let label:Hint|undefined
-    const clear=()=>{if(hints.get(id)===label)show(id)}
+    const clear=(forget=true)=>{
+      if(label&&hints.get(id)===label)show(id)
+      if(forget)label=undefined
+    }
     const stop=()=>{
       if(disposed)return
       disposed=true;clear()
@@ -126,14 +129,22 @@ export function useConversation(session:Session|undefined, target:Selection,disa
       if(disposed||!owned)return
       currentTarget=data
       const current=++serial,selection:Selection=JSON.parse(data)
-      clear();status('linking')
+      const range=selection.scope==='all'?'整份项目 · '+selection.total+' 页':selection.scope==='selected'?
+        '选定 '+selection.snapshots?.length+' 页':selection.section+' · 第 '+(selection.index+1)+' 页'
+      const text='PPT · '+range
+      // Navigation changes the host target, but not a project/selection badge.
+      const stable=label&&hints.get(id)===label&&label.text===text&&
+        label.quotes?.references===quoteRef.current?.references
+      if(!stable){clear();status('linking')}
       void send(id,{...base,target:selection,cursor,resume}).then(resp=>{
         if(disposed||current!==serial)return
         if(!resp.linked){owned=false;clear();status('other');return}
-        const range=selection.scope==='all'?'整份项目 · '+selection.total+' 页':selection.scope==='selected'?
-          '选定 '+selection.snapshots?.length+' 页':selection.section+' · 第 '+(selection.index+1)+' 页'
-        label={text:'PPT · '+range,quotes:quoteRef.current,unlink:()=>{quoteRef.current?.clear();setEnabled(false)}}
-        show(id,label);status('active');handle(resp)
+        if(!stable){
+          label={text,quotes:quoteRef.current,unlink:()=>{quoteRef.current?.clear();setEnabled(false)}}
+          show(id,label)
+          status('active')
+        }
+        handle(resp)
       }).catch(()=>{if(!disposed && current===serial){clear();status('failed')}})
     }
     push.current=sync
@@ -155,7 +166,7 @@ export function useConversation(session:Session|undefined, target:Selection,disa
         }
         if(label&&hints.get(id)!==label){show(id,label);status('active')}
         handle(resp)
-      }).catch(()=>{if(!disposed && serial===current){clear();status('failed')}}).finally(()=>{polling=false})
+      }).catch(()=>{if(!disposed && serial===current){clear(false);status('failed')}}).finally(()=>{polling=false})
     },450)
     window.addEventListener('pagehide',stop)
     return ()=>{stop();push.current=undefined;clearInterval(timer);window.removeEventListener('pagehide',stop)}

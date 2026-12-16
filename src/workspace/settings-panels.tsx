@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react'
 import {Button,IconClockOutlineRegular} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {footerOf,footers,pageFonts,paragraphGaps,themes,type Deck} from '../studio/model'
+import {directions,type Design} from '../studio/design'
 import {renderer} from '../studio/renderer'
 import {homepage} from '../../package.json'
 import {assetUsage,cleanAssets} from './storage'
@@ -21,6 +22,8 @@ export type ProjectControls={
 export function ProjectSettings({draft,edit,openEditor,disabled,folder,branch,readBranch}:ProjectControls){
   const [failed,setFailed]=useState(false)
   if(!draft)return <p>请先打开制作项目。外部课件只读。</p>
+  const design=draft.design??{}
+  const change=(diff:Design)=>edit?.({design:{...design,...diff}})
   return <section className="coach-def-body">
     <div className="coach-setting-row"><strong>{draft.name}</strong><small>{draft.pages.length} 页</small></div>
     <fieldset disabled={!edit||disabled}>
@@ -36,6 +39,13 @@ export function ProjectSettings({draft,edit,openEditor,disabled,folder,branch,re
       <label className="coach-setting-row" title="单页指定的段距优先">段距<select value={draft.defaultGap??''} onChange={event=>edit?.({defaultGap:event.target.value===''?undefined:Number(event.target.value)})}>
         <option value="">跟随版式</option>{paragraphGaps.map(gap=><option key={gap} value={gap}>{gap} 磅</option>)}
       </select></label>
+      <h4>科研排版</h4>
+      <label className="coach-setting-row">大图解读<select value={design.direction??'top'} onChange={e=>change({direction:e.target.value as Design['direction']})}>
+        {Object.entries(directions).map(([key,name])=><option key={key} value={key}>{name}</option>)}
+      </select></label>
+      <label className="coach-setting-row">左右布局图宽 · {design.share??60}%<input type="range" min="40" max="75" value={design.share??60} onChange={e=>change({share:Number(e.target.value)})}/></label>
+      <label className="coach-setting-row">正文对齐<select value={design.align??'left'} onChange={e=>change({align:e.target.value as Design['align']})}><option value="left">左对齐</option><option value="center">居中</option></select></label>
+      <label className="coach-setting-row">项目符号<select value={design.bullets===false?'off':'on'} onChange={e=>change({bullets:e.target.value==='on'})}><option value="on">显示</option><option value="off">隐藏</option></select></label>
     </fieldset>
     {!edit&&<div className="coach-setting-row">试讲版本只读{openEditor&&<Button disabled={disabled} onClick={openEditor}>返回制作</Button>}</div>}
     {folder&&<div className="coach-setting-row"><span>{folder}<small>{failed?'未找到可读的 Git 分支':branch}</small></span>

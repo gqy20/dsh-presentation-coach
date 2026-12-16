@@ -13,15 +13,15 @@ export type Access={scope:Scope;numbers:number[]}
 export type Snapshot={clip?:string;number:number;section:string;title:string;layout:Page['layout'];body:string;notes:string;seconds:number;source:string;hasPicture:boolean;course?:Course}
 type Fields=Partial<Pick<Page,typeof styleKeys[number]|'paragraphGap'|'layout'|'title'|'body'|'notes'|'seconds'>>
 type NewPage=Fields&{svg?:string;clip?:string;source?:string;section?:string;picture?:Page['picture'];course?:Page['course'];image?:string}
-type Settings={theme?:Deck['theme'];footer?:Deck['footer'];name?:string}
+type Settings={design?:Deck['design'];theme?:Deck['theme'];footer?:Deck['footer'];name?:string}
 export type Batch=Settings&{
   directory?:string
   updates?:(Fields&{elements?:ElementPatch[];source?:string;clip?:string|null;number:number;imageFrom?:number;variant?:Course['kind'];images?:Reference[]})[]
-  insert?:(NewPage&{after:number})[]
+  insert?:(CreationPage&{after:number})[]
   delete?:number[]
   order?:number[]
 }
-type CreationPage=Omit<NewPage,'layout'>&{layout?:Page['layout']|Course['kind'];variant?:Course['kind']}
+type CreationPage=Omit<NewPage,'layout'>&{layout?:Page['layout']|Course['kind'];variant?:Course['kind'];images?:Reference[]}
 export type Creation=Settings&{pages?:CreationPage[];markdown?:string;script?:string;assets?:Deck['assets']}
 
 export function pageRange(text:string,total:number){
@@ -40,25 +40,27 @@ function fields(value:unknown,allowed:string[]){
   if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!allowed.includes(key)))
     throw new CoachError('INVALID_FIELDS','改稿含未知字段或格式不正确',{allowed})
 }
+import {designOf} from './design'
 function settings(input:Settings){
   const {theme,footer,name}=input
   if(theme!==undefined&&(typeof theme!=='string'||!Object.hasOwn(themes,theme)))throw new CoachError('INVALID_THEME','未知主题',{field:'theme',allowed:Object.keys(themes)})
   if(footer!==undefined&&(typeof footer!=='string'||!Object.hasOwn(footers,footer)))throw new CoachError('INVALID_FOOTER','未知页脚',{field:'footer',allowed:Object.keys(footers)})
   if(name!==undefined&&(typeof name!=='string'||!name.trim()||name.length>120))throw new CoachError('INVALID_NAME','请检查项目名',{field:'name'})
-  return {...(name&&{name}),...(theme&&{theme}),...(footer&&{footer})}
+  return {...(input.design!==undefined&&{design:designOf(input.design)}),...(name&&{name}),...(theme&&{theme}),...(footer&&{footer})}
 }
 const editable=[...styleKeys,'paragraphGap','layout','title','body','notes','seconds']
 const newFields=[...editable,'source','clip','section','picture','course']
-function newPage({image,svg,variant,layout:layoutName,...fieldsIn}:CreationPage,index:number){
+function newPage({image,svg,variant,images,layout:layoutName,...fieldsIn}:CreationPage,index:number){
   const input:NewPage={...fieldsIn,...(layoutName!==undefined&&{layout:layoutName as Page['layout']})}
   const shorthand=layoutName&&layoutName!=='cover'&&Object.hasOwn(courseKinds,layoutName)?layoutName as Course['kind']:undefined
+  if(images!==undefined&&!variant&&!shorthand)throw Error('images 需要指定 variant')
   if(variant!==undefined||shorthand){
     const kind=variant===undefined?shorthand:variant
     if(typeof kind!=='string'||!Object.hasOwn(courseKinds,kind)||input.course||image!==undefined||svg!==undefined||input.picture||
       (layoutName!==undefined&&layoutName!=='course'&&layoutName!==kind))
       throw new CoachError('INVALID_LAYOUT','新页请用 course:{kind:"columns",images:[]}，不要混用其他版式或单图字段',{field:'course',help:'layout'})
     input.layout='course'
-    input.course={kind,images:[]}
+    input.course={kind,images:images??[]}
   }
   if(svg!==undefined)input.picture=vector(svg).picture
   fields(input,newFields)
@@ -75,10 +77,11 @@ function newPage({image,svg,variant,layout:layoutName,...fieldsIn}:CreationPage,
     else if(index===0&&!value.body.trim())value.layout='cover'
   }
   if(value.layout==='course'&&!value.course)value.course={kind:classify(value.body.split('\n')),images:[]}
+  if(value.course)value.course=courseMetadata(value.course)
   return normalizePage(value)
 }
 export function createDeck(input:Creation){
-  fields(input,['name','theme','footer','pages','markdown','script','assets'])
+  fields(input,['design','name','theme','footer','pages','markdown','script','assets'])
   if((input.markdown!==undefined)===(input.pages!==undefined))throw Error('请提供 pages 或 markdown 其中一项')
   let deck:Deck
   if(input.markdown!==undefined){
@@ -131,7 +134,7 @@ export function expandBatch(input:Batch & {range?:string;style?:Fields;retry?:bo
   return {updates:numbers.map(number=>{allowed(number,access);return {...input.style,number}})}
 }
 export function validateBatch(input:Batch,access:Access,total:number){
-  fields(input,['name','theme','footer','directory','updates','delete','insert','order'])
+  fields(input,['design','name','theme','footer','directory','updates','delete','insert','order'])
   const global=Object.keys(settings(input)).length>0
   if(access.scope!=='all'&&(global||input.order!==undefined||input.insert!==undefined||input.delete!==undefined))
     throw new CoachError('SCOPE_DENIED','增删、重排和全稿设置需要「整份项目」授权',{next:'new_turn'})
@@ -141,6 +144,13 @@ export function validateBatch(input:Batch,access:Access,total:number){
   const seen=new Set<number>()
   const issues:Detail[]=[]
   for(const update of input.updates??[]){
+    if(update&&'course' in update){
+      if(update.variant!==undefined||update.images!==undefined)throw Error('请勿混用 course 与 variant、images')
+      const course=courseMetadata(update.course as Course)
+      update.variant=course.kind
+      if((update.course as Course).images!==undefined)update.images=course.images
+      delete update.course
+    }
     fields(update,[...editable,'elements','source','clip','number','imageFrom','variant','images'])
     allowed(update.number,access)
     if(update.imageFrom!==undefined)allowed(update.imageFrom,access)
@@ -167,7 +177,7 @@ export function validateBatch(input:Batch,access:Access,total:number){
       input.order.some(number=>!access.numbers.includes(number)||removed.has(number)))throw new CoachError('INVALID_ORDER','重排须列出所有保留的原页码各一次',{field:'order'})
   }
   for(const addition of input.insert??[]){
-    fields(addition,['after','svg',...newFields])
+    fields(addition,['after','variant','images','svg',...newFields])
     if(addition.after!==0)allowed(addition.after,access)
     if(removed.has(addition.after))throw Error('插入位置不能是已删页')
   }
@@ -184,6 +194,7 @@ export function batchRefs(input:Batch){
   for(const added of input.insert??[]){
     if(added.clip)refs.add(added.clip)
     if(added.image)refs.add(added.image)
+    if(added.images)for(const image of courseMetadata({kind:added.variant??'figure-top',images:added.images}).images)refs.add(image.ref)
     if(added.course)for(const image of courseMetadata(added.course).images)refs.add(image.ref)
   }
   return refs
@@ -215,7 +226,7 @@ export function applyBatch(deck:Deck,input:Batch,access:Access,imported?:Deck['a
         continue
       }
       const value={...original,...patch}
-      if(variant&&!patch.layout&&Object.hasOwn(paperKinds,variant))value.layout='course'
+      if(variant&&!patch.layout&&Object.hasOwn(courseKinds,variant))value.layout='course'
       if(images!==undefined){
         if(images.some(item=>!refs.has(item.ref)))throw new CoachError('ASSET_DENIED','仅可引用授权页的图片',{field:'images'})
         if(value.layout!=='course')throw new CoachError('LAYOUT_IMAGE_UNSUPPORTED','请使用课程版式放置图片',{field:'layout'})

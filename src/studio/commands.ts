@@ -14,7 +14,9 @@ export class Commands {
     return new Promise<string>((resolve,reject)=>{
       const id=randomUUID()
       const abort=()=>finish(new CoachError('RESULT_UNKNOWN','已中止等待，请检查右栏状态',{next:'check_status'}))
-      const timer=setTimeout(()=>finish(new CoachError('RESULT_UNKNOWN','右栏未回执，请先核对项目状态，勿重复提交',{next:'check_status'})),work.kind==='batch'&&work.exporting?180000:30000)
+      const timer=setTimeout(()=>finish(!this.pending.get(session)?.claimed?
+        new CoachError('PANEL_OFFLINE','右栏未接收操作，请切回 PPT 面板后重试',{next:'correct'}):
+        new CoachError('RESULT_UNKNOWN','右栏未回执，请先核对项目状态，勿重复提交',{next:'check_status'})),work.kind==='batch'&&work.exporting?180000:30000)
       const finish=(error?:Error,status?:string)=>{
         clearTimeout(timer)
         signal.removeEventListener('abort',abort)

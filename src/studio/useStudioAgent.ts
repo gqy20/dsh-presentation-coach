@@ -38,7 +38,7 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
   const active=draft.pages[selectedIndex]
   const access:Access={scope:grant.scope,numbers:snapshots?.map(row=>row.number)??[selectedIndex+1]}
   const binding=useConversation(session,{
-    references:options.quotes.references,scope:grant.scope,snapshots,theme:draft.theme,footer:footerOf(draft),
+    references:options.quotes.references,scope:grant.scope,snapshots,design:draft.design,theme:draft.theme,footer:footerOf(draft),
     project:p.id,revision,pageId:active.id,index:selectedIndex,total:draft.pages.length,section:sections[selectedIndex],
     name:draft.name,page:textOf(active),clip:active.clip,course:active.course,hasPicture:!!active.picture||!!active.course?.images.some(item=>item.role==='figure'),source:active.source,autoApply,feedback:feedbackEnabled,
     candidate:proposal?.native?proposal.deck.pages.slice(proposal.index,proposal.index+proposal.count).map(textOf):undefined,
@@ -50,6 +50,15 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
           answer.access?.scope!==access.scope||answer.access.scope!=='page'&&answer.access.numbers.join()!==access.numbers.join()||
           draft.pages[answer.index]?.id!==answer.pageId)
           throw new CoachError('REVISION_CONFLICT','项目、版本或授权范围已变化，请重新发送',{next:'new_turn'})
+        if(answer.previewPage!==undefined){
+          if(access.scope==='page'?answer.previewPage!==answer.index+1:!access.numbers.includes(answer.previewPage))throw Error('页面未授权')
+          const sheet=layout(draft,answer.previewPage-1)
+          const boxes=sheet.items.slice(0,60).map(({kind,x,y,w,h})=>[kind,...[x,y,w,h].map(Math.round)])
+          const {previewSheet}=await import('./pdf-export')
+          const png=await previewSheet(sheet).catch(()=>undefined)
+          if(!live.current||current.current!==p||scopeNow.current!==grant)throw Error('预览授权已改变')
+          return JSON.stringify({png,boxes,errors:sheet.errors,warnings:sheet.warnings})
+        }
         if(answer.format){
           if(access.scope!=='all')throw Error('需要整份项目授权')
           return output(answer.format,true,answer.traceId)
@@ -63,12 +72,12 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
         }
         if(!live.current||current.current!==p||scopeNow.current!==grant||autoNow.current!==autoApply)throw new CoachError('REVISION_CONFLICT','项目或权限已变化，请重新发送',{next:'new_turn'})
         const {deck,followId}=await measured('batch',async()=>applyBatch(draft,answer.batch!,access.scope==='page'?{scope:'page',numbers:[answer.index+1]}:access,answer.media?imported:undefined),p.id,draft,answer.traceId)
-        const allPages=draft.name!==deck.name||draft.theme!==deck.theme||draft.footer!==deck.footer||draft.pages.length!==deck.pages.length
+        const allPages=JSON.stringify(draft.design)!==JSON.stringify(deck.design)||draft.name!==deck.name||draft.theme!==deck.theme||draft.footer!==deck.footer||draft.pages.length!==deck.pages.length
         const batch=Array.from({length:Math.max(deck.pages.length,draft.pages.length)},(_,index)=>index)
           .filter(index=>allPages||draft.pages[index]!==deck.pages[index])
         if(!batch.length)throw new CoachError('NO_CHANGE','本次提交没有变化',{next:'stop'})
         const detail=[draft.name!==deck.name&&'项目名 · '+deck.name,draft.theme!==deck.theme&&'主题 · '+themes[deck.theme],
-          draft.footer!==deck.footer&&'页脚 · '+footers[footerOf(deck)],answer.batch!.insert?.length&&'新增 '+answer.batch!.insert.length+' 页',
+          JSON.stringify(draft.design)!==JSON.stringify(deck.design)&&'科研排版',draft.footer!==deck.footer&&'页脚 · '+footers[footerOf(deck)],answer.batch!.insert?.length&&'新增 '+answer.batch!.insert.length+' 页',
           answer.batch!.delete?.length&&'删除原第 '+answer.batch!.delete.join('、')+' 页',answer.batch!.order&&'调整顺序',
           answer.batch!.updates?.length&&'改写原第 '+answer.batch!.updates.map(item=>item.number).join('、')+' 页'].filter(Boolean).join('　')
         const result:Proposal={deck,index:0,count:deck.pages.length,reason:'批量改稿 · '+deck.pages.length+' 页',native:true,batch,detail,followId,traceId:answer.traceId}

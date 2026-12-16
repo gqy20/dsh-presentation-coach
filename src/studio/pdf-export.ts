@@ -22,7 +22,7 @@ function drawText(ctx:CanvasRenderingContext2D,node:Extract<Drawable,{kind:'text
   }
 }
 
-async function rasterPage(ctx:CanvasRenderingContext2D,sheet:Sheet){
+async function paintPage(ctx:CanvasRenderingContext2D,sheet:Sheet){
   ctx.fillStyle='#fff'
   ctx.fillRect(0,0,1280,720)
   for(const node of drawables(sheet.items)){
@@ -37,6 +37,19 @@ async function rasterPage(ctx:CanvasRenderingContext2D,sheet:Sheet){
       ctx.drawImage(image,x*image.width,y*image.height,size*image.width,sizeY*image.height,node.x,node.y,node.w,node.h)
     }else drawText(ctx,node)
   }
+}
+
+export async function previewSheet(sheet:Sheet){
+  const canvas=document.createElement('canvas')
+  canvas.width=768;canvas.height=432
+  const ctx=canvas.getContext('2d')!
+  ctx.scale(.6,.6)
+  await paintPage(ctx,sheet)
+  return canvas.toDataURL('image/png').split(',')[1]
+}
+
+async function rasterPage(ctx:CanvasRenderingContext2D,sheet:Sheet){
+  await paintPage(ctx,sheet)
   const blob=await new Promise<Blob>((resolve,reject)=>ctx.canvas.toBlob(
     data=>data?resolve(data):reject(Error('页面编码失败')),'image/jpeg',.95))
   return blob.arrayBuffer()

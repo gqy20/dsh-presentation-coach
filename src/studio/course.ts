@@ -1,7 +1,7 @@
 import type { Deck, Page } from './model'
 
 export const paperKinds={
-  'paper-cover':'论文封面','paper-overview':'研究背景','figure-top':'大图解读','figure-pair':'双图对照',
+  'paper-cover':'论文封面','paper-overview':'研究背景','paper-header':'论文截图封面','figure-left':'左图右文','figure-right':'左文右图','figure-auto':'自动图文','figure-top':'大图解读','figure-pair':'双图对照',
   'figure-grid':'实验图组','figure-focus':'局部放大','figure-only':'纯图片','paper-table':'科研表格',
   'paper-discussion':'学术讨论','paper-summary':'研究总结'
 }
@@ -35,8 +35,10 @@ export function frame(item:Frame){
 }
 export type Course={kind:keyof typeof courseKinds;images:Reference[];highlight?:number}
 export function courseMetadata(value:Course):Course{
-  if(typeof value.kind!=='string'||!Object.hasOwn(courseKinds,value.kind)||!Array.isArray(value.images)||value.images.length>32)
-    throw Error('课程版式或图片数量无效')
+  if(!value||typeof value!=='object')throw Error('请提供 course.kind')
+  if(value.images===undefined)value={...value,images:[]}
+  if(typeof value.kind!=='string'||!Object.hasOwn(courseKinds,value.kind))throw Error('未知 course.kind，请查看 help layout 或 images')
+  if(!Array.isArray(value.images)||value.images.length>32)throw Error('images 须为最多 32 项的数组，无图可省略')
   const images=value.images.map(item=>{
     if(!item||!roles.includes(item.role)||typeof item.ref!=='string'||!item.ref||item.ref.length>512||
       (item.slot!==undefined&&(!Number.isInteger(item.slot)||item.slot<0||item.slot>99)))throw Error('课程图片引用无效')

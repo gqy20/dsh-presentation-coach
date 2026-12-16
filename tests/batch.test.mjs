@@ -3,12 +3,13 @@ import assert from 'node:assert/strict'
 import {build} from 'esbuild'
 
 const {outputFiles}=await build({stdin:{contents:[
+  "export * from './src/studio/layout'",
   "export * from './src/studio/batch'",
   "export * from './src/studio/workspace-files'",
   "export * from './src/studio/model'",
   "export * from './src/studio/agent'"
 ].join('\n'),resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',write:false})
-const {createDeck,creationReceipt,applyBatch,checkDeck,pageRange,fromWorkspace,SlideBridge,checkpoint,project}=
+const {layout,markdown,parseMarkdown,createDeck,creationReceipt,applyBatch,checkDeck,pageRange,fromWorkspace,SlideBridge,checkpoint,project}=
   await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
 const pages=Array.from({length:20},(_,index)=>({title:'标题'+(index+1),body:'正文',source:'来源',notes:'讲稿',section:'1.'+(index+1)}))
 const all={scope:'all',numbers:pageRange('1-20',20)}
@@ -346,4 +347,51 @@ test('选页读取受限、校验失败可重提、保存后拒绝重复；范�
   await assert.rejects(run('batch',{updates},ref))
   bridge.focus({...base,target:{...target,scope:'page',snapshots:undefined}})
   await assert.rejects(run('read',[5],ref))
+})
+
+test('科研分栏与截图封面，设置随源稿往返',()=>{
+  const images=[{role:'figure',ref:'assets/p.png'}]
+  const design={direction:'auto',share:60,bullets:false,align:'center'}
+  const deck=createDeck({design,theme:'academic',pages:[
+    {title:'标题',variant:'paper-header',images,body:'姓名 日期'},
+    {title:'结果',variant:'figure-top',images,body:'发现'},
+    {title:'问题',course:{kind:'paper-overview'},body:'背景'}
+  ]})
+  assert.deepEqual(parseMarkdown(markdown(deck)).design,design)
+  deck.assets={'assets/p.png':{data:'test',ratio:.8}}
+  checkDeck(deck)
+  const cover=layout(deck,0).items
+  const title=cover.find(x=>x.value==='标题')
+  assert.equal(title.align,'center')
+  assert.ok(cover.find(x=>x.kind==='image').y<title.y&&title.y<cover.find(x=>x.value==='姓名 日期').y)
+  const fig=d=>layout(d,1).items.find(x=>x.kind==='image')
+  const text=d=>layout(d,1).items.find(x=>x.value==='发现')
+  assert.ok(fig(deck).x+fig(deck).w<=text(deck).x)
+  assert.equal(text(deck).align,'center')
+  assert.ok(!layout(deck,1).items.some(x=>x.value==='◆'))
+  const access={scope:'all',numbers:[1,2,3]}
+  const right=applyBatch(deck,{updates:[{number:2,course:{kind:'figure-right'}}]},access).deck
+  assert.ok(fig(right).x>=text(right).x+text(right).w)
+  deck.assets['assets/p.png'].ratio=2
+  assert.ok(fig(deck).y+fig(deck).h<=text(deck).y)
+  assert.throws(()=>applyBatch(deck,{design:{share:99}},access))
+  assert.throws(()=>applyBatch(deck,{design},{scope:'page',numbers:[1]}))
+})
+
+test('预览限定授权页，找回引用限定当前智能体',async()=>{
+  const {bridge,target,base,send,run,agent}=host()
+  bridge.focus({...base,target})
+  const ref=await send()
+  const status=()=>bridge.tool.execute({action:'status'},{agent,signal:AbortSignal.timeout(1000)}).then(JSON.parse)
+  assert.equal((await status()).ref,ref)
+  assert.equal(JSON.parse(await run('status')).ref,undefined)
+  await assert.rejects(run('preview',{number:1},ref))
+  const pending=run('preview',{number:5},ref)
+  const {answer}=bridge.focus(base)
+  assert.equal(answer.previewPage,5)
+  bridge.commands.reply('session',answer.receipt,'',JSON.stringify({boxes:[],png:'hidden'}))
+  assert.equal(JSON.parse(await pending).png,undefined)
+  assert.equal((await status()).ref,ref)
+  bridge.focus({...base,clear:true})
+  assert.equal((await status()).ref,undefined)
 })

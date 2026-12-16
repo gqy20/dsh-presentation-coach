@@ -26,7 +26,8 @@ export type Page = {
   font?:string;textSize?:number;textColor?:string;effect?:'fade'|'appear';link?:string
   section?:string; chapter?:true; group?:string
 }
-export type Deck = { name:string; pages:Page[]; theme:keyof typeof themes; defaultFont?:string; defaultGap?:number; footer?:keyof typeof footers; assets?:Record<string,Picture> }
+import {designOf,type Design} from './design'
+export type Deck = { design?:Design; name:string; pages:Page[]; theme:keyof typeof themes; defaultFont?:string; defaultGap?:number; footer?:keyof typeof footers; assets?:Record<string,Picture> }
 export const sameAssets=(left:Deck,right:Deck)=>left.assets===right.assets || JSON.stringify(left.assets)===JSON.stringify(right.assets)
 export const footerOf = (deck:Deck) => deck.footer ?? (deck.theme==='academic'?'page':'ruled')
 export type Version = { renderer?:{version:string;build:string;themeVersion:number}; id:string; date:number; reason:string; deck:Deck }
@@ -81,7 +82,7 @@ export function continuation(page:Page,copy=false):Page {
 
 export function checkpoint(p:Project, reason:string): Project {
   const last=p.versions[0]?.deck
-  if(last===p.draft || (last?.name===p.draft.name && last.theme===p.draft.theme && last.defaultFont===p.draft.defaultFont && last.defaultGap===p.draft.defaultGap && footerOf(last)===footerOf(p.draft) &&
+  if(last===p.draft || (last?.name===p.draft.name && last.theme===p.draft.theme && last.defaultFont===p.draft.defaultFont && JSON.stringify(last.design)===JSON.stringify(p.draft.design) && last.defaultGap===p.draft.defaultGap && footerOf(last)===footerOf(p.draft) &&
     sameAssets(last,p.draft) && last.pages.length===p.draft.pages.length && last.pages.every((page,i)=>{
       const other=p.draft.pages[i]
       if(page===other)return true
@@ -261,7 +262,7 @@ export function parseBackup(text:string):Deck {
   if(data.footer!==undefined && (typeof data.footer!=='string'||!Object.hasOwn(footers,data.footer)))throw Error('页脚格式不正确')
   if(data.defaultFont!==undefined&&!pageFonts.includes(data.defaultFont))throw Error('未知默认字体')
   if(data.defaultGap!==undefined&&!paragraphGaps.includes(data.defaultGap))throw Error('默认段距无效')
-  const deck:Deck={...(data.defaultFont&&{defaultFont:data.defaultFont}),...(data.defaultGap!==undefined&&{defaultGap:data.defaultGap}),name:data.name.slice(0,120),theme:data.theme,pages,...(data.footer && {footer:data.footer})}
+  const deck:Deck={...(data.design!==undefined&&{design:designOf(data.design)}),...(data.defaultFont&&{defaultFont:data.defaultFont}),...(data.defaultGap!==undefined&&{defaultGap:data.defaultGap}),name:data.name.slice(0,120),theme:data.theme,pages,...(data.footer && {footer:data.footer})}
   if(data.assets){
     const assets:Record<string,Picture>=Object.create(null)
     let bytes=0
@@ -286,7 +287,7 @@ export function parseBackup(text:string):Deck {
 // Text interchange. Prefix each paragraph so headings in speaker notes remain literal.
 export function markdown(d:Deck) {
   const footer=d.footer?'\n<!-- footer '+d.footer+' -->':''
-  const defaults=(d.defaultFont?'\n<!-- default-font '+d.defaultFont+' -->':'')+(d.defaultGap!==undefined?'\n<!-- default-gap '+d.defaultGap+' -->':'')
+  const defaults=(d.design?'\n<!-- design '+JSON.stringify(d.design)+' -->':'')+(d.defaultFont?'\n<!-- default-font '+d.defaultFont+' -->':'')+(d.defaultGap!==undefined?'\n<!-- default-gap '+d.defaultGap+' -->':'')
   return '# '+d.name+'\n<!-- theme '+d.theme+' -->'+footer+defaults+'\n\n'+d.pages.map(p=>[
     '<!-- page '+p.id+' '+p.layout+' '+p.seconds+(p.chapter?' chapter':p.group?' group-'+p.group:'')+' -->','## '+(p.section?p.section+' ':'')+p.title,
     ...(p.clip?['<!-- media: '+p.clip+' -->']:[]),
@@ -307,6 +308,7 @@ export function parseMarkdown(input:string, fallback='汇报'):Deck {
   const theme=text.includes('<!-- theme academic -->')?'academic':text.includes('<!-- theme indigo -->')?'indigo':'jade'
   const header=text.split(/^## /m,1)[0]
   const defaultFont=header.match(/^<!-- default-font (.+) -->$/m)?.[1]
+  const design=header.match(/^<!-- design (.+) -->$/m)?.[1]
   const gap=header.match(/^<!-- default-gap (\d+) -->$/m)?.[1]
   const footer=text.match(/^<!-- footer (\w+) -->$/m)?.[1]
   const pages:Page[]=[]
@@ -371,5 +373,5 @@ export function parseMarkdown(input:string, fallback='汇报'):Deck {
   }
   flush()
   if(!pages.length)throw Error('没有识别到页面。请用「## 标题」开始每一页。')
-  return parseBackup(JSON.stringify({name,pages,theme,footer,defaultFont,defaultGap:gap===undefined?undefined:Number(gap)}))
+  return parseBackup(JSON.stringify({name,pages,theme,footer,design:design&&JSON.parse(design),defaultFont,defaultGap:gap===undefined?undefined:Number(gap)}))
 }

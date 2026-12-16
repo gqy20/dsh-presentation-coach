@@ -297,13 +297,13 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
         json({ok:true});return
       }
       if(op==='studio-command'||op==='studio-result'){
-        const {sessionId,id,error,status,issue}=JSON.parse((await body(req,16384)).toString())
+        const {sessionId,id,error,status,issue}=JSON.parse((await body(req,op==='studio-result'?2500000:16384)).toString())
         if(typeof sessionId!=='string'||!sessionId||sessionId.length>256)throw Error('会话无效')
         if(op==='studio-command')json({command:bridge.commands.take(sessionId)})
         else {
           const operation=bridge.commands.trace(sessionId,id)
           const ok=bridge.commands.reply(sessionId,id,typeof error==='string'?error.slice(0,800):undefined,
-            typeof status==='string'?status.slice(0,1600):undefined,issue)
+            typeof status==='string'?status.slice(0,status.startsWith('{"png":')||status.startsWith('{"boxes":')?2500000:1600):undefined,issue)
           reqLog.debug('studio','panel receipt',{traceId:operation??traceId,session:sessionTag(sessionId),accepted:ok,success:ok&&!error})
           json({ok})
         }

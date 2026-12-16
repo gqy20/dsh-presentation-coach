@@ -46,7 +46,7 @@ export async function projectFiles(deck:Deck){
 }
 export function changes(before:Deck,after:Deck){
   const result:string[]=[]
-  if(before.name!==after.name||before.theme!==after.theme||before.footer!==after.footer||before.defaultFont!==after.defaultFont||before.defaultGap!==after.defaultGap)result.push('全稿设置')
+  if(before.name!==after.name||before.theme!==after.theme||before.footer!==after.footer||before.defaultFont!==after.defaultFont||JSON.stringify(before.design)!==JSON.stringify(after.design)||before.defaultGap!==after.defaultGap)result.push('全稿设置')
   const settings=result.length>0
   const ids=new Set(after.pages.map(page=>page.id))
   const retained=before.pages.filter(page=>ids.has(page.id))

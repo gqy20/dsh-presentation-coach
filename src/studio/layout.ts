@@ -172,7 +172,7 @@ export type Sheet=ReturnType<typeof layout>
 function layoutKey(deck:Deck,index:number,section:string){
   const math=mathPages(deck)[index]
   const state=hasMath(math)?JSON.stringify([math.pending,math.errors,math.rows.flat().filter(part=>part.key).map(part=>[part.key,part.number,part.text])]):''
-  return [state,index,deck.pages.length,section,deck.theme,footerOf(deck),deck.defaultFont,deck.defaultGap,deck.name].join('/')
+  return [state,index,deck.pages.length,section,deck.theme,footerOf(deck),deck.defaultFont,deck.defaultGap,JSON.stringify(deck.design),deck.name].join('/')
 }
 
 // Keep a single editor's immutable page results. Off-screen pages do not
