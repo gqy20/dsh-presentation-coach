@@ -44,7 +44,7 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
     for(const node of sheets[i].items){
       const box={x:node.x/96,y:node.y/96,w:node.w/96,h:node.h/96}
       if(node.kind==='rect'){
-        slide.addShape(pptx.ShapeType.rect,{...box,line:{transparency:100},fill:{color:node.color}})
+        slide.addShape(node.shape==='circle'?pptx.ShapeType.ellipse:node.shape==='diamond'?pptx.ShapeType.diamond:pptx.ShapeType.rect,{...box,line:{transparency:100},fill:{color:node.color}})
       }else if(node.kind==='image'){
         if(node.data.startsWith('data:image/svg'))throw Error('公式缺少兼容预览图')
         if(node.crop){
@@ -60,12 +60,18 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
       }else if(node.kind==='table'){
         const none={type:'none' as const,pt:0}
         slide.addTable(node.cells.map((row,index)=>row.map(cell=>({
-          text:cell.lines.join('\n'),options:{fontSize:cell.size*.75,color:cell.color,bold:cell.bold,align:cell.align??'left',
-            border:[index?{type:'solid',pt:1,color:node.line}:none,none,index<node.cells.length-1?{type:'solid',pt:1,color:node.line}:none,none] as PptxGenJS.TableCellProps['border']}
-        }))),{...box,fontFace,autoPage:false,colW:node.widths.map(value=>value/96),rowH:node.heights.map(value=>value/96),
-          margin:[0,.1,0,.1],valign:'middle',align:'left'})
+          text:cell.runs?.some(Boolean)?cell.lines.flatMap((line,i)=>{
+            const runs=cell.runs?.[i]??[{text:line,bold:false}]
+            return runs.map((run,j)=>({text:run.text,options:{bold:cell.bold||run.bold,color:run.color??cell.color,
+              fontSize:(run.size??cell.size)*.75,fontFace:run.font??node.font??fontFace,breakLine:i<cell.lines.length-1&&j===runs.length-1}}))
+          }):cell.lines.join('\n'),options:{fontSize:cell.size*.75,color:cell.color,bold:cell.bold,align:cell.align??'left',
+            border:[(node.three?index<=1:index>0)?{type:'solid',pt:node.three&&!index?1.5:1,color:node.line}:none,none,
+              (node.three?index===0||index===node.cells.length-1:index<node.cells.length-1)?{type:'solid',pt:node.three&&index?1.5:1,color:node.line}:none,none] as PptxGenJS.TableCellProps['border']}
+        }))),{...box,fontFace:node.font??fontFace,autoPage:false,colW:node.widths.map(value=>value/96),rowH:node.heights.map(value=>value/96),
+          margin:[0,(node.paddingX??9.6)/96,0,(node.paddingX??9.6)/96],valign:'middle',align:'left'})
       }else{
-        const value=node.runs?.map(run=>({text:run.text,options:{bold:run.bold||node.bold,
+        const value=node.runs?.map(run=>({text:run.text,options:{bold:run.bold||node.bold,italic:run.italic,
+          ...(run.doi&&{hyperlink:{url:'https://doi.org/'+encodeURI(run.doi).replaceAll('#','%23').replaceAll('?','%3F')}}),
           ...(run.tracking===undefined?{}:{charSpacing:run.tracking*.75}),
           fontFace:run.font??node.font??fontFace,fontSize:(run.size??node.size)*.75,color:run.color??node.color}}))??node.value
         slide.addText(value,{...box,fontFace:node.font??fontFace,fontSize:node.size*.75,color:node.color,
@@ -83,7 +89,7 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
   // PptxGenJS assigns the Latin font to all scripts. PowerPoint can then
   // substitute a serif face for adjacent Chinese text in the same paragraph.
   const covers=sheets.flatMap((sheet,i)=>sheet.items.some(node=>
-    node.kind==='text'&&node.runs?.some(run=>run.font===typography.latin))?[i+1]:[])
+    node.kind==='table'&&node.score!==undefined||node.kind==='text'&&node.runs?.some(run=>run.font))?[i+1]:[])
   const images=new Map<string,string>()
   const aliases=new Map<number,Map<string,string>>()
   sheets.forEach((sheet,i)=>{
@@ -142,7 +148,12 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
     const part=zip.file(path)
     if(!part)throw Error('缺少第 '+number+' 页')
     const xml=await part.async('string')
-    zip.file(path,xml.replaceAll('<a:ea typeface="'+typography.latin+'"','<a:ea typeface="'+typography.sans+'"'))
+    const page=deck.pages[number-1]
+    const east=page.font??deck.defaultFont??typography.font
+    const western=page.latinFont??deck.design?.latinFont??'Times New Roman'
+    const academic=deck.theme==='academic'||page.course?.kind.startsWith('paper-')||page.course?.kind.startsWith('figure-')
+    zip.file(path,academic?xml.replaceAll('<a:ea typeface="'+western+'"','<a:ea typeface="'+east+'"'):
+      xml.replaceAll('<a:ea typeface="'+typography.latin+'"','<a:ea typeface="'+typography.sans+'"'))
   }
   return zip.generateAsync({type:'arraybuffer',compression:'DEFLATE'})
 }

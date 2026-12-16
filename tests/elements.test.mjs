@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {build} from 'esbuild'
 const {outputFiles}=await build({stdin:{contents:['elements','selection','layout','model','project-files','batch','vectors','agent'].map(name=>"export * from './src/studio/"+name+"'").join('\n'),resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',write:false})
-const {changes,vector,sourceOf,createDeck,layout,applyBatch,describe,projectFiles,parseBackup,parseMarkdown,markdown,pick,distribute,snap,SlideBridge}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
+const {changes,vector,sourceOf,createDeck,layout,applyBatch,describe,projectFiles,parseBackup,parseMarkdown,markdown,pick,alignElements,distribute,snap,SlideBridge}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
 const svg='<svg viewBox="0 0 300 100"><text x="20" y="50">示意文字</text></svg>'
 const make=()=>createDeck({name:'测试',pages:[{title:'第一标题',body:'新的观点'},{title:'二',body:'其他'}]})
 test('版本摘要区分全稿设置与页变更，增删页不误报后续页重排',()=>{
@@ -78,4 +78,30 @@ test('发送时冻结跨页引用，视觉仅在模型明确支持时附加，�
     assert.equal(context.references[0].shot,undefined)
     await assert.rejects(bridge.tool.execute({ref,action:'read',payload:'[2]'},exec),/授权/)
   }
+})
+
+test('多选按真实边界对齐，混合字号按基线，整组居中保留距离',()=>{
+  const a={id:'a',kind:'text',x:20,y:40,w:80,h:50,size:36}
+  const b={id:'b',kind:'text',x:180,y:80,w:40,h:30,size:18}
+  const items=[a,b]
+  const move=(mode,list=items)=>{
+    const patches=alignElements(list,mode)
+    return list.map(t=>({...t,...patches.find(p=>p.id===t.id)}))
+  }
+  for(const [mode,coord] of Object.entries({
+    left:t=>t.x,right:t=>t.x+t.w,centerX:t=>t.x+t.w/2,
+    top:t=>t.y,bottom:t=>t.y+t.h,centerY:t=>t.y+t.h/2,baseline:t=>t.y+t.size
+  })){
+    const horizontal=['left','centerX','right'].includes(mode)
+    const [first,second]=move(mode,horizontal?[a,{...b,y:120}]:items)
+    assert.equal(coord(first),coord(second))
+  }
+  const [first,second]=move('page')
+  assert.equal(second.x-first.x,160)
+  assert.equal(second.y-first.y,40)
+  assert.equal(first.x+second.x+second.w,1280)
+  assert.equal(first.y+second.y+second.h,720)
+  assert.throws(()=>alignElements(items,'left'),/重叠/)
+  assert.throws(()=>alignElements([a,{...b,kind:'image'}],'baseline'),/文字/)
+  assert.deepEqual(alignElements([a,{...b,y:a.y}],'top'),[])
 })

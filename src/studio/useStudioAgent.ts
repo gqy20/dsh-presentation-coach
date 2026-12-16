@@ -57,7 +57,8 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
           const {previewSheet}=await import('./pdf-export')
           const png=await previewSheet(sheet).catch(()=>undefined)
           if(!live.current||current.current!==p||scopeNow.current!==grant)throw Error('预览授权已改变')
-          return JSON.stringify({png,boxes,errors:sheet.errors,warnings:sheet.warnings})
+          const tables=sheet.items.flatMap(t=>t.kind==='table'?[{widthPercent:Math.round(t.w/12.8),columnsPx:t.widths.map(Math.round),rowsPt:t.heights.map(h=>Math.round(h*.75)),fontPt:t.cells[0][0].size*.75,score:t.score}]:[])
+          return JSON.stringify({png,boxes,...(tables.length&&{tables}),errors:sheet.errors,warnings:sheet.warnings})
         }
         if(answer.format){
           if(access.scope!=='all')throw Error('需要整份项目授权')

@@ -37,6 +37,7 @@ import {assetId} from './assets'
 import { ScopePicker, type Grant } from './Scope'
 import { useStudioPanel } from './launch'
 import {mathPages,hasMath} from './formula'
+import {formatExcerpt} from './inline-edit'
 import {SelectionLayer} from './SelectionLayer'
 import type {Reference as ElementReference} from './elements'
 import { applyBatch,checkDeck,creationReceipt } from './batch'
@@ -669,7 +670,12 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
           aria-keyshortcuts={session?'ArrowLeft ArrowUp ArrowRight ArrowDown':undefined}>
           <Preview playable deck={draft} index={idx} sheet={audit}/>
         </div>
-          {!busy&&!proposal&&!incoming&&!page.clip&&<SelectionLayer key={page.id} items={audit.items} number={idx+1} linked={!!session&&binding.linked} fail={fail}
+          {!busy&&!proposal&&!incoming&&!page.clip&&<SelectionLayer key={page.id}
+            format={page.layout==='points'||page.layout==='compare'||page.layout==='figure'||Object.hasOwn(paperKinds,page.course?.kind??'')?(line,start,end,color)=>{
+              const body=formatExcerpt(page.body,line,start,end,color)
+              if(body===undefined)return fail('无法唯一定位这段正文，请在正文编辑框中调整')
+              update({body})
+            }:undefined} items={audit.items} number={idx+1} linked={!!session&&binding.linked} fail={fail}
             imageTools={item=>{
               if(item.asset==='picture')return <ReplaceImage pick={file=>void run(async()=>{
                 const replacement=await picture(file)
@@ -808,7 +814,35 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
                   {paragraphGaps.map(gap=><option key={gap} value={gap}>{gap} 磅</option>)}
                 </select></label>}
             </div>
-            <textarea id={bodyId} aria-label={page.layout==='cover'?'副标题':'正文'} rows={5} maxLength={8000} value={page.body}
+            {page.course?.kind==='paper-table'&&<label className="draft-row">列宽比例
+              <input aria-label="列宽比例" placeholder="自动，例如 50 25 25" key={page.id+page.body.match(/^@widths .*/m)?.[0]}
+                defaultValue={page.body.match(/^@widths (.*)/m)?.[1]??''}
+                onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}
+                onBlur={e=>{
+                  const input=e.currentTarget,value=input.value.trim()
+                  const cols=page.body.split('\n').find(line=>line.trim().startsWith('|'))?.trim().slice(1,-1).split(/(?<!\\)\|/).length
+                  const ratios=value.split(/\s+/).map(Number)
+                  if(value&&(ratios.length!==cols||ratios.some(v=>!Number.isFinite(v)||v<=0||v>1000))){
+                    input.value=input.defaultValue
+                    return fail('请按列数填写正数比例，用空格分隔')
+                  }
+                  const body=(value?'@widths '+ratios.join(' ')+'\n':'')+page.body.replace(/^@widths .*\n?/m,'')
+                  if(body!==page.body)update({body})
+                }}/>
+            </label>}
+            <textarea onKeyDown={e=>{
+              const input=e.currentTarget,a=input.selectionStart,b=input.selectionEnd
+              if(!(e.ctrlKey||e.metaKey)||e.key.toLowerCase()!=='b'||a===b)return
+              e.preventDefault()
+              const text=page.body.slice(a,b)
+              if(/[\n|]/.test(text))return fail('请在同一行或同一单元格内选词')
+              const inside=a>=2&&page.body.slice(a-2,a)==='**'&&page.body.slice(b,b+2)==='**'
+              const wrapped=/^\*\*[^*]+\*\*$/.test(text)
+              if(!wrapped&&text.includes('**'))return fail('请选中完整的加粗片段')
+              const value=wrapped?text.slice(2,-2):inside?text:'**'+text+'**'
+              const body=page.body.slice(0,inside?a-2:a)+value+page.body.slice(inside?b+2:b)
+              if(body.length<=8000)update({body})
+            }} id={bodyId} aria-label={page.layout==='cover'?'副标题':'正文'} rows={5} maxLength={8000} value={page.body}
               placeholder={page.layout==='course'?'### 小标题，**结论** 单独成行':page.layout==='compare'?'分两行写，例如\n观察：记录到了什么\n推断：证据支持什么':'每行一条，自动编号'}
               onChange={e=>update({body:e.target.value})}/>
           </div>

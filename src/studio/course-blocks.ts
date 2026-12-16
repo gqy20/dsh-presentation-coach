@@ -1,9 +1,13 @@
-import { typography, units, wrap, type Cell, type Element, type Run } from './geometry'
+import { academicTable } from './table-fit'
+import {inlineRuns,richLines} from './table-text'
+import { units, type Cell, type Element } from './geometry'
 
+import type {Design,TableAlign} from './design'
 export type Group={heading:string;lines:string[]}
 
 export function blocks(input:string,context=false){
   const groups:Group[]=[], intro:string[]=[], code:string[]=[], table:string[][]=[]
+  let alignments:(TableAlign|undefined)[]=[]
   let keyword='',conclusion='',caption='',fenced=false,hasCode=false
   const rows=input.split(/\r?\n/)
   for(const row of rows){
@@ -21,6 +25,7 @@ export function blocks(input:string,context=false){
     if(/^\|.*\|$/.test(line)){
       const cells=line.slice(1,-1).split(/(?<!\\)\|/).map(cell=>cell.trim().replace(/\\\|/g,'|'))
       if(!cells.every(cell=>/^:?-{3,}:?$/.test(cell)))table.push(cells)
+      else alignments=cells.map(cell=>cell.endsWith(':')?cell.startsWith(':')?'center':'right':cell.startsWith(':')?'left':undefined)
       continue
     }
     const target=groups.at(-1)?.lines??intro
@@ -32,7 +37,7 @@ export function blocks(input:string,context=false){
   // A bold key/value pair belongs to the comparison panel, even without a takeaway.
   if(context&&emphasis>=0&&/^\*\*.{1,10}?(?:　+|\s{2,}|：)/.test(last[emphasis]))emphasis=-1
   if(emphasis>=0)conclusion=last.splice(emphasis,1)[0].slice(2,-2)
-  return {groups,intro,table,keyword,conclusion,caption,code,hasCode,fenced}
+  return {groups,intro,table,alignments,keyword,conclusion,caption,code,hasCode,fenced}
 }
 
 export function listEntry(line:string){
@@ -41,47 +46,31 @@ export function listEntry(line:string){
   return numbered?{marker:numbered[1]??numbered[2],text:text.slice(numbered[0].length)}:{marker:undefined,text}
 }
 
-export function richLines(value:string,width:number,size:number){
-  const runs:Run[]=value.split(/(\x60[^\x60]+\x60|\*\*[^*]+\*\*)/g).filter(Boolean).map(text=>{
-    if(text.startsWith('\x60')&&text.endsWith('\x60')&&text.length>2)
-      return {text:text.slice(1,-1),bold:false,font:typography.code}
-    const bold=text.startsWith('**')&&text.endsWith('**')&&text.length>4
-    return {text:bold?text.slice(2,-2):text,bold}
-  })
-  const plain=runs.map(run=>run.text).join('')
-  let cursor=0
-  return wrap(plain,width,size).map(line=>{
-    const start=plain.indexOf(line,cursor)
-    cursor=start+line.length
-    let offset=0
-    const parts:Run[]=[]
-    for(const run of runs){
-      const text=run.text.slice(Math.max(0,start-offset),Math.max(0,cursor-offset))
-      if(text)parts.push({...run,text})
-      offset+=run.text.length
-      if(offset>=cursor)break
-    }
-    return {value:line,runs:parts.some(part=>part.bold||part.font)?parts:undefined}
-  })
-}
+export {inlineRuns,richLines} from './table-text'
 
 export function tableNode(rows:string[][],box:{x:number;y:number;w:number;h:number},
-  size:number,accent:string,ink:string,line:string,errors:string[],illustrated=false):Extract<Element,{kind:'table'}>|undefined{
+  size:number,accent:string,ink:string,line:string,errors:string[],illustrated=false,alignments:(TableAlign|undefined)[]=[],design?:Design,ratios?:number[],face?:string,warnings:string[]=[]):Extract<Element,{kind:'table'}>|undefined{
   const count=rows[0]?.length
   if(!count||count>10||rows.length>20||rows.some(row=>row.length!==count)){
     errors.push('请核对表格列数，单页最多 20 行、10 列')
     return
   }
-  const weight=rows[0].map((_,column)=>Math.max(5,...rows.map(row=>units(row[column])))+2)
+  const plain=rows.map(row=>row.map(v=>inlineRuns(v).map(run=>run.text).join('')))
+  if(ratios&&(ratios.length!==count||ratios.some(v=>!Number.isFinite(v)||v<=0||v>1000))){errors.push('列宽须与表格列数一致，使用正数比例');return}
+  if(design)return academicTable(rows,plain,box,size,accent,ink,line,errors,warnings,alignments,design,ratios,face)
+
+  const weight=ratios??plain[0].map((_,column)=>Math.max(5,...plain.map(row=>units(row[column])))+2)
   const total=weight.reduce((sum,item)=>sum+item,0)
-  const widths=illustrated&&count===3?[.24,.372,.388].map(fraction=>box.w*fraction):weight.map(item=>box.w*item/total)
+  const widths=!ratios&&illustrated&&count===3?[.24,.372,.388].map(fraction=>box.w*fraction):weight.map(item=>box.w*item/total)
   for(let font=size;font>=20;font--){
     const cells:Cell[][]=rows.map((row,index)=>row.map((value,column)=>{
-      const strong=/^\*\*.+\*\*$/.test(value)
+
+      const align=alignments[column]??(illustrated&&column>0?'center':'left')
       const cellSize=illustrated&&!index?font+3:font
-      const lines=wrap(value.replace(/\*\*/g,''),widths[column]-20,cellSize)
-      return {lines,bold:!index||!column||strong,color:index?ink:accent,size:cellSize,
-        align:illustrated&&column>0?'center':undefined}
+      const rich=richLines(value,widths[column]-20,cellSize)
+      const lines=rich.map(line=>line.value)
+      return {lines,runs:rich.map(line=>line.runs),bold:!index||!column,color:index?ink:accent,size:cellSize,
+        align:align==='left'?undefined:align}
     }))
     const needed=cells.map(row=>Math.ceil(Math.max(font,...row.map(cell=>cell.lines.length*cell.size))*1.4)+10)
     const height=needed.reduce((sum,item)=>sum+item,0)
@@ -90,7 +79,7 @@ export function tableNode(rows:string[][],box:{x:number;y:number;w:number;h:numb
     const extra=Math.min(illustrated?50:42,(box.h-height)/rows.length)
     const heights=needed.map(value=>value+extra)
     const used=height+extra*rows.length
-    return {kind:'table',...box,y:box.y+(box.h-used)/2,h:used,widths,heights,cells,line}
+    return {kind:'table',three:false,...box,y:box.y+(box.h-used)/2,h:used,widths,heights,cells,line}
   }
   errors.push('表格超出版面，请精简或拆页')
 }

@@ -1,7 +1,9 @@
 import {useEffect,useState} from 'react'
 import {Button,IconClockOutlineRegular} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {footerOf,footers,pageFonts,paragraphGaps,themes,type Deck} from '../studio/model'
-import {directions,type Design} from '../studio/design'
+import {citationFormats,defaultTemplate,validateCitations} from '../studio/citations'
+import {westernFonts,codeFonts} from '../studio/mixed-fonts'
+import {bulletShapes,directions,type Design} from '../studio/design'
 import {renderer} from '../studio/renderer'
 import {homepage} from '../../package.json'
 import {assetUsage,cleanAssets} from './storage'
@@ -19,10 +21,24 @@ export type ProjectControls={
   readBranch?:()=>Promise<void>
   disabled?:boolean
 }
+function CitationTemplate({design,change}:{design:Design;change:(patch:Design)=>void}){
+  const [value,setValue]=useState(design.citationTemplate??defaultTemplate)
+  const [error,setError]=useState('')
+  useEffect(()=>setValue(design.citationTemplate??defaultTemplate),[design.citationTemplate])
+  return <>
+    <label className="coach-setting-row">引用模板<input value={value} maxLength={120} onChange={e=>setValue(e.target.value)}
+      onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}} onBlur={()=>{
+        try{validateCitations({citationTemplate:value});setError('');change({citationTemplate:value})}
+        catch{setError('模板未保存，请检查占位符')}
+      }}/></label>
+    <small>{error||'{author} · {journal} · {short} · {year} · {figure}'}</small>
+  </>
+}
 export function ProjectSettings({draft,edit,openEditor,disabled,folder,branch,readBranch}:ProjectControls){
   const [failed,setFailed]=useState(false)
   if(!draft)return <p>请先打开制作项目。外部课件只读。</p>
   const design=draft.design??{}
+  const shape=design.bullets===false?'none':design.bulletShape??'circle'
   const change=(diff:Design)=>edit?.({design:{...design,...diff}})
   return <section className="coach-def-body">
     <div className="coach-setting-row"><strong>{draft.name}</strong><small>{draft.pages.length} 页</small></div>
@@ -40,12 +56,46 @@ export function ProjectSettings({draft,edit,openEditor,disabled,folder,branch,re
         <option value="">跟随版式</option>{paragraphGaps.map(gap=><option key={gap} value={gap}>{gap} 磅</option>)}
       </select></label>
       <h4>科研排版</h4>
+      <label className="coach-setting-row">西文字体<select aria-label="科研西文字体" value={design.latinFont??westernFonts[0]} onChange={e=>change({latinFont:e.target.value})}>
+        {westernFonts.map(font=><option key={font}>{font}</option>)}
+      </select></label>
+      <label className="coach-setting-row">西文字号 · {design.latinScale??100}%<input aria-label="西文字号比例" type="range" min="90" max="110" value={design.latinScale??100} onChange={e=>change({latinScale:Number(e.target.value)})}/></label>
+      <label className="coach-setting-row">代码字体<select aria-label="科研代码字体" value={design.codeFont??codeFonts[0]} onChange={e=>change({codeFont:e.target.value})}>
+        {codeFonts.map(font=><option key={font}>{font}</option>)}
+      </select></label>
+      <label className="coach-setting-row">页眉引用<select value={design.topSource?design.citationFormat??'journal':'off'}
+        onChange={e=>change(e.target.value==='off'?{topSource:false}:{topSource:true,citationFormat:e.target.value as Design['citationFormat']})}>
+        <option value="off">隐藏</option>
+        {Object.entries(citationFormats).map(([key,name])=><option key={key} value={key}>{name}</option>)}
+      </select></label>
+      {design.topSource&&design.citationFormat==='custom'&&<CitationTemplate design={design} change={change}/>}
+      <label className="coach-setting-row">标题节号<select value={design.numbering?'on':'off'} onChange={e=>change({numbering:e.target.value==='on'})}><option value="on">标题左侧</option><option value="off">隐藏</option></select></label>
       <label className="coach-setting-row">大图解读<select value={design.direction??'top'} onChange={e=>change({direction:e.target.value as Design['direction']})}>
         {Object.entries(directions).map(([key,name])=><option key={key} value={key}>{name}</option>)}
       </select></label>
       <label className="coach-setting-row">左右布局图宽 · {design.share??60}%<input type="range" min="40" max="75" value={design.share??60} onChange={e=>change({share:Number(e.target.value)})}/></label>
       <label className="coach-setting-row">正文对齐<select value={design.align??'left'} onChange={e=>change({align:e.target.value as Design['align']})}><option value="left">左对齐</option><option value="center">居中</option></select></label>
-      <label className="coach-setting-row">项目符号<select value={design.bullets===false?'off':'on'} onChange={e=>change({bullets:e.target.value==='on'})}><option value="on">显示</option><option value="off">隐藏</option></select></label>
+      <label className="coach-setting-row">项目符号<select value={shape} onChange={e=>change({bullets:e.target.value!=='none',bulletShape:e.target.value as Design['bulletShape']})}>
+        {Object.entries(bulletShapes).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+      </select></label>
+      {shape!=='none'&&<>
+        <label className="coach-setting-row">符号大小 · {design.bulletSize??38}%<input type="range" min="20" max="80" value={design.bulletSize??38} onChange={e=>change({bulletSize:Number(e.target.value)})}/></label>
+        <label className="coach-setting-row">符号间距 · {design.bulletGap??18} px<input type="range" min="4" max="40" value={design.bulletGap??18} onChange={e=>change({bulletGap:Number(e.target.value)})}/></label>
+      </>}
+      <label className="coach-setting-row">图下间距 · {design.figureGap??36} px<input type="range" min="0" max="96" value={design.figureGap??36} onChange={e=>change({figureGap:Number(e.target.value)})}/></label>
+      <h4>科研表格</h4>
+      <label className="coach-setting-row">表宽<select value={design.table?.width??'auto'} onChange={e=>change({table:{...design.table,width:e.target.value==='auto'?'auto':Number(e.target.value)}})}>
+        <option value="auto">随内容调整</option>{Array.from(new Set([65,75,85,90,design.table?.width])).map(w=>typeof w==='number'?<option key={w} value={w}>{w}%</option>:null)}
+      </select></label>
+      <label className="coach-setting-row">行距<select value={design.table?.density??'standard'} onChange={e=>change({table:{...design.table,density:e.target.value as 'compact'|'standard'|'loose'}})}>
+        <option value="compact">紧凑</option><option value="standard">标准</option><option value="loose">宽松</option>
+      </select></label>
+      <label className="coach-setting-row">表格样式<select value={design.tableStyle??'three'} onChange={e=>change({tableStyle:e.target.value as Design['tableStyle']})}><option value="three">三线表</option><option value="rows">行分隔线</option></select></label>
+      {(['headerAlign','cellAlign'] as const).map(key=><label key={key} className="coach-setting-row">{key==='headerAlign'?'表头对齐':'内容对齐'}<select value={design[key]??(key==='headerAlign'?'follow':'auto')} onChange={e=>change({[key]:e.target.value})}>
+        {key==='cellAlign'?<option value="auto">自动 · 数值靠右</option>:<option value="follow">跟随列对齐</option>}<option value="left">左对齐</option><option value="center">居中</option><option value="right">右对齐</option>
+      </select></label>)}
+      {(['firstBold','headerBold','emphasis'] as const).map(key=><label key={key} className="coach-setting-row">{({firstBold:'首列加粗',headerBold:'表头加粗',emphasis:'智能体强调关键数据'})[key]}<select value={(design[key]??key!=='firstBold')?'on':'off'} onChange={e=>change({[key]:e.target.value==='on'})}><option value="on">开启</option><option value="off">关闭</option></select></label>)}
+      <label className="coach-setting-row">表后间距 · {design.tableGap??48} px<input type="range" min="0" max="96" value={design.tableGap??48} onChange={e=>change({tableGap:Number(e.target.value)})}/></label>
     </fieldset>
     {!edit&&<div className="coach-setting-row">试讲版本只读{openEditor&&<Button disabled={disabled} onClick={openEditor}>返回制作</Button>}</div>}
     {folder&&<div className="coach-setting-row"><span>{folder}<small>{failed?'未找到可读的 Git 分支':branch}</small></span>

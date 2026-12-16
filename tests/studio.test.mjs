@@ -35,7 +35,8 @@ test('学术对照页标题与正文页对齐，保留局部强调与代码，�
   page.body='- **发现**\n02 观察\n3. 结论\n10 mg\n-5 度'
   const points=texts()
   assert.deepEqual(points[0],compare[0])
-  assert.deepEqual(points.slice(1,11).map(item=>item.value),['◆','发现','02','观察','3','结论','◆','10 mg','◆','-5 度'])
+  assert.deepEqual(points.slice(1,8).map(item=>item.value),['发现','02','观察','3','结论','10 mg','-5 度'])
+  assert.equal(layout(deck,1).items.filter(item=>item.shape==='circle').length,3)
   deck.theme='jade'
   assert.ok(texts().some(item=>item.value==='发现'&&item.runs[0].bold))
 })

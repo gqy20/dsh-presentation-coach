@@ -58,8 +58,8 @@ export function Hint({sessionId}:{sessionId:string}){
         onClick={hint.unlink} style={{display:'grid',placeItems:'center',width:26,height:26,border:0,background:'transparent',color:'inherit',cursor:'pointer'}}><Icon name="close" size={13}/></button>
     </span></span>
 }
-export function textOf({title,layout,body,notes,seconds,font,textSize,textColor,link,effect,paragraphGap}:Page):Editable{
-  return {title,layout,body,notes,seconds,font,textSize,textColor,link,effect,paragraphGap}
+export function textOf({title,layout,body,notes,seconds,latinFont,latinScale,codeFont,bulletShape,bulletGap,bulletSize,figureLabel,table,font,textSize,textColor,link,effect,paragraphGap}:Page):Editable{
+  return {title,layout,body,notes,seconds,latinFont,latinScale,codeFont,bulletShape,bulletGap,bulletSize,figureLabel,table,font,textSize,textColor,link,effect,paragraphGap}
 }
 
 // Serialize both focus and clear, including across unmount/remount of a session tab.

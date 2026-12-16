@@ -1,12 +1,12 @@
 import theme from './theme.json'
 export type Element = {id?:string;asset?:string;tex?:string;origin?:{field:'title'|'body'|'source';offset:number}} & (
   | {kind:'text';x:number;y:number;w:number;h:number;value:string;size:number;color:string;bold:boolean;align?:'center'|'right';font?:string;tracking?:number;runs?:Run[]}
-  | {kind:'rect';x:number;y:number;w:number;h:number;color:string}
+  | {kind:'rect';shape?:'circle'|'diamond'|'square'|'dash';x:number;y:number;w:number;h:number;color:string}
   | {kind:'image';x:number;y:number;w:number;h:number;data:string;svg?:string;crop?:{x:number;y:number;size:number;sizeY:number}}
   | {kind:'chart';x:number;y:number;w:number;h:number;name:string;values:number[];labels:string[];color:string}
-  | {kind:'table';x:number;y:number;w:number;h:number;widths:number[];heights:number[];cells:Cell[][];line:string})
-export type Cell={lines:string[];size:number;bold:boolean;color:string;align?:'center'}
-export type Run={text:string;bold:boolean;font?:string;color?:string;size?:number;tracking?:number}
+  | {kind:'table';paddingX?:number;font?:string;score?:number;three?:boolean;x:number;y:number;w:number;h:number;widths:number[];heights:number[];cells:Cell[][];line:string})
+export type Cell={lines:string[];runs?:(Run[]|undefined)[];size:number;bold:boolean;color:string;align?:'center'|'right'}
+export type Run={text:string;italic?:boolean;doi?:string;bold:boolean;font?:string;color?:string;size?:number;tracking?:number}
 export type Drawable=Exclude<Element,{kind:'table'|'chart'}>
 export function drawables(items:Element[]):Drawable[]{
   const result:Drawable[]=[]
@@ -28,17 +28,18 @@ export function drawables(items:Element[]):Drawable[]{
       continue
     }
     if(node.kind!=='table'){result.push(node);continue}
+    if(node.three)for(const y of [node.y,node.y+node.h])result.push({kind:'rect',x:node.x,y:y-1,w:node.w,h:2,color:node.line})
     let top=node.y
     for(const [index,row] of node.cells.entries()){
       const height=node.heights[index]
-      if(index>0)result.push({kind:'rect',x:node.x,y:top-.75,w:node.w,h:1.5,color:node.line})
+      if(index>0&&(!node.three||index===1))result.push({kind:'rect',x:node.x,y:top-.75,w:node.w,h:1.5,color:node.line})
       let left=node.x
       for(const [column,cell] of row.entries()){
         const pitch=cell.size*1.4
         const start=top+(height-cell.lines.length*pitch)/2
         for(const [line,value] of cell.lines.entries()){
-          result.push({kind:'text',x:left+10,y:start+line*pitch,w:node.widths[column]-20,h:pitch,
-            size:cell.size,value,color:cell.color,bold:cell.bold,align:cell.align})
+          result.push({kind:'text',font:node.font,x:left+(node.paddingX??10),y:start+line*pitch,w:node.widths[column]-2*(node.paddingX??10),h:pitch,
+            size:cell.size,value,runs:cell.runs?.[line],color:cell.color,bold:cell.bold,align:cell.align})
         }
         left+=node.widths[column]
       }

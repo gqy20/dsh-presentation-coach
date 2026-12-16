@@ -152,6 +152,9 @@ try{
   const category=name=>settings.getByRole('button',{name,exact:true}).click()
   await preferences.click()
   await settings.getByLabel('全稿页脚').waitFor({timeout:6000})
+  assert.equal(await settings.getByLabel('科研西文字体').inputValue(),'Times New Roman')
+  assert.equal(await settings.getByLabel('西文字号比例').inputValue(),'100')
+  assert.equal(await settings.getByLabel('科研代码字体').inputValue(),'Consolas')
   if(process.env.COACH_TOOLBAR_PREVIEW)await settings.screenshot({path:resolve('.build-tmp/coach-settings.png')})
   await category('试讲规则')
   await category('现场分析')
@@ -399,7 +402,10 @@ try{
     const xml=await zip.file('ppt/slides/slide'+n+'.xml').async('string')
     if(n===2)assert.match(xml,/<a:srcRect l="30000"/)
     const title=(n>=5&&n<=12?'批改':'示例')+n
-    assert.ok(xml.includes(title+'</a:t>'),'第 '+n+' 页标题不匹配')
+    // Mixed CJK and Western titles can span multiple runs within a paragraph.
+    const paragraphs=Array.from(xml.matchAll(/<a:p>([\s\S]*?)<\/a:p>/g),p=>
+      Array.from(p[1].matchAll(/<a:t>([^<]*)<\/a:t>/g),r=>r[1]).join(''))
+    assert.ok(paragraphs.some(text=>text.endsWith(title)),'第 '+n+' 页标题不匹配')
   }
   await page.evaluate(async()=>{
     const root=await navigator.storage.getDirectory()

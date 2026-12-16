@@ -1,3 +1,4 @@
+import {citation} from './citations'
 import {blocks,listEntry,richLines,tableNode} from './course-blocks'
 import {palettes,paperStyle,units,wrap,type Element} from './geometry'
 import {footerOf,lines,type Deck,type Page} from './model'
@@ -5,34 +6,90 @@ import type {MathPage} from './formula'
 import {mathFlow} from './math-layout'
 import type {Frame} from './course'
 
-export function academicTitle(value:string,cover=false){
-  const {margin,ink}=paperStyle,width=1280-2*margin
+export function academicTitle(value:string,cover=false,section='',reserve=0){
+  const {margin,ink}=paperStyle
   const size=cover?paperStyle.coverTitle:paperStyle.title
-  const rows=wrap(value.trim(),width-20,size)
-  return {height:rows.length*size*1.32,overflow:rows.length>(cover?3:2)||rows.some(row=>units(row)*size>width),
+  // YaHei digits have a shorter cap height than CJK glyphs. Match optical centers.
+  const numberOffset=size*.025
+  const numberWidth=section?Math.ceil(units(section)*size)+6:0
+  const offset=section?numberWidth+8:0
+  const width=1280-2*margin-offset-reserve
+  const title=value.trim()
+  const parts=title.split(/((?<!\*)\*(?!\*)[^*\n]+\*(?!\*))/g).filter(Boolean).map(text=>{
+    const italic=/^\*[^*]+\*$/.test(text)
+    return {text:italic?text.slice(1,-1):text,bold:false,italic}
+  })
+  const rows=richLines(title,width-20,size,parts)
+  return {height:rows.length*size*1.32,overflow:rows.length>(cover?3:2)||rows.some(row=>units(row.value)*size>width),
     draw(items:Element[],start=24){
-      rows.forEach((value,index)=>items.push({kind:'text',value,x:margin,y:start+index*size*1.32,w:width,h:size*1.32,size,color:ink,bold:true}))
+      if(section)items.push({kind:'text',value:section,x:margin,y:start+numberOffset,w:numberWidth,h:size*1.32,size,color:ink,bold:true})
+      rows.forEach(({value,runs},index)=>items.push({kind:'text',value,runs,x:margin+offset,y:start+index*size*1.32,w:width,h:size*1.32,size,color:ink,bold:true}))
     }}
 }
 
-export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[],warnings:string[],math?:MathPage){
+function headerSource(value:string){
+  const source=value.trim()
+  return /^组会(?:讨论|汇报)(?:\s*[·•｜|—-]?\s*\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?)?$/.test(source)?'':source
+}
+
+export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[],warnings:string[],math?:MathPage,section=''){
   const kind=page.layout==='course'?page.course!.kind:page.layout==='cover'?'paper-cover':page.layout==='figure'?'figure-top':'paper-discussion'
   const accent=palettes[deck.theme][0],ink=paperStyle.ink,left=paperStyle.margin,width=1280-2*left
   const overview=kind==='paper-overview',cover=kind==='paper-cover',only=kind==='figure-only',summary=kind==='paper-summary'
-  const bottom=footerOf(deck)==='none'?692:623
-  const title=academicTitle(page.title,cover)
+  let bottom=footerOf(deck)==='none'?692:623
+  const raw=deck.design?.topSource&&!cover&&kind!=='paper-header'?headerSource(page.source):''
+  const {value:source,runs}=citation(deck.design??{},raw,page.figureLabel)
+  const sourceSize=runs?14/.75:18
+  const reserve=source?Math.min(runs?460:360,Math.ceil(units(source)*sourceSize)+36):0
+  const title=academicTitle(page.title,cover,deck.design?.numbering&&!cover&&kind!=='paper-header'&&page.title.trim()?section:'',reserve)
   if(title.overflow)errors.push('标题过长，请精简')
   function text(value:string,x:number,y:number,w:number,size:number,color:string,bold=false,center=false){
     if(units(value)*size>w)errors.push('单行文字过长，请分行或精简')
     items.push({kind:'text',value,x,y,w,h:size*1.32,size,color,bold,align:center?'center':undefined})
   }
   let top=title.height?46+title.height:26
+  if(source){
+    const rows=wrap(source,reserve-32,sourceSize)
+    if(rows.length>2)errors.push('页眉来源超过两行，请缩短来源或关闭页眉来源')
+    let cursor=0
+    rows.slice(0,2).forEach((value,i)=>{
+      const start=source.indexOf(value,cursor)
+      cursor=start+value.length
+      let offset=0
+      const parts=runs?.map(run=>{
+        const text=run.text.slice(Math.max(0,start-offset),Math.max(0,cursor-offset))
+        offset+=run.text.length
+        return {...run,text}
+      }).filter(run=>run.text)
+      items.push({kind:'text',value,runs:parts,x:left+width-reserve+24,y:rows.length===1?37:25+i*24,
+        w:reserve-24,h:24,size:sourceSize,color:paperStyle.captionInk,bold:false,align:'right'})
+    })
+    top=Math.max(top,90)
+  }
   const table=kind==='paper-table'
-  const body=lines(page).filter(line=>!table||!/^\|.*\|$/.test(line))
+  const figureGap=deck.design?.figureGap??36,tableGap=page.table?.gap??deck.design?.tableGap??48
+  const widths=table?lines(page).find(line=>line.startsWith('@widths ')):undefined
+  const conclusionAlign=table||kind.startsWith('figure-')?lines(page).find(line=>/^@align (left|center)$/.test(line)):undefined
+  const body=lines(page).filter(line=>line!==conclusionAlign&&(!table||line!==widths&&!/^\|.*\|$/.test(line)))
+  const takeaway=!math&&(table||kind.startsWith('figure-'))&&body.at(-1)?.startsWith('> ')?body.pop()!.slice(2):''
+  const takeawayStart=items.length
+  if(takeaway){
+    const size=22/.75
+    const rows=richLines(takeaway,width-24,size)
+    if(rows.length>2)errors.push('核心结论超过两行，请精简')
+    const start=bottom-rows.length*size*1.4
+    rows.forEach((row,i)=>{
+      text(row.value,left,start+i*size*1.4,width,size,ink,!row.runs?.some(run=>run.bold),true)
+      const node=items.at(-1)!
+      if(node.kind==='text')node.runs=row.runs
+    })
+    bottom=start-(table?tableGap:figureGap)
+  }
+  const takeawayEnd=items.length
   const refs=page.layout==='course'?page.course!.images.filter(item=>item.role==='figure'):[]
   const figures=refs.map(item=>({frame:item as Frame,picture:Object.hasOwn(deck.assets??{},item.ref)?deck.assets![item.ref]:undefined}))
   if(!refs.length&&page.picture)figures.push({frame:{},picture:page.picture})
-  if(only&&body.length)errors.push('纯图片页请清空正文，或切换到大图解读')
+  if(only&&(body.length||takeaway))errors.push('纯图片页请清空正文，或切换到大图解读')
   const focus=kind==='figure-focus'
   const header=kind==='paper-header'
   const direction=kind==='figure-top'?deck.design?.direction??'top':kind.slice(7)
@@ -47,24 +104,116 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
     errors.push(max===6?'实验图组需要 1 至 6 张图':'此版式需要 '+max+' 张图')
   if(!max&&figures.length)warnings.push('此版式不显示配图')
   if(!max&&!table&&!cover&&!body.length)errors.push('请填写正文')
-  const size=page.textSize?page.textSize/.75:cover?paperStyle.coverBody:table||max?paperStyle.figureBody:paperStyle.body
+  const grouped=side&&body.some(line=>line.startsWith('### '))
+  const size=page.textSize?page.textSize/.75:cover?paperStyle.coverBody:side?32:max?22/.75:table?paperStyle.figureBody:paperStyle.body
   const gap=(page.paragraphGap??(max?paperStyle.figureGap:paperStyle.gap))/.75,pitch=size*1.4
+  // Extended discussion: optional lead, two matched (heading, evidence, question) groups and conclusion.
+  const discussion=body.length===7?['',...body]:body
+  if(kind==='paper-discussion'&&!math&&discussion.length===8&&discussion[1].startsWith('### ')&&discussion[4].startsWith('### ')&&discussion[7].startsWith('> ')){
+    const [lead,a,first,questionA,b,second,questionB,conclusion]=discussion
+    title.draw(items)
+    const col=(width-96)/2
+    const rows=[
+      {values:lead?[lead]:[],pt:size,w:width,space:0},
+      {values:[a.slice(4),b.slice(4)],pt:size+4,w:col-58,space:lead?64:0},
+      {values:[first,second],pt:size,w:col,space:22},
+      {values:[questionA,questionB],pt:size,w:col,space:10},
+      {values:[conclusion.slice(2)],pt:size,w:width,space:64}
+    ].map(row=>{
+      const columns=row.values.map(v=>v.split('<br>').flatMap(line=>richLines(line,row.w-12,row.pt)))
+      return {...row,columns,height:Math.max(0,...columns.map(lines=>lines.length))*row.pt*1.46}
+    })
+    // Center the visible block in its half of the slide, keeping a shared left edge.
+    const blocksBySide=[0,1].map(side=>{
+      let span=0,box=0
+      for(const {columns,pt} of rows.slice(1,4)){
+        const offset=columns===rows[1].columns?58:0
+        for(const {value} of columns[side]){
+          const estimated=units(value)*pt
+          span=Math.max(span,offset+estimated/1.04)
+          box=Math.max(box,offset+estimated+12)
+        }
+      }
+      return {x:320+side*640-span/2,w:Math.min(col,box)}
+    })
+    const used=rows.reduce((sum,r)=>sum+r.space+r.height,0)
+    if(used>bottom-top){errors.push('讨论内容过长，请精简两栏文字');return}
+    let y=top+(bottom-top-used)/2
+    rows.forEach(({columns,pt,w,space,height},index)=>{
+      y+=space
+      columns.forEach((lines,j)=>{
+        const block=columns.length===2?blocksBySide[j]:undefined
+        const x=block?.x??left
+        const inset=index===1?58:0
+        if(index===1)text(j?'02':'01',x,y+1,52,pt,accent,true)
+        lines.forEach((row,k)=>{
+          text(row.value,x+inset,y+k*pt*1.46,block?block.w-inset:w,pt,index===1?accent:page.textColor??ink,index===1||index===2,index===4)
+          const item=items.at(-1)!
+          if(item.kind==='text'){item.runs=row.runs;item.font=page.font}
+        })
+      })
+      y+=height
+    })
+    return
+  }
+  if(kind==='paper-discussion'&&!math&&body.length===6&&body[1].startsWith('### ')&&body[3].startsWith('### ')&&body[5].startsWith('> ')){
+    title.draw(items)
+    const col=(width-96)/2
+    function paragraph(value:string,x:number,y:number,w:number,pt:number,color:string,bold=false,center=false){
+      const rows=richLines(value,w-12,pt)
+      for(const row of rows){
+        text(row.value,x,y,w,pt,color,bold,center)
+        const item=items.at(-1)!
+        if(item.kind==='text'){item.runs=row.runs;item.font=page.font}
+        y+=pt*1.48
+      }
+      return y
+    }
+    const leadEnd=paragraph(body[0],left,top+8,width,size,ink)
+    const end=body[5].slice(2)
+    const footSize=Math.min(size,30)
+    const footTop=bottom-32-richLines(end,width-44,footSize).length*footSize*1.48
+    const headingSize=size+5
+    const h=Math.max(...[1,3].map(i=>richLines(body[i].slice(4),col-12,headingSize).length*headingSize*1.48))
+    const contentHeight=h+16+Math.max(...[2,4].map(i=>richLines(body[i],col-12,size).length*size*1.48))
+    const space=(footTop-leadEnd-contentHeight)/2
+    if(space<24){errors.push('讨论内容过长，请精简两栏文字');return}
+    const y=leadEnd+space
+    items.push({kind:'rect',x:640,y,w:2,h:contentHeight,color:paperStyle.tableLine})
+    for(const i of [1,3]){
+      const x=i===1?left:left+col+96
+      paragraph(body[i].slice(4),x,y,col,headingSize,accent,true)
+      paragraph(body[i+1],x,y+h+16,col,size,page.textColor??ink)
+    }
+    items.push({kind:'rect',x:left,y:footTop,w:width,h:bottom-footTop,color:palettes[deck.theme][1]})
+    paragraph(end,left+16,footTop+16,width-32,footSize,ink,false,true)
+    return
+  }
   if(!math&&overview&&body.length){
     const lead=body.shift()!.replace(/^### /,'')
     const heading=richLines(lead,width-52,32)
     const height=heading.length*44+32
     if(top+height>bottom)errors.push('研究问题过长，请精简')
     items.push({kind:'rect',x:left,y:top,w:width,h:height,color:palettes[deck.theme][1]})
-    heading.forEach((row,index)=>text(row.value,left+24,top+16+index*44,width-48,32,accent,true))
+    heading.forEach((row,index)=>{
+      text(row.value,left+24,top+16+index*44,width-48,32,accent,true)
+      const item=items.at(-1)!
+      if(item.kind==='text')item.runs=row.runs
+    })
     top+=height
   }
-  const center=header||deck.design?.align==='center'
-  const indent=cover||header||deck.design?.bullets===false?0:44
+  const center=header||(conclusionAlign?conclusionAlign==='@align center':deck.design?.align==='center')
+  const shape=page.bulletShape??(deck.design?.bullets===false?'none':deck.design?.bulletShape??'circle')
+  const diameter=size*(page.bulletSize??deck.design?.bulletSize??38)/100
+  const bulletGap=page.bulletGap??deck.design?.bulletGap??18
+  const entries=body.map(line=>cover?{text:line,marker:undefined}:listEntry(line))
+  const gutter=summary||entries.some(entry=>entry.marker)?Math.max(44,diameter+bulletGap):diameter+bulletGap
+  const indent=cover||header||grouped||max&&body.length===1||(table||max&&!side)&&center||shape==='none'?0:gutter
   if(math&&table&&math.rows.some(row=>row[0]?.text.startsWith('|')&&row.some(part=>part.key)))errors.push('表格内公式请移到正文')
   const flow=math&&mathFlow(math.rows.filter(row=>!table||!row[0]?.text.startsWith('|')),textWidth,size,gap*.75,page.textColor??ink,page.font)
-  const entries=body.map(line=>cover?{text:line,marker:undefined}:listEntry(line))
   const groups=flow?[]:entries.map(entry=>richLines(entry.text.replace(/^### /,''),textWidth-indent-16,size))
-  const height=flow?.height??groups.reduce((sum,group)=>sum+group.length*pitch,0)+Math.max(0,body.length-1)*gap
+  const after=(i:number)=>i===body.length-1?0:grouped?(body[i+1].startsWith('### ')?Math.max(24,gap):4):gap
+  const height=flow?.height??groups.reduce((sum,group,i)=>sum+group.length*pitch+after(i),0)
   const start=cover?Math.max(30,(bottom-top-height)/2):24
   const titleTop=header?bottom-height-title.height-16:start
   const begin=items.length
@@ -79,25 +228,46 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
     errors.push(...flow.errors)
     for(const item of flow.items)items.push({...item,x:item.x+textLeft,y:item.y+bodyTop})
   }
+  const bodyStart=items.length
   let cursor=bodyTop
   groups.forEach((group,index)=>{
-    if(indent)text(entries[index].marker??(summary?String(index+1):'◆'),textLeft,cursor+size*.12,42,Math.min(size*.72,23),accent,true)
+    if(indent){
+      const marker=entries[index].marker??(summary?String(index+1):undefined)
+      if(marker){
+        const markerSize=Math.min(size*.72,23)
+        text(marker,textLeft,cursor+(size-markerSize)*.6,42,markerSize,accent,true)
+      }else if(shape!=='none'){
+        const h=shape==='dash'?diameter*.25:diameter
+        items.push({kind:'rect',shape,x:textLeft+indent-bulletGap-diameter,y:cursor+size*.62-h/2,w:diameter,h,color:accent})
+      }
+    }
     for(const row of group){
       if(cursor+pitch<=bottom+1){
-        text(row.value,textLeft+indent,cursor,textWidth-indent,size,page.textColor??ink,body[index].startsWith('### '),center)
+        text(row.value,textLeft+indent,cursor,textWidth-indent,size,grouped&&body[index].startsWith('### ')?accent:page.textColor??ink,body[index].startsWith('### '),center)
         const node=items.at(-1)!
         if(node.kind==='text'){node.runs=row.runs;node.font=page.font}
       }
       cursor+=pitch
     }
-    cursor+=gap
+    cursor+=after(index)
   })
-  const available=side?bottom-top:header?titleTop-top-20:bodyTop-top-(body.length?18:0)
+  const available=side?bottom-top:header?titleTop-top-20:bodyTop-top-(body.length?figureGap:0)
   if(table){
-    const rows=blocks(page.body).table
+    const {table:rows,alignments}=blocks(page.body)
     if(!rows.length){errors.push('请填写 Markdown 表格');return}
-    const node=tableNode(rows,{x:left,y:top,w:width,h:available},26,accent,ink,paperStyle.tableLine,errors)
-    if(node)items.push(node)
+    const options={...deck.design?.table,...page.table}
+    const design={...deck.design,table:options,latinFont:page.latinFont??deck.design?.latinFont,
+      latinScale:page.latinScale??deck.design?.latinScale,codeFont:page.codeFont??deck.design?.codeFont}
+    const distance=body.length?tableGap:0
+    const area=bottom-height-top-distance
+    const node=tableNode(rows,{x:left,y:top,w:width,h:area},page.textSize?page.textSize/.75:28,accent,ink,
+      (options.tableStyle??design.tableStyle)==='rows'?paperStyle.tableLine:'000000',errors,false,alignments,design,widths?.slice(8).trim().split(/\s+/).map(Number),page.font,warnings)
+    if(node){
+      const shift=node.y+node.h+distance-bodyTop
+      for(const item of items.slice(bodyStart))item.y+=shift
+      if(takeaway)for(const item of items.slice(takeawayStart,takeawayEnd))item.y-=node.y-top
+      items.push(node)
+    }
   }
   if(!max||!figures.length)return
   if(focus)figures.unshift({frame:{caption:'原图'},picture:figures[0].picture})
@@ -118,6 +288,16 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
     if(Math.min(w,h)<90)warnings.push('图 '+(index+1)+' 显示较小，建议单独展示')
     items.push({kind:'image',data:picture.data,w,h,x:x+(cellWidth-w)*(size===1?offsetX:.5),y:y+(imageHeight-h)*(sizeY===1?offsetY:.5),
       crop:size===1&&sizeY===1?undefined:{x:(1-size)*offsetX,y:(1-sizeY)*offsetY,size,sizeY}})
+    if(focus&&index===0){
+      const zoom=figures[1].frame
+      const rw=w*100/(zoom.zoom??200),rh=h*100/(zoom.zoomY??zoom.zoom??200)
+      const ox=x+(cellWidth-w)/2+(w-rw)*(zoom.x??50)/100
+      const oy=y+(imageHeight-h)/2+(h-rh)*(zoom.y??50)/100
+      if(rw<w||rh<h){
+        for(const y of [oy,oy+rh-2])items.push({kind:'rect',x:ox,y,w:rw,h:2,color:accent})
+        for(const x of [ox,ox+rw-2])items.push({kind:'rect',x,y:oy,w:2,h:rh,color:accent})
+      }
+    }
     captions[index].forEach((line,row)=>text(line,x,y+imageHeight+6+row*26,cellWidth,19,paperStyle.captionInk,false,true))
   })
 }

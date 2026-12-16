@@ -59,11 +59,13 @@ function sameGrant(previous:Selection,current:Selection){
     previous.snapshots?.map(row=>row.number).join()===current.snapshots?.map(row=>row.number).join()
 }
 function editable(data:unknown):Editable {
-  const {layout,title,notes,body,font,textSize,textColor,effect,link,paragraphGap}=checkedPage(data,blank())
+  const {layout,title,notes,body,latinFont,latinScale,codeFont,bulletShape,bulletGap,bulletSize,figureLabel,table,font,textSize,textColor,effect,link,paragraphGap}=checkedPage(data,blank())
   const seconds=(data as Page).seconds
   if(!Number.isInteger(seconds)||seconds<1||seconds>3600)throw new CoachError('INVALID_DURATION','预计秒数无效',{field:'seconds',allowed:[1,3600]})
   return {layout,title:heading(title).title,body,notes,seconds,
-    ...(font&&{font}),...(textSize&&{textSize}),...(textColor&&{textColor}),...(link&&{link}),
+    ...(latinFont&&{latinFont}),...(latinScale&&{latinScale}),...(codeFont&&{codeFont}),
+    ...(bulletShape&&{bulletShape}),...(bulletGap&&{bulletGap}),...(bulletSize&&{bulletSize}),
+    ...(figureLabel&&{figureLabel}),...(table&&{table}),...(font&&{font}),...(textSize&&{textSize}),...(textColor&&{textColor}),...(link&&{link}),
     ...(effect&&{effect}),...(paragraphGap!==undefined&&{paragraphGap})}
 }
 function validateTarget(t:Selection):Selection {
@@ -335,8 +337,8 @@ export class SlideBridge {
         try{
           const reply=await this.commands.request(t.sessionId,{kind:'batch',token:t.token},exec.signal,traceId)
           if(this.resolve(session,ref)!==t)throw this.invalid(session,ref)
-          const {png,boxes,errors,warnings}=JSON.parse(reply)
-          const data={number,canvas:[1280,720],boxes,errors,warnings}
+          const {png,boxes,tables,errors,warnings}=JSON.parse(reply)
+          const data={number,canvas:[1280,720],boxes,tables,errors,warnings}
           t.read=true
           try{
             const route=(exec.agent as Agent&{model?:{current:()=>{provider:string;model:string}|undefined}}).model?.current()
@@ -494,7 +496,7 @@ export class SlideBridge {
         .replace('{{ref}}',ref)
       const text=fill(prompt.linked!)+'。'+(item.target.autoApply?prompt.autoApplyOn!:prompt.autoApplyOff!)+
         '。'+(item.target.snapshots?prompt.batchScope!.replace('{{range}}',item.target.scope==='all'?'整份项目':item.target.snapshots.map(row=>row.number).join(',')):prompt.pageScope!)+
-        '。'+fill(prompt.toolGate!)+'。'+prompt.safety!
+        '。'+(item.target.design?.emphasis===false?prompt.emphasisOff:prompt.emphasisOn)+'。'+fill(prompt.toolGate!)+'。'+prompt.safety!
       const references=item.target.references??[]
       const content:unknown[]=[{type:'text',text:text+(references.length?'。用户引用了 '+references.length+' 个选区，先 context 读取；引用不扩大修改授权。':'')}]
       const vision=this.vision,shots=references.filter(ref=>ref.shot)

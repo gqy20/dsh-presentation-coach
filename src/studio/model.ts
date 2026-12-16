@@ -7,8 +7,8 @@ import { classify, courseDraft, courseMetadata, paperKinds, type Course } from '
 
 export const layouts = { cover:'封面', points:'要点', compare:'对照', figure:'图文', course:'课程' }
 export const themes = { jade:'松石', indigo:'靛蓝', academic:'学术' }
-export const pageFonts=['Microsoft YaHei','思源黑体 CN','Noto Serif SC','Arial','Georgia','Consolas']
-export const styleKeys=['font','textSize','textColor','effect','link'] as const
+export const pageFonts=['Microsoft YaHei','思源黑体 CN','Noto Serif SC','Arial','Georgia','Times New Roman','Consolas']
+export const styleKeys=['latinFont','latinScale','codeFont','bulletShape','bulletSize','bulletGap','figureLabel','table','font','textSize','textColor','effect','link'] as const
 export function validLink(value:string){
   try{const url=new URL(value);return /^https?:$/.test(url.protocol)&&!url.username&&!url.password&&url.href.length<=1500
     &&!/[\s"'<>]/.test(value)}catch{return false}
@@ -22,11 +22,16 @@ export type Page = {
   picture?: Picture; imageRef?:string; clip?:string
   course?:Course
   adjustments?:Record<string,Adjustment>;vectors?:Placement[]
+  latinFont?:string;latinScale?:number;codeFont?:string
+  bulletShape?:import('./design').BulletStyle['bulletShape'];bulletSize?:number;bulletGap?:number
+  figureLabel?:string
+  table?:import('./design').TableOptions
   paragraphGap?:number
   font?:string;textSize?:number;textColor?:string;effect?:'fade'|'appear';link?:string
   section?:string; chapter?:true; group?:string
 }
-import {designOf,type Design} from './design'
+import {checkFonts} from './mixed-fonts'
+import {checkBullet,checkTable,designOf,type Design} from './design'
 export type Deck = { design?:Design; name:string; pages:Page[]; theme:keyof typeof themes; defaultFont?:string; defaultGap?:number; footer?:keyof typeof footers; assets?:Record<string,Picture> }
 export const sameAssets=(left:Deck,right:Deck)=>left.assets===right.assets || JSON.stringify(left.assets)===JSON.stringify(right.assets)
 export const footerOf = (deck:Deck) => deck.footer ?? (deck.theme==='academic'?'page':'ruled')
@@ -186,6 +191,10 @@ export function checkedPage(input:unknown, base:Page):Page {
     if(t[key]==null)delete page[key]
     else Object.assign(page,{[key]:t[key]})
   }
+  checkFonts(page)
+  checkBullet(page)
+  if(page.figureLabel!==undefined&&(typeof page.figureLabel!=='string'||page.figureLabel.length>48||/[\r\n]/.test(page.figureLabel)))throw Error('引用图号须为 48 字以内的单行文字')
+  if(page.table!==undefined)checkTable(page.table)
   if(page.font!==undefined&&!pageFonts.includes(page.font))throw new CoachError('INVALID_FONT','未知字体',{field:'font',allowed:pageFonts})
   if(page.textSize!==undefined&&(!Number.isInteger(page.textSize)||page.textSize<14||page.textSize>32))throw new CoachError('STYLE_SIZE_OUT_OF_RANGE','字号须为 14 至 32 磅',{field:'textSize',actual:typeof page.textSize==='number'?page.textSize:undefined,allowed:[14,32]})
   if(page.textColor!==undefined&&(typeof page.textColor!=='string'||!/^[a-f0-9]{6}$/i.test(page.textColor)))throw new CoachError('INVALID_COLOR','颜色须为六位十六进制',{field:'textColor'})

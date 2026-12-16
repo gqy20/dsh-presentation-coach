@@ -5,7 +5,7 @@ import type {Sheet} from './layout'
 function drawText(ctx:CanvasRenderingContext2D,node:Extract<Drawable,{kind:'text'}>){
   const runs=node.runs??[{text:node.value,bold:node.bold}]
   const parts=runs.map(run=>{
-    const font=(node.bold||run.bold?'700 ':'400 ')+(run.size??node.size)+'px '+fontFamily(run.font??node.font)
+    const font=(run.italic?'italic ':'')+(node.bold||run.bold?'700 ':'400 ')+(run.size??node.size)+'px '+fontFamily(run.font??node.font)
     const spacing=(run.tracking??node.tracking??0)+'px'
     ctx.letterSpacing=spacing
     ctx.font=font
@@ -28,7 +28,15 @@ async function paintPage(ctx:CanvasRenderingContext2D,sheet:Sheet){
   for(const node of drawables(sheet.items)){
     if(node.kind==='rect'){
       ctx.fillStyle='#'+node.color
-      ctx.fillRect(node.x,node.y,node.w,node.h)
+      const {x,y,w,h}=node
+      if(node.shape==='circle'||node.shape==='diamond'){
+        ctx.beginPath()
+        if(node.shape==='circle')ctx.ellipse(x+w/2,y+h/2,w/2,h/2,0,0,Math.PI*2)
+        else{
+          ctx.moveTo(x+w/2,y);ctx.lineTo(x+w,y+h/2);ctx.lineTo(x+w/2,y+h);ctx.lineTo(x,y+h/2)
+        }
+        ctx.fill()
+      }else ctx.fillRect(x,y,w,h)
     }else if(node.kind==='image'){
       const image=new Image()
       image.src=node.data

@@ -40,7 +40,7 @@ function fields(value:unknown,allowed:string[]){
   if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!allowed.includes(key)))
     throw new CoachError('INVALID_FIELDS','改稿含未知字段或格式不正确',{allowed})
 }
-import {designOf} from './design'
+import {checkTable,designOf} from './design'
 function settings(input:Settings){
   const {theme,footer,name}=input
   if(theme!==undefined&&(typeof theme!=='string'||!Object.hasOwn(themes,theme)))throw new CoachError('INVALID_THEME','未知主题',{field:'theme',allowed:Object.keys(themes)})
@@ -127,7 +127,7 @@ export function expandBatch(input:Batch & {range?:string;style?:Fields;retry?:bo
   }
   if(input?.range===undefined&&input?.style===undefined)return input
   fields(input,['range','style'])
-  fields(input.style,['font','textSize','textColor','paragraphGap','effect'])
+  fields(input.style,['latinFont','latinScale','codeFont','bulletShape','bulletSize','bulletGap','table','font','textSize','textColor','paragraphGap','effect'])
   if(typeof input.range!=='string'||input.range.length>500)throw Error('样式范围请用 all 或 2-5,7')
   if(input.range==='all'&&access.scope!=='all')throw new CoachError('SCOPE_DENIED','全稿样式需要「整份项目」授权',{next:'new_turn'})
   const numbers=input.range==='all'?access.numbers:pageRange(input.range,total)
@@ -226,6 +226,10 @@ export function applyBatch(deck:Deck,input:Batch,access:Access,imported?:Deck['a
         continue
       }
       const value={...original,...patch}
+      if(patch.table){
+        checkTable(patch.table)
+        value.table={...original.table,...patch.table}
+      }
       if(variant&&!patch.layout&&Object.hasOwn(courseKinds,variant))value.layout='course'
       if(images!==undefined){
         if(images.some(item=>!refs.has(item.ref)))throw new CoachError('ASSET_DENIED','仅可引用授权页的图片',{field:'images'})
@@ -274,7 +278,7 @@ export function applyBatch(deck:Deck,input:Batch,access:Access,imported?:Deck['a
     if(number)result.push(pages[number-1])
     result.push(...(additions.get(number)??[]))
   }
-  const next=prune({...deck,...settings(input),pages:result,...(assets&&{assets})})
+  const next=prune({...deck,...settings(input),...(input.design&&{design:{...deck.design,...input.design,...(input.design.table&&{table:{...deck.design?.table,...input.design.table}})}}),pages:result,...(assets&&{assets})})
   if(Object.values(next.assets??{}).reduce((sum,pic)=>sum+pic.data.length,0)>35e6)throw Error('素材合计过大')
   const indices=result.flatMap((page,index)=>changed.has(page.id)?[index]:[])
   checkDeck(next,access.scope==='all'?undefined:indices)

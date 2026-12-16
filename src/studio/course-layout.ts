@@ -8,7 +8,7 @@ type Role=Course['images'][number]['role']
 
 export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],errors:string[],warnings:string[]){
   const {kind='text',images=[]}=page.course??{}
-  const {groups,intro,table,keyword,conclusion,caption,code,hasCode,fenced}=blocks(page.body,kind==='context')
+  const {groups,intro,table,alignments,keyword,conclusion,caption,code,hasCode,fenced}=blocks(page.body,kind==='context')
   const [accent,wash]=palettes[deck.theme]
   const paragraphGap=page.paragraphGap===undefined?undefined:page.paragraphGap/.75
   const {ink,margin,top,bottom}=style
@@ -144,7 +144,7 @@ export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],er
     const inset=side?Math.round(area.w*.31):0
     const tableArea=icons?box(92,216,1096,Math.min(376,conclusionBottom-reserve-226)):
       box(margin+inset,top,width-inset,area.h)
-    const node=tableNode(table,tableArea,style.table,accent,style.bodyInk,wash,errors,icons)
+    const node=tableNode(table,tableArea,style.table,accent,style.bodyInk,wash,errors,icons,alignments)
     if(node){
       items.push(node)
       if(side)gallery(box(margin,top,inset-24,area.h))

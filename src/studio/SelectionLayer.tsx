@@ -1,15 +1,15 @@
 import {useEffect,useMemo,useRef,useState,type KeyboardEvent,type PointerEvent} from 'react'
 import {describe,type Box,type Reference,type ElementPatch} from './elements'
-import {capture,clamp,distribute,pick,snap,union} from './selection'
+import {alignElements,alignLabels,type Alignment,capture,clamp,pick,snap,union} from './selection'
 import {sourceOf,vector,vectorPrefix} from './vectors'
 import type {Element} from './geometry'
 import {Icon} from './Tools'
 
-type Props={items:Element[];number:number;linked:boolean;highlight?:Reference;quote:(ref:Reference,source?:SVGSVGElement)=>void;apply:(changes:ElementPatch[])=>void;fail:(text:string)=>void;imageTools:(item:Extract<Element,{kind:'image'}>)=>React.ReactNode}
+type Props={format?:(line:string,start:number,end:number,color?:string)=>void;items:Element[];number:number;linked:boolean;highlight?:Reference;quote:(ref:Reference,source?:SVGSVGElement)=>void;apply:(changes:ElementPatch[])=>void;fail:(text:string)=>void;imageTools:(item:Extract<Element,{kind:'image'}>)=>React.ReactNode}
 type Gesture={x:number;y:number;mode:'select'|'move'|'resize';initial?:Box;hit?:Element;toggle:boolean}
 type Region={box:Box;ids:string[];horizontal?:number;vertical?:number}
 const names={text:'文字',image:'图片',chart:'图表',rect:'色块',table:'表格'}
-export function SelectionLayer({items,number,linked,highlight,quote,apply,fail,imageTools}:Props){
+export function SelectionLayer({format,items,number,linked,highlight,quote,apply,fail,imageTools}:Props){
   const root=useRef<SVGSVGElement>(null),drag=useRef<Gesture|undefined>(undefined)
   const [region,set]=useState<Region>(),[hover,over]=useState<Element>(),[moving,move]=useState(false)
   const [node,choose]=useState(0),[excerpt,select]=useState(''),[startOffset,offset]=useState(0),[textMode,edit]=useState(false)
@@ -33,8 +33,8 @@ export function SelectionLayer({items,number,linked,highlight,quote,apply,fail,i
     event.preventDefault();event.currentTarget.focus({preventScroll:true});event.currentTarget.setPointerCapture(event.pointerId)
     const {x,y}=point(event),hit=hitAt(x,y),handle=(event.target as SVGElement).dataset.handle
     const toggle=event.shiftKey||event.ctrlKey||event.metaKey
-    const mode=handle==='resize'?'resize':!toggle&&!event.altKey&&hit&&region?.ids.includes(hit.id!)?'move':'select'
-    drag.current={x,y,mode,initial:region?.box,hit,toggle};over(undefined);choose(0);select('');edit(false)
+    const mode=handle==='resize'?'resize':!toggle&&hit&&region?.ids.includes(hit.id!)?'move':'select'
+    drag.current={x,y,mode,initial:mode==='move'?union(current):region?.box,hit,toggle};over(undefined);choose(0);select('');edit(false)
   }
   function track(event:PointerEvent<SVGSVGElement>){
     const {x,y}=point(event),gesture=drag.current
@@ -95,6 +95,9 @@ export function SelectionLayer({items,number,linked,highlight,quote,apply,fail,i
       set(undefined)
     }catch(error){fail((error as Error).message)}finally{send(false)}
   }
+  const mark=(color?:string)=>{
+    if(excerpt&&single?.kind==='text')format?.(single.value,startOffset,startOffset+excerpt.length,color)
+  }
   const outline=(box:Box,color:string,fill='none')=><rect x={box.x} y={box.y} width={box.w} height={box.h} fill={fill} stroke={color} strokeWidth={1.5} vectorEffect="non-scaling-stroke" pointerEvents="none"/>
   return <>
     <svg ref={root} className="draft-select" viewBox="0 0 1280 720" tabIndex={0} aria-label="选择幻灯片元素" onPointerDown={start} onPointerMove={track} onPointerUp={finish}
@@ -114,7 +117,15 @@ export function SelectionLayer({items,number,linked,highlight,quote,apply,fail,i
       {single?.kind==='image'&&imageTools(single)}
       {single?.kind==='text'&&<>
         <button aria-pressed={textMode} onClick={()=>{select('');edit(!textMode)}}>选词</button>
-        {textMode?<input autoFocus className="excerpt" readOnly aria-label="选取引用文字" value={single.value} onKeyDown={quoteOnEnter} onSelect={event=>{const input=event.currentTarget;offset(input.selectionStart!);select(input.value.slice(input.selectionStart!,input.selectionEnd!))}}/>:<>
+        {textMode?<><input autoFocus className="excerpt" readOnly aria-label="选取引用文字" value={single.value} onKeyDown={event=>{
+          if(format&&excerpt&&(event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='b'){event.preventDefault();mark()}
+          else quoteOnEnter(event)
+        }} onSelect={event=>{const input=event.currentTarget;offset(input.selectionStart!);select(input.value.slice(input.selectionStart!,input.selectionEnd!))}}/>
+        {format&&excerpt&&<>
+          <button aria-label="选文加粗" title="加粗或取消加粗 · Ctrl+B" onMouseDown={e=>e.preventDefault()} onClick={()=>mark()}><b>B</b></button>
+          <label className="element-color" title="选文颜色"><span>A</span><input type="color" aria-label="选文颜色" defaultValue={'#'+single.color} onChange={e=>{e.currentTarget.dataset.changed='true'}} onBlur={e=>{if(e.currentTarget.dataset.changed)mark(e.currentTarget.value.slice(1))}}/></label>
+          <button onClick={()=>mark('')}>默认色</button>
+        </>}</>:<>
         <span className="element-divider"/>
         <input type="number" aria-label="元素字号" min={8} max={180} defaultValue={Math.round(single.size)} key={single.id} onBlur={event=>{const size=event.target.valueAsNumber;if(size!==Math.round(single.size))apply([{id:single.id!,size}])}} onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur()}}/>
         <button aria-label="元素加粗" title="加粗" aria-pressed={single.bold} onClick={()=>apply([{id:single.id!,bold:!single.bold}])}><b>B</b></button>
@@ -126,8 +137,24 @@ export function SelectionLayer({items,number,linked,highlight,quote,apply,fail,i
         {['text','tspan'].includes(selectedNode.tagName)&&<input key={node} aria-label="节点文字" defaultValue={selectedNode.textContent??''} onKeyDown={event=>{if(event.key==='Enter')apply([{id:single!.id!,nodeEdit:{node,text:event.currentTarget.value}}])}}/>}
         <input type="color" aria-label="节点填色" defaultValue={selectedNode.getAttribute('fill')??'#000000'} key={'fill'+node} onBlur={event=>{if(event.target.value!==(selectedNode.getAttribute('fill')??'#000000'))apply([{id:single!.id!,nodeEdit:{node,fill:event.target.value}}])}}/>
       </>}
-      {current.length>1&&<button onClick={()=>apply(current.map(item=>({id:item.id!,y:region.box.y})))}>顶对齐</button>}
-      {current.length>2&&(['x','y'] as const).map(axis=><button key={axis} onClick={()=>{try{apply(distribute(current,axis))}catch(error){fail((error as Error).message)}}}>{axis==='x'?'横':'纵'}向等距</button>)}
+      {!!current.length&&!textMode&&!node&&<select value="" aria-label="对齐与分布" title="对齐与分布" onChange={event=>{
+        try{
+          const changes=alignElements(current,event.target.value as Alignment)
+          if(changes.length)apply(changes)
+        }catch(error){fail((error as Error).message)}
+      }}>
+        <option value="" disabled>对齐</option>
+        {current.length>1&&<optgroup label="相对选区">
+          {(['left','centerX','right','top','centerY','bottom','baseline','spaceX','spaceY'] as const).map(key=>{
+            if(key==='baseline'&&!current.every(item=>item.kind==='text'))return null
+            if(key.startsWith('space')&&current.length<3)return null
+            return <option key={key} value={key}>{alignLabels[key]}</option>
+          })}
+        </optgroup>}
+        <optgroup label="整体移动">
+          {(['pageX','pageY','page'] as const).map(key=><option key={key} value={key}>{alignLabels[key]}</option>)}
+        </optgroup>
+      </select>}
       {!!current.length&&<button aria-label="还原" title="还原所选元素" onClick={()=>apply(current.map(item=>({id:item.id!,reset:true})))}><Icon name="reset"/></button>}
       </div>
       <button aria-label="取消选区" title="取消选区 · Esc" onClick={()=>{root.current?.focus({preventScroll:true});set(undefined)}}><Icon name="close"/></button>

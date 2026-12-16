@@ -6,7 +6,7 @@
  * before it is shown and call DSH's own `dshWelcome.skip()` so the main
  * `dsh-app://app` window becomes ready without a visible login prompt.
  *
- * Tested against the Windows DSH 0.3.0-rc.1 and rc.2 welcome bridge.
+ * Tested against the Windows DSH 0.3.0-rc.1 through rc.3 welcome bridge.
  */
 import { _electron } from 'playwright-core'
 import { mkdir } from 'node:fs/promises'

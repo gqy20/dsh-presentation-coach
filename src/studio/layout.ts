@@ -4,6 +4,7 @@ import { validLink, footerOf, numbers, sectionPattern, lines, noteSeconds, type 
 // All geometry, including wrapping, is shared by the SVG and editable PPTX painters.
 import { palettes, paperStyle, standard, typography, units, wrap, type Element, type Run } from './geometry'
 import {listEntry,richLines} from './course-blocks'
+import {mixedRuns} from './mixed-fonts'
 import {compose} from './elements'
 import {hasMath,mathPages} from './formula'
 import {mathFlow} from './math-layout'
@@ -60,7 +61,7 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
     label(/\.mp4$/i.test(p.clip)?'▶  视频':'▶  音频',576,314,240,28,accent,true)
     block(body.join(' · '),68,592,1144,22,1)
   }else if(academic){
-    drawAcademic(deck,p,items,errors,warnings,math)
+    drawAcademic(deck,p,items,errors,warnings,math,section)
   }else if(p.layout==='course'&&!math){
     drawCourse(deck,p,section,items,errors,warnings)
   }else if(p.layout==='cover'){
@@ -155,16 +156,35 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
       item.color=p.textColor??item.color
     }
   }
+  const contentEnd=items.length
   const color=!p.clip&&!academic&&p.layout==='cover'?'B7E3DF':muted
   const footer=footerOf(deck)
   if(footer==='ruled')rect(68,637,1144,2,p.layout==='cover'?light:wash)
-  if(footer==='ruled'||footer==='source'){
+  if((footer==='ruled'||footer==='source')&&!(academic&&deck.design?.topSource&&p.layout!=='cover'&&!['paper-cover','paper-header'].includes(p.course?.kind??''))){
     block(p.source.trim() || (footer==='ruled'&&p.layout!=='cover'?deck.name:''),70,651,1040,17,2,color)
   }
-  if(footer==='page'&&!(p.layout==='course'&&['cover','poster'].includes(p.course?.kind??'')))
-    label(String(index+1),1170,656,66,typography.page,color)
+  if(footer==='page'&&!(p.layout==='course'&&['cover','poster'].includes(p.course?.kind??''))){
+    label(String(index+1),academic?1150:1170,656,66,typography.page,color)
+    const counter=items.at(-1)
+    if(academic&&counter?.kind==='text')counter.align='right'
+  }
   if(footer==='ruled'||footer==='source')label(page+' / '+String(deck.pages.length).padStart(2,'0'),1118,656,98,19,color,true)
+  const footerEnd=items.length
   compose(deck,index,items,errors,warnings)
+  if(academic||deck.theme==='academic'&&p.layout!=='course'){
+    const options={latinFont:p.latinFont??deck.design?.latinFont,latinScale:p.latinScale??deck.design?.latinScale,codeFont:p.codeFont??deck.design?.codeFont}
+    for(const item of items)if(item.kind==='text'){
+      item.font??=p.font??typography.font
+      item.runs=mixedRuns(item.value,item.runs,item.size,options)
+    }
+  }
+  // Exclude the footer and intentionally sparse layouts from the trailing-gap check.
+  if(academic&&!p.clip&&!errors.length&&p.layout!=='cover'&&!['paper-cover','paper-header','figure-only'].includes(p.course?.kind??'')){
+    const bottom=footer==='none'?692:623
+    const end=Math.max(0,...items.slice(1,contentEnd).concat(items.slice(footerEnd)).map(item=>item.y+item.h))
+    const blank=(bottom-end)/(bottom-24)
+    if(blank>.35)warnings.push('正文下方连续留白约 '+Math.round(blank*100)+'%，可增加段距、放大图文或调整布局')
+  }
   return {items,problems,...(math?.pending?{mathPending:true}:{}),errors:[...new Set(errors)],warnings}
 }
 export type Sheet=ReturnType<typeof layout>

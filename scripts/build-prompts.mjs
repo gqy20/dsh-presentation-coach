@@ -19,7 +19,7 @@ const agents = {
   review: { tool: 'coach_review', rules: true, instruction: true, procedure: false },
   studio: { tool: 'ppt_studio', rules: false, instruction: false, procedure: false },
 }
-const studioFields = ['linked', 'autoApplyOn', 'autoApplyOff', 'pageScope', 'batchScope', 'toolGate', 'safety']
+const studioFields = ['linked', 'autoApplyOn', 'autoApplyOff', 'pageScope', 'batchScope', 'emphasisOn', 'emphasisOff', 'toolGate', 'safety']
 const studioPlaceholders = { linked: ['{{page}}', '{{section}}'], batchScope:['{{range}}'], toolGate: ['{{ref}}'] }
 
 function assert(condition, message) {
@@ -99,6 +99,8 @@ export async function buildPromptData() {
       autoApplyOff: loaded.studio.autoApplyOff,
       pageScope: loaded.studio.pageScope,
       batchScope: loaded.studio.batchScope,
+      emphasisOn: loaded.studio.emphasisOn,
+      emphasisOff: loaded.studio.emphasisOff,
       toolGate: loaded.studio.toolGate,
       safety: loaded.studio.safety,
       toolDescription: loaded.studio.tool.description,

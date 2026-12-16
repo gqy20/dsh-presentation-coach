@@ -3,13 +3,14 @@ import assert from 'node:assert/strict'
 import {build} from 'esbuild'
 
 const {outputFiles}=await build({stdin:{contents:[
+  "export * from './src/studio/inline-edit'",
   "export * from './src/studio/layout'",
   "export * from './src/studio/batch'",
   "export * from './src/studio/workspace-files'",
   "export * from './src/studio/model'",
   "export * from './src/studio/agent'"
 ].join('\n'),resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',write:false})
-const {layout,markdown,parseMarkdown,createDeck,creationReceipt,applyBatch,checkDeck,pageRange,fromWorkspace,SlideBridge,checkpoint,project}=
+const {formatExcerpt,layout,markdown,parseMarkdown,createDeck,creationReceipt,applyBatch,checkDeck,pageRange,fromWorkspace,SlideBridge,checkpoint,project}=
   await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
 const pages=Array.from({length:20},(_,index)=>({title:'标题'+(index+1),body:'正文',source:'来源',notes:'讲稿',section:'1.'+(index+1)}))
 const all={scope:'all',numbers:pageRange('1-20',20)}
@@ -351,7 +352,7 @@ test('选页读取受限、校验失败可重提、保存后拒绝重复；范�
 
 test('科研分栏与截图封面，设置随源稿往返',()=>{
   const images=[{role:'figure',ref:'assets/p.png'}]
-  const design={direction:'auto',share:60,bullets:false,align:'center'}
+  const design={numbering:true,direction:'auto',share:60,bullets:false,align:'center'}
   const deck=createDeck({design,theme:'academic',pages:[
     {title:'标题',variant:'paper-header',images,body:'姓名 日期'},
     {title:'结果',variant:'figure-top',images,body:'发现'},
@@ -363,12 +364,20 @@ test('科研分栏与截图封面，设置随源稿往返',()=>{
   const cover=layout(deck,0).items
   const title=cover.find(x=>x.value==='标题')
   assert.equal(title.align,'center')
+  assert.ok(!cover.some(node=>node.value==='1.1'))
+  const row=layout(deck,1,'12.34').items
+  const number=row.find(node=>node.value==='12.34'),heading=row.find(node=>node.value==='结果')
+  assert.equal(number.color,heading.color)
+  assert.equal(number.size,heading.size)
+  assert.equal(number.size*.75,30)
+  assert.ok(Math.abs(number.y+number.size*.58-heading.y-heading.size*.6)<1)
+  assert.equal(heading.x-number.x-number.w,8)
   assert.ok(cover.find(x=>x.kind==='image').y<title.y&&title.y<cover.find(x=>x.value==='姓名 日期').y)
   const fig=d=>layout(d,1).items.find(x=>x.kind==='image')
   const text=d=>layout(d,1).items.find(x=>x.value==='发现')
   assert.ok(fig(deck).x+fig(deck).w<=text(deck).x)
   assert.equal(text(deck).align,'center')
-  assert.ok(!layout(deck,1).items.some(x=>x.value==='◆'))
+  assert.ok(!layout(deck,1).items.some(x=>x.shape==='circle'))
   const access={scope:'all',numbers:[1,2,3]}
   const right=applyBatch(deck,{updates:[{number:2,course:{kind:'figure-right'}}]},access).deck
   assert.ok(fig(right).x>=text(right).x+text(right).w)
@@ -394,4 +403,222 @@ test('预览限定授权页，找回引用限定当前智能体',async()=>{
   assert.equal((await status()).ref,ref)
   bridge.focus({...base,clear:true})
   assert.equal((await status()).ref,undefined)
+})
+
+test('科研表格保留列宽、对齐、局部样式与表后间距',()=>{
+  const body='@widths 50 25 25\n| 说明 | A | B |\n| :--- | :---: | ---: |\n| 结果**突出** | 42 | **[color=#A23632]降低[/color]** |\n一句**结论**'
+  const deck=createDeck({design:{tableGap:32},pages:[{variant:'paper-table',title:'比较',body}]})
+  const sheet=layout(parseMarkdown(markdown(deck)),0)
+  assert.deepEqual(sheet.errors,[])
+  const t=sheet.items.find(x=>x.kind==='table')
+  assert.ok(t.three)
+  assert.equal(t.line,'000000')
+  assert.equal(t.widths[0],2*t.widths[2])
+  assert.deepEqual(t.cells[1].map(c=>c.align),[undefined,'center','right'])
+  assert.equal(t.cells[1][0].bold,false)
+  assert.equal(t.cells[1][0].runs[0][1].bold,true)
+  assert.equal(t.cells[1][2].runs[0][0].color,'A23632')
+  assert.equal(Math.round(sheet.items.find(x=>x.value==='一句结论').y-t.y-t.h),32)
+  deck.pages[0].body=body.replace('50 25 25','50 50')
+  assert.ok(layout(deck,0).errors.some(s=>s.includes('列宽')))
+})
+
+test('选词局部加粗、取消及颜色互不覆盖，重复文本不误改',()=>{
+  const s=formatExcerpt('数据与结论','数据与结论',0,2)
+  assert.equal(s,'**数据**与结论')
+  const c=formatExcerpt(s,'数据与结论',0,2,'123456')
+  assert.equal(c,'**[color=#123456]数据[/color]**与结论')
+  assert.equal(formatExcerpt(c,'数据与结论',0,2,''),s)
+  assert.equal(formatExcerpt(c,'数据与结论',0,2),'[color=#123456]数据[/color]与结论')
+  assert.equal(formatExcerpt('数据\n数据','数据',0,2),undefined)
+})
+
+test('学术页脚不遮蔽留白提示，封面豁免，表后结论独立居中',()=>{
+  const deck=createDeck({theme:'academic',footer:'page',pages:[
+    {variant:'paper-cover',title:'封面'},
+    {variant:'paper-discussion',title:'讨论',body:'短问题'},
+    {variant:'paper-table',title:'表格',body:'@align center\n| 指标 | 预期 |\n|---|---|\n| A | 高 |\n比较**结果**'}
+  ]})
+  assert.equal(layout(deck,0).warnings.length,0)
+  const sparse=layout(deck,1)
+  assert.equal(sparse.errors.length,0)
+  assert.match(sparse.warnings.join(),/留白/)
+  assert.equal(sparse.items.find(n=>n.value==='2').align,'right')
+  const table=layout(deck,2)
+  assert.equal(table.items.find(n=>n.value==='比较结果').align,'center')
+  assert.ok(!table.items.some(n=>n.value==='@align center'))
+})
+
+test('图下说明独立居中，讨论页双栏对齐并保留结论',()=>{
+  const deck=createDeck({theme:'academic',footer:'page',pages:[
+    {variant:'figure-top',title:'图',images:[{role:'figure',ref:'assets/a.png'}],body:'@align center\n图下**说明**'},
+    {variant:'paper-discussion',title:'如何判断？',body:'观察\n### 解释一\n依据一\n### 解释二\n依据二\n> **下一步**验证'}
+  ]})
+  deck.assets={'assets/a.png':{data:'test',ratio:2}}
+  const a=layout(deck,0),b=layout(deck,1)
+  assert.deepEqual([...a.errors,...b.errors],[])
+  const line=a.items.find(i=>i.value==='图下说明')
+  assert.equal(line.align,'center')
+  assert.equal(line.x+line.w/2,640)
+  const get=s=>b.items.find(i=>i.value===s)
+  assert.equal(get('依据一').y,get('依据二').y)
+  assert.ok(get('解释一').x<get('解释二').x)
+  assert.ok(get('下一步验证').y>get('依据二').y)
+})
+
+test('科研图页区分并列要点、分类和独立结论，来源避开标题',()=>{
+  const deck=createDeck({theme:'academic',design:{topSource:true},pages:[
+    {title:'区域',source:'Journal 2019',variant:'figure-left',images:[{role:'figure',ref:'assets/a.png'}],body:'证据一\n证据二\n> 共同结论'}
+  ]})
+  deck.assets={'assets/a.png':{data:'test',ratio:1}}
+  const sheet=layout(deck,0),get=value=>sheet.items.find(item=>item.value===value)
+  assert.deepEqual(sheet.errors,[])
+  assert.equal(sheet.items.filter(n=>n.shape==='circle').length,2)
+  assert.ok(sheet.items.find(n=>n.shape==='circle').w>=10)
+  assert.equal(get('共同结论').align,'center')
+  assert.ok(get('区域').x+get('区域').w<get('Journal 2019').x)
+  deck.pages[0].body='### 材料\n样本\n### 方法\n比对'
+  const grouped=layout(deck,0)
+  assert.ok(!grouped.items.some(n=>n.shape==='circle'))
+  assert.equal(grouped.items.find(n=>n.value==='材料').bold,true)
+  deck.pages[0].course.kind='figure-focus'
+  deck.pages[0].body=''
+  assert.equal(layout(deck,0).items.filter(n=>n.kind==='rect'&&n.w<1280).length,4)
+})
+
+test('图下间距分别作用于普通说明和独立结论，允许零值',()=>{
+  for(const body of ['说明','> 说明']){
+    const deck=createDeck({theme:'academic',pages:[{variant:'figure-top',title:'示例',images:[{role:'figure',ref:'assets/a.png'}],body}]})
+    deck.assets={'assets/a.png':{data:'test',ratio:1}}
+    for(const figureGap of [0,36,56]){
+      deck.design={figureGap,tableGap:84}
+      const {items}=layout(deck,0)
+      const pic=items.find(i=>i.kind==='image')
+      assert.equal(Math.round(items.find(i=>i.value==='说明').y-pic.y-pic.h),figureGap)
+    }
+  }
+})
+
+test('科研页眉保留文献引用，组会标签仅留在源稿',()=>{
+  const sources=['组会讨论 · 2026-10-16','Genome Biology 2026']
+  const deck=createDeck({theme:'academic',design:{topSource:true},footer:'page',pages:sources.map(source=>({title:'讨论',variant:'paper-discussion',body:'问题',source}))})
+  assert.deepEqual(parseMarkdown(markdown(deck)).pages.map(p=>p.source),sources)
+  sources.forEach((source,i)=>assert.equal(layout(deck,i).items.some(x=>x.value===source),i===1))
+})
+
+test('科研表格按内容选宽，单页批量样式可叠加、保存和重置',()=>{
+  const page=value=>({title:'结果',variant:'paper-table',body:'| 指标 | 预期 |\n|---|---|\n| '+value+' | 高 |'})
+  const deck=createDeck({design:{numbering:true},pages:[page('A'),page('分化过程中局部基因流受限与背景选择和遗传分化')]})
+  const table=(d,i=0)=>layout(d,i).items.find(n=>n.kind==='table')
+  const a=table(deck),b=table(deck,1)
+  assert.ok(a.w<b.w&&a.x*2+a.w===1280&&a.score>0)
+  const patch=(d,options)=>applyBatch(d,{updates:[{number:1,table:options}]},{scope:'page',numbers:[1]}).deck
+  const base=applyBatch(deck,{design:{table:{width:85,density:'compact'}}},{scope:'all',numbers:[1,2]}).deck
+  assert.equal(base.design.numbering,true)
+  const next=patch(patch(base,{width:75,columns:[2,1]}),{fontSize:22,rowHeight:60,cellAlign:['left','right']})
+  const saved=parseMarkdown(markdown(next))
+  const t=table(saved)
+  assert.equal(t.w,960)
+  assert.equal(t.widths[0],640)
+  assert.equal(t.heights[0],80)
+  assert.equal(t.cells[1][1].align,'right')
+  assert.equal(table(patch(saved,null)).w,1088)
+  assert.throws(()=>patch(base,{width:120}))
+  assert.throws(()=>patch(base,{columns:[1]}))
+  assert.throws(()=>patch(base,{density:'wrong'}))
+})
+
+test('页眉按来源匹配，期刊独立斜体，图号与自定义模板可往返',()=>{
+  const ref={source:'原始来源',author:'Wang et al.',year:'2019',journal:'Genome Biology',short:'Genome Biol.',doi:'10.1186/s13059-019-1729-9'}
+  const deck=createDeck({theme:'academic',footer:'page',design:{topSource:true,references:[ref]},pages:[
+    {variant:'paper-discussion',title:'比较',body:'问题',source:ref.source,figureLabel:'Fig. 2'}]})
+  const d=parseMarkdown(markdown(deck))
+  const header=()=>layout(d,0).items.find(x=>x.align==='right'&&x.y<90)
+  assert.equal(header().value,'Wang et al., Genome Biology, 2019')
+  assert.deepEqual(header().runs.filter(x=>x.italic).map(x=>x.text),[ref.journal])
+  assert.equal(header().runs.find(x=>x.italic).doi,ref.doi)
+  for(const [format,value] of [['year','Wang et al., 2019'],['short','Wang et al., Genome Biol., 2019'],['figure','Wang et al., 2019, Fig. 2'],['custom','Wang et al. (2019)']]){
+    d.design.citationFormat=format
+    d.design.citationTemplate='{author} ({year})'
+    assert.equal(header().value,value)
+  }
+  d.design.topSource=false
+  assert.equal(header(),undefined)
+  assert.throws(()=>createDeck({design:{citationTemplate:'{invalid}'},pages:[pages[0]]}))
+})
+
+test('科研表头按列继承，数字百分比右对齐，显式表头可覆盖',()=>{
+  const deck=createDeck({pages:[{variant:'paper-table',title:'比较',body:'| 解释 | 状态 | 比例 | 数量 |\n|---|---|---|---|\n| 较长的说明文字 | 上升 | 12.5% | 1,234 |\n| 另一个解释 | 下降 | −3% | 0 |'}]})
+  const rows=()=>layout(deck,0).items.find(n=>n.kind==='table').cells.map(r=>r.map(c=>c.align??'left'))
+  const expected=['left','center','right','right']
+  assert.deepEqual(rows(),[expected,expected,expected])
+  deck.pages[0].table={headerAlign:'center'}
+  assert.deepEqual(rows(),[Array(4).fill('center'),expected,expected])
+})
+
+test('符号形状与尺寸按页覆盖并在 Markdown 往返后保留',()=>{
+  const deck=createDeck({theme:'academic',design:{bulletShape:'square'},pages:[{title:'观察',body:'第一项\n第二项',variant:'paper-discussion'}]})
+  const next=applyBatch(deck,{updates:[{number:1,bulletShape:'circle',bulletSize:40,bulletGap:16}]},{scope:'page',numbers:[1]}).deck
+  const sheet=layout(parseMarkdown(markdown(next)),0)
+  const dot=sheet.items.find(n=>n.shape==='circle')
+  const line=sheet.items.find(n=>n.value==='第一项')
+  assert.equal(dot.w,dot.h)
+  assert.ok(Math.abs(dot.w-line.size*.4)<.01)
+  assert.ok(Math.abs(line.x-dot.x-dot.w-16)<.01)
+  assert.throws(()=>createDeck({design:{bulletSize:0},pages:[pages[0]]}))
+})
+
+test('科研中西文混排保留强调、代码和单页覆盖',()=>{
+  const deck=createDeck({theme:'academic',design:{latinScale:105},pages:[
+    {title:'结果 A',body:'窗口为 **20 kb**，使用 `code`',variant:'paper-discussion'},
+    {title:'表格',variant:'paper-table',body:'| FST 预期 | 数据 |\n|---|---|\n| 下降 | 20% |'}
+  ]})
+  const text=d=>layout(d,0).items.find(t=>t.value?.includes('窗口为'))
+  const t=text(deck)
+  assert.equal(t.runs.map(r=>r.text).join(''),t.value)
+  const latin=t.runs.find(r=>r.text==='20 kb')
+  assert.equal(latin.font,'Times New Roman')
+  assert.equal(latin.bold,true)
+  assert.equal(latin.size,t.size*105/100)
+  assert.equal(t.runs.find(r=>r.text==='code').font,'Consolas')
+  assert.equal(t.font,'Microsoft YaHei')
+  const table=layout(deck,1).items.find(t=>t.kind==='table')
+  assert.equal(table.cells[0][0].runs[0][0].font,'Times New Roman')
+  const changed=applyBatch(deck,{updates:[{number:1,latinFont:'Arial',codeFont:'Courier New'}]},{scope:'page',numbers:[1]}).deck
+  const restored=text(parseMarkdown(markdown(changed)))
+  assert.equal(restored.runs.find(r=>r.text==='20 kb').font,'Arial')
+  assert.equal(restored.runs.find(r=>r.text==='code').font,'Courier New')
+  assert.throws(()=>createDeck({design:{latinScale:120},pages:[pages[0]]}))
+})
+
+test('讨论页双栏编号、证据和问题分行对齐',()=>{
+  const deck=createDeck({pages:[{title:'讨论',variant:'paper-discussion',body:'引导\n### 解释甲\n证据甲\n问题甲<br>后半句\n### 解释乙\n证据乙\n问题乙\n> 验证步骤'}]})
+  const sheet=layout(deck,0)
+  const at=value=>sheet.items.find(t=>t.value===value)
+  assert.deepEqual(sheet.errors,[])
+  for(const [a,b] of [['01','02'],['解释甲','解释乙'],['证据甲','证据乙'],['问题甲','问题乙']])assert.equal(at(a).y,at(b).y)
+  for(const [number,label,question,center] of [['01','证据甲','问题甲',320],['02','证据乙','问题乙',960]]){
+    assert.equal(at(number).x,at(label).x)
+    assert.equal(at(number).x,at(question).x)
+    const title=at(number==='01'?'解释甲':'解释乙')
+    assert.ok(Math.abs((at(number).x+title.x+3*title.size)/2-center)<.01)
+  }
+  assert.ok(at('后半句').y>at('问题甲').y)
+  assert.equal(at('验证步骤').align,'center')
+  deck.pages[0].body=deck.pages[0].body.slice(3)
+  const compact=layout(deck,0)
+  assert.deepEqual(compact.errors,[])
+  for(const label of ['01','02','验证步骤']){
+    const item=compact.items.find(t=>t.value===label)
+    assert.equal(item.x,at(label).x)
+    assert.ok(item.y<at(label).y)
+  }
+})
+
+test('科研标题仅将标记的物种全名设为斜体',()=>{
+  const title='古老多态性如何塑造 *Boechera stricta* 的基因组变异？'
+  const deck=parseMarkdown(markdown(createDeck({theme:'academic',pages:[{title,body:'汇报人：葛庆宇',variant:'paper-cover'}]})))
+  const nodes=layout(deck,0).items.filter(n=>n.kind==='text'&&n.bold)
+  assert.equal(nodes.map(n=>n.value).join(''),title.replaceAll('*',''))
+  assert.equal(nodes.flatMap(n=>n.runs??[]).filter(r=>r.italic).map(r=>r.text).join(''),'Boechera stricta')
 })

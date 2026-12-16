@@ -1,4 +1,4 @@
-import {bounds,intersects,type Box} from './elements'
+import {bounds,checkBox,intersects,type Box,type ElementPatch} from './elements'
 import type {Element} from './geometry'
 export const clamp=(value:number,max:number,min=0)=>Math.min(max,Math.max(min,value))
 export function union(items:Box[]):Box{
@@ -28,6 +28,60 @@ export function distribute(items:Element[],axis:'x'|'y'){
     const patch={id:item.id!,[axis]:position}
     position+=item[size]+gap
     return patch
+  })
+}
+export const alignLabels={
+  left:'左对齐',centerX:'水平居中',right:'右对齐',
+  top:'顶对齐',centerY:'垂直居中',bottom:'底对齐',baseline:'文字基线对齐',
+  spaceX:'横向等距',spaceY:'纵向等距',
+  pageX:'页面水平居中',pageY:'页面垂直居中',page:'页面正中'
+}
+export type Alignment=keyof typeof alignLabels
+
+export function alignElements(items:Element[],mode:Alignment):ElementPatch[]{
+  if(!items.length||items.some(item=>!item.id))throw Error('请重新选择元素')
+  const group=union(items)
+  const dx=(1280-group.w)/2-group.x,dy=(720-group.h)/2-group.y
+  let patches:ElementPatch[]
+  if(mode==='spaceX'||mode==='spaceY'){
+    if(items.length<3)throw Error('等距分布至少需要三个元素')
+    patches=distribute(items,mode==='spaceX'?'x':'y')
+  }else if(mode==='baseline'){
+    const texts=items.filter(item=>item.kind==='text')
+    if(texts.length!==items.length)throw Error('基线对齐仅适用于文字')
+    // SVG 和 PDF 的基线均为 y + size。以最上方基线为准，保留所有字号。
+    const min=Math.max(...texts.map(t=>t.size))
+    const max=Math.min(...texts.map(t=>720-t.h+t.size))
+    if(min>max)throw Error('文字基线超出画布')
+    const baseline=clamp(Math.min(...texts.map(t=>t.y+t.size)),max,min)
+    patches=texts.map(t=>({id:t.id!,y:baseline-t.size}))
+  }else{
+    patches=items.map(item=>{
+      const id=item.id!
+      switch(mode){
+        case 'left':return {id,x:group.x}
+        case 'right':return {id,x:group.x+group.w-item.w}
+        case 'centerX':return {id,x:group.x+(group.w-item.w)/2}
+        case 'top':return {id,y:group.y}
+        case 'bottom':return {id,y:group.y+group.h-item.h}
+        case 'centerY':return {id,y:group.y+(group.h-item.h)/2}
+        case 'pageX':return {id,x:item.x+dx}
+        case 'pageY':return {id,y:item.y+dy}
+        case 'page':return {id,x:item.x+dx,y:item.y+dy}
+      }
+    })
+  }
+  const byId=new Map(patches.map(p=>[p.id,p]))
+  const next=items.map(item=>({...bounds(item),...byId.get(item.id!)}))
+  next.forEach(checkBox)
+  if(!mode.startsWith('page')){
+    for(let i=0;i<next.length;i++)for(let j=0;j<i;j++){
+      if(intersects(next[i],next[j])&&!intersects(items[i],items[j]))throw Error('对齐会使所选元素重叠，请先拉开间距')
+    }
+  }
+  return patches.filter(p=>{
+    const item=items.find(i=>i.id===p.id)!
+    return p.x!==undefined&&p.x!==item.x||p.y!==undefined&&p.y!==item.y
   })
 }
 export function pick(items:Element[],box:Box){
