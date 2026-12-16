@@ -1,5 +1,5 @@
 import theme from './theme.json'
-export type Element = {id?:string;asset?:string;tex?:string;origin?:{field:'title'|'body'|'source';offset:number}} & (
+export type Element = {role?:string;requestedPt?:number;id?:string;asset?:string;tex?:string;origin?:{field:'title'|'body'|'source';offset:number}} & (
   | {kind:'text';x:number;y:number;w:number;h:number;value:string;size:number;color:string;bold:boolean;align?:'center'|'right';font?:string;tracking?:number;runs?:Run[]}
   | {kind:'rect';shape?:'circle'|'diamond'|'square'|'dash';x:number;y:number;w:number;h:number;color:string}
   | {kind:'image';x:number;y:number;w:number;h:number;data:string;svg?:string;crop?:{x:number;y:number;size:number;sizeY:number}}
@@ -57,12 +57,14 @@ export function fontFamily(face=typography.font){
 export function units(s:string) {
   return Array.from(s).reduce((sum,c)=>sum+(/[^\x00-\x7f]/u.test(c)?1.04:/[MW@%]/.test(c)?.94:/[il.,' ]/.test(c)?.36:.64),0)
 }
-export function wrap(s:string, width:number, size:number) {
+export function wrap(s:string, width:number, size:number,measure?:(text:string,start:number)=>number) {
+  let start=0
   const result:string[]=[]
   let buffer=''
   for(const token of s.match(/\d+(?:\.\d+)?\s?(?:次|个|组|例|页|种|人|年|月|天|秒|%|％)|[a-zA-Z0-9]+(?:[.-][a-zA-Z0-9]+)*|./gu)??[]){
-    if(buffer && units(buffer+token)*size>width && !/^[，。；：、？！）》]/.test(token)){
+    if(buffer && (measure?measure(buffer+token,start):units(buffer+token)*size)>width && !/^[，。；：、？！）》]/.test(token)){
       result.push(buffer.trim())
+      start+=buffer.length
       buffer=''
     }
     buffer+=token

@@ -6,6 +6,7 @@ import {CoachError} from '../issues'
 import {applyBatch,type Access} from './batch'
 import {picture,type OutputFormat} from './actions'
 import {clipData} from './clips'
+import {styleReport,imageReport} from './quality'
 import {layout} from './layout'
 import {measured} from './performance'
 import {feedback,suggestions} from './rehearsal'
@@ -50,6 +51,11 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
           answer.access?.scope!==access.scope||answer.access.scope!=='page'&&answer.access.numbers.join()!==access.numbers.join()||
           draft.pages[answer.index]?.id!==answer.pageId)
           throw new CoachError('REVISION_CONFLICT','项目、版本或授权范围已变化，请重新发送',{next:'new_turn'})
+        if(answer.auditPages){
+          const pages=answer.auditPages
+          if(pages.some(n=>access.scope==='page'?n!==answer.index+1:!access.numbers.includes(n)))throw Error('页面未授权')
+          return JSON.stringify(styleReport(pages,i=>layout(draft,i,sections[i])))
+        }
         if(answer.previewPage!==undefined){
           if(access.scope==='page'?answer.previewPage!==answer.index+1:!access.numbers.includes(answer.previewPage))throw Error('页面未授权')
           const sheet=layout(draft,answer.previewPage-1)
@@ -58,7 +64,7 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
           const png=await previewSheet(sheet).catch(()=>undefined)
           if(!live.current||current.current!==p||scopeNow.current!==grant)throw Error('预览授权已改变')
           const tables=sheet.items.flatMap(t=>t.kind==='table'?[{widthPercent:Math.round(t.w/12.8),columnsPx:t.widths.map(Math.round),rowsPt:t.heights.map(h=>Math.round(h*.75)),fontPt:t.cells[0][0].size*.75,score:t.score}]:[])
-          return JSON.stringify({png,boxes,...(tables.length&&{tables}),errors:sheet.errors,warnings:sheet.warnings})
+          return JSON.stringify({png,boxes,figures:imageReport(sheet.items),findings:sheet.findings.slice(0,12),...(tables.length&&{tables}),errors:sheet.errors,warnings:sheet.warnings})
         }
         if(answer.format){
           if(access.scope!=='all')throw Error('需要整份项目授权')

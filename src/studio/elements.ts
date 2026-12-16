@@ -53,7 +53,8 @@ export function compose(deck:Deck,index:number,items:Element[],errors:string[],w
   for(const item of items){
     if(item.kind==='image'&&!item.asset&&!item.tex){
       if(item.data===page.picture?.data)item.asset='picture'
-      else item.asset=page.course?.images.find(image=>deck.assets?.[image.ref]?.data===item.data)?.ref
+      else item.asset=page.course?.images.find(image=>deck.assets?.[image.ref]?.data===item.data)?.ref??
+        [deck.design?.brand?.logo,deck.design?.brand?.background].find(ref=>ref&&deck.assets?.[ref]?.data===item.data)
     }
     if(item.kind==='text'&&item.value){
       const matches=(['title','body','source'] as const).filter(field=>page[field].includes(item.value))
@@ -129,6 +130,7 @@ export function applyElements(original:Page,items:Element[],patches:ElementPatch
       if(item.asset==='picture')page.picture=picture
       else if(item.id?.startsWith('vector-'))page.vectors=page.vectors?.map(value=>value.id===id?{...value,ref:store(picture)}:value)
       else if(page.course){
+        if(!page.course.images.some(value=>value.ref===item.asset))throw Error('全稿品牌图片请在演示文稿设置中替换')
         if(page.course.images.filter(value=>value.ref===item.asset).length!==1)throw Error('同页重复素材，请先拆分引用')
         page.course={...page.course,images:page.course.images.map(value=>value.ref===item.asset?{...value,ref:store(picture)}:value)}
       }

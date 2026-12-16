@@ -107,8 +107,15 @@ export async function buildPromptData() {
       help: loaded.studio.tool.help,
     },
   }
-  const canonical = JSON.stringify({ version: manifest.version, analysisRules, prompts })
+  const templates=parse(await readFile(join(promptDir,'templates.yaml'),'utf8'),{merge:true})
+  for(const [id,t] of Object.entries(templates)){
+    for(const key of ['name','rules','title','example'])text(t[key],id+'.'+key)
+    assert(!t.design?.brand&&!t.brandAssets&&!t.assets&&!JSON.stringify(t).includes('data:image/'),'内置模板不得携带品牌或素材 '+id)
+    assert(['jade','academic','indigo'].includes(t.theme)&&t.footer==='page'&&t.design,'模板配置无效 '+id)
+  }
+  const canonical = JSON.stringify({ version: manifest.version, analysisRules, prompts, templates })
   return {
+    templates,
     promptVersion: manifest.version,
     promptHash: createHash('sha256').update(canonical).digest('hex'),
     analysisRules,
@@ -128,6 +135,7 @@ export async function generatedDefinitions() {
     citations: current.citations,
     analysisRules: generated.analysisRules,
     prompts: generated.prompts,
+    templates: generated.templates,
   }
   return JSON.stringify(output, null, 2) + '\n'
 }

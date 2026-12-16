@@ -21,15 +21,16 @@ export function formatExcerpt(body:string,line:string,start:number,end:number,co
     }
     let value=''
     while(offset<chars.length){
-      const from=offset,strong=chars[from].bold
+      const from=offset,strong=chars[from].bold,italic=chars[from].italic
       let group=''
-      while(offset<chars.length&&chars[offset].bold===strong){
+      while(offset<chars.length&&chars[offset].bold===strong&&chars[offset].italic===italic){
         const first=offset,hue=chars[first].color
-        while(offset<chars.length&&chars[offset].bold===strong&&chars[offset].color===hue)offset++
+        while(offset<chars.length&&chars[offset].bold===strong&&chars[offset].italic===italic&&chars[offset].color===hue)offset++
         const text=plain.slice(first,offset)
         group+=hue?'[color=#'+hue+']'+text+'[/color]':text
       }
-      value+=strong?'**'+group+'**':group
+      const marks=(strong?'**':'')+(italic?'*':'')
+      value+=marks+group+marks
     }
     if(inlineRuns(value).map(r=>r.text).join('')!==plain)return
     result=value

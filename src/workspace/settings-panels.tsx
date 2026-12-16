@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react'
 import {Button,IconClockOutlineRegular} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {footerOf,footers,pageFonts,paragraphGaps,themes,type Deck} from '../studio/model'
 import {citationFormats,defaultTemplate,validateCitations} from '../studio/citations'
+import {TemplateSettings} from '../studio/TemplatePicker'
 import {westernFonts,codeFonts} from '../studio/mixed-fonts'
 import {bulletShapes,directions,type Design} from '../studio/design'
 import {renderer} from '../studio/renderer'
@@ -43,6 +44,7 @@ export function ProjectSettings({draft,edit,openEditor,disabled,folder,branch,re
   return <section className="coach-def-body">
     <div className="coach-setting-row"><strong>{draft.name}</strong><small>{draft.pages.length} 页</small></div>
     <fieldset disabled={!edit||disabled}>
+      <TemplateSettings draft={draft} edit={edit}/>
       <label className="coach-setting-row">主题<select value={draft.theme} onChange={event=>edit?.({theme:event.target.value as Deck['theme']})}>
         {Object.entries(themes).map(([id,name])=><option key={id} value={id}>{name}</option>)}
       </select></label>

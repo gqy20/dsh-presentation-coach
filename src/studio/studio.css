@@ -407,3 +407,17 @@
     .draft-pages b {margin:0}
   }
 }
+
+.coach-template-picker {
+  color:inherit;background:white;border:0;border-radius:18px;padding:20px;
+  width:min(540px,90vw);max-height:90vh;box-sizing:border-box;overflow:auto;
+  box-shadow:0 14px 60px #172d2933;
+}
+.coach-template-picker::backdrop {background:#112b253d}
+.coach-template-picker :is(header,footer,.coach-template-list) {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.coach-template-picker header {justify-content:space-between}
+.coach-template-picker footer {justify-content:flex-end;margin-top:16px}
+.coach-template-list {margin:12px 0}
+.coach-template-picker button {border:none;padding:6px 10px;background:#f1f5f3;color:#28453e;border-radius:16px;cursor:pointer}
+.coach-template-picker :is(button[aria-pressed=true],button.coach-template-apply) {background:#195744;color:white}
+.coach-template-picker svg.draft-canvas {display:block;width:100%;height:auto;border:1px solid #dfe9e5;border-radius:8px}

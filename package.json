@@ -49,6 +49,7 @@
     "clean": "node scripts/clean.mjs",
     "test": "pnpm run build:prompts && pnpm run build:client && node --test tests/*.test.mjs",
     "check": "pnpm run prompts:check && pnpm run typecheck && pnpm test",
+    "check:examples": "pnpm run build && node scripts/check-examples.mjs",
     "check:desktop": "pnpm run build && node scripts/check-desktop.mjs",
     "test:live": "node scripts/check-live.mjs",
     "test:live:report": "node scripts/live-report.mjs",
@@ -63,7 +64,9 @@
     "ppt-coach": "node scripts/ppt-coach.mjs",
     "logs:show": "node scripts/logs.mjs",
     "logs:tail": "node scripts/logs.mjs --follow",
-    "pack:check": "pnpm run check && pnpm pack --pack-destination .pack"
+    "pack:check": "pnpm run check && pnpm pack --pack-destination .pack",
+    "check:layout": "pnpm run check:examples",
+    "check:powerpoint": "pnpm run build && node scripts/check-examples.mjs --office"
   },
   "dependencies": {
     "ws": "^8.18.0"

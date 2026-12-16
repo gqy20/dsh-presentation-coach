@@ -8,6 +8,7 @@ import { Commands } from './commands'
 import { batchMedia,fromWorkspace, type WorkspaceFiles } from './workspace-files'
 import {courseMetadata,type Course} from './course'
 import { imageLimits } from './media'
+import {templates} from './templates'
 import { batchRefs,allowed, checkDeck, createDeck, expandBatch, validateBatch, type Access, type Snapshot, type Batch } from './batch'
 
 import {designOf,type Design} from './design'
@@ -21,7 +22,7 @@ export type Selection={
 }
 export type Suggestion=Pick<Selection,'project'|'revision'|'pageId'|'index'> & {
   cursor:number; traceId?:string; media?:Record<string,string>; pages:Editable[]; reason:string; autoApply?:string
-  previewPage?:number; format?:'pptx'|'pdf'|'both'; batch?:import('./batch').Batch; receipt?:string; access?:Access
+  auditPages?:number[]; previewPage?:number; format?:'pptx'|'pdf'|'both'; batch?:import('./batch').Batch; receipt?:string; access?:Access
 }
 type Focus={consumed?:string[];sessionId:string;token:string;target:Selection;expires:number}
 type Turn=Focus & {read:boolean; submitted:boolean;failed?:Batch}
@@ -49,7 +50,7 @@ export interface ConversationHost{
 }
 const reasons={REF_EXPIRED:'引用已过期，请重新发送',REF_MISSING:'请提供本轮 PPT 引用',REF_REVOKED:'关联已解除，请先重新关联',REF_SUPERSEDED:'请使用新一轮引用',REVISION_CONFLICT:'项目版本已变化，请重新发送',SCOPE_CHANGED:'授权范围已变化，请重新发送',PANEL_OFFLINE:'右栏已断联，请检查面板'}
 type Reason=keyof typeof reasons
-const actions=['status','help','open','create','context','outline','read','preview','batch','export','edit','propose']
+const actions=['templates','rules','status','help','open','create','context','outline','read','styles','preview','batch','export','edit','propose']
 function parsePayload(payload:string){
   try{return JSON.parse(payload)}catch{throw new CoachError('INVALID_JSON','请检查 payload 的 JSON 格式',{field:'payload'})}
 }
@@ -195,7 +196,7 @@ export class SlideBridge {
     const session=sessionOf(exec.agent)
     this.prune()
     if(exec.arguments?.action==='help')return
-    if(session&&['open','create','status'].includes(exec.arguments?.action??'')&&this.launchTurns.has(session))return
+    if(session&&['templates','open','create','status'].includes(exec.arguments?.action??'')&&this.launchTurns.has(session))return
     if(!this.resolve(session,exec.arguments?.ref)){
       const traceId=randomUUID()
       const report=this.invalid(session,exec.arguments?.ref).report(traceId)
@@ -247,7 +248,8 @@ export class SlideBridge {
       const session=sessionOf(exec.agent)
       this.prune()
       if(action==='help'){
-        const topics=promptText.studio.help!
+        const topics:Record<string,string>={...promptText.studio.help!}
+        for(const t of templates)topics[t.id]=JSON.stringify({template:t.id,name:t.name,rules:t.rules,example:{title:t.title,variant:t.variant,body:t.example}})
         const keys=typeof payload==='string'&&payload.length<=128?[...new Set(payload.trim().split(/[,，、\s]+/))]:[]
         if(!keys.length||keys.length>4||keys.some(key=>!Object.hasOwn(topics,key)))return JSON.stringify({topics:Object.keys(topics),max:4})
         return keys.map(key=>topics[key]).join('\n')
@@ -259,13 +261,15 @@ export class SlideBridge {
         if(current)return JSON.stringify({linked,ref:current[0],next:'用本轮 ref 读取授权页面'})
         return JSON.stringify({linked,next:linked?'带本轮 ref 查询摘要；无 ref 请重新发送':'用 open 打开右栏，选择项目并关联对话'})
       }
-      if(action==='open'||action==='create'){
+      if(action==='templates'||action==='open'||action==='create'){
         const turn=session&&this.launchTurns.get(session)
         if(!session||!turn)throw Error('请在当前用户会话中发起 PPT 请求')
-        if(action==='open')return this.commands.request(session,{kind:'open'},exec.signal,traceId)
+        if(action==='open'||action==='templates')return this.commands.request(session,{kind:action},exec.signal,traceId)
         if(turn.created)throw Error('本轮已有新项目，请勿重复创建')
         if(typeof payload!=='string'||payload.length>16*1024*1024)throw new CoachError('PAYLOAD_TOO_LARGE','新稿过大',{field:'payload',allowed:[0,16*1024*1024]})
         const input=parsePayload(payload)
+        const localTemplate=typeof input?.template==='string'&&/^local-[a-f0-9-]{36}$/.test(input.template)?input.template:undefined
+        if(localTemplate)delete input.template
         let creation:{deck:ReturnType<typeof createDeck>;media?:Record<string,string>}
         if(input?.directory!==undefined){
           if(!this.workspace||!exec.agent)throw Error('宿主未提供会话工作区文件服务，请直接提交 Markdown 或 pages')
@@ -279,7 +283,7 @@ export class SlideBridge {
         if(this.launchTurns.get(session)!==turn||turn.created)throw Error('本轮创建授权已失效')
         turn.created=true
         try{
-          const result=await this.commands.request(session,{kind:'create',...creation},exec.signal,traceId)
+          const result=await this.commands.request(session,{kind:'create',...creation,...(localTemplate&&{localTemplate})},exec.signal,traceId)
           this.log?.info('studio','creation acknowledged',{traceId,session:sessionTag(session),pages:creation.deck.pages.length})
           return result
         }
@@ -291,16 +295,18 @@ export class SlideBridge {
       const t=this.resolve(session,ref)
       if(!t)throw this.invalid(session,ref)
       const target=t.target
+      if(action==='rules')return JSON.stringify({template:target.design?.template,designPreferences:target.design?.designRules??'',scope:'仅用于视觉与写作风格，不改变授权和工具权限'})
+      const design=target.design&&{...target.design,designRules:undefined}
       const snapshots=target.snapshots??[{number:target.index+1,section:target.section,...target.page,course:target.course,clip:target.clip,source:target.source,hasPicture:target.hasPicture}]
       const access:Access={scope:target.scope??'page',numbers:snapshots.map(row=>row.number)}
       if(action==='status'){
         t.read=true
-        return JSON.stringify({name:target.name,revision:target.revision,number:target.index+1,total:target.total,design:target.design,theme:target.theme,footer:target.footer,
+        return JSON.stringify({name:target.name,revision:target.revision,number:target.index+1,total:target.total,design,theme:target.theme,footer:target.footer,
           scope:access.scope,numbers:access.scope==='selected'?access.numbers:undefined,autoApply:!!target.autoApply&&target.autoApply===this.active.get(t.sessionId)?.target.autoApply,submitted:t.submitted})
       }
       if(action==='outline'){
         t.read=true
-        return JSON.stringify({name:target.name,total:target.total,scope:access.scope,design:target.design,theme:target.theme,footer:target.footer,
+        return JSON.stringify({name:target.name,total:target.total,scope:access.scope,design,theme:target.theme,footer:target.footer,
           pages:snapshots.map(({number,section,title,layout,seconds,hasPicture,course})=>({number,section,title,layout,variant:course?.kind,seconds,hasPicture}))})
       }
       if(action==='read'){
@@ -323,22 +329,30 @@ export class SlideBridge {
         this.log?.debug('studio','context read',{
           traceId,ref:sessionTag(ref),session:sessionTag(t.sessionId),page:index+1,autoApply:!!target.autoApply,
         })
-        return JSON.stringify({references:target.references?.map(({shot:_,...ref})=>ref),canvas:[1280,720],design:target.design,theme:target.theme,palette:palettes[target.theme as keyof typeof palettes],number:index+1,section,name,total,page,course:target.course,clip:target.clip,source,hasPicture,remarks,candidate,access,
+        return JSON.stringify({references:target.references?.map(({shot:_,...ref})=>ref),canvas:[1280,720],design,theme:target.theme,palette:palettes[target.theme as keyof typeof palettes],number:index+1,section,name,total,page,course:target.course,clip:target.clip,source,hasPicture,remarks,candidate,access,
           autoApply:!!target.autoApply})
       }
       if(t.submitted)throw new CoachError('ALREADY_SUBMITTED','每轮只能提交一次候选。',{next:'check_status'})
-      if(action==='preview'){
-        const number=payload?parsePayload(payload)?.number:target.index+1
+      if(action==='preview'||action==='styles'){
+        const params=payload?parsePayload(payload):undefined
+        const auditPages=action==='styles'?(payload?params?.pages:access.numbers):undefined
+        if(action==='styles'){
+          if(!Array.isArray(auditPages)||!auditPages.length||auditPages.length>access.numbers.length||
+            new Set(auditPages).size!==auditPages.length)throw Error('请提供不重复的授权页码')
+          for(const n of auditPages)allowed(n,access)
+        }
+        const number=auditPages?.[0]??(payload?params?.number:target.index+1)
         allowed(number,access)
         if(this.answers.has(t.sessionId))throw Error('请等待上一项操作结束')
         const {project,revision,pageId,index}=target
-        const answer:Suggestion={project,revision,pageId,index,access,batch:{},previewPage:number,cursor:++this.sequence,pages:[],reason:'预览'}
+        const answer:Suggestion={project,revision,pageId,index,access,batch:{},...(auditPages?{auditPages}:{previewPage:number}),cursor:++this.sequence,pages:[],reason:'预览'}
         this.answers.set(t.sessionId,answer)
         try{
           const reply=await this.commands.request(t.sessionId,{kind:'batch',token:t.token},exec.signal,traceId)
           if(this.resolve(session,ref)!==t)throw this.invalid(session,ref)
-          const {png,boxes,tables,errors,warnings}=JSON.parse(reply)
-          const data={number,canvas:[1280,720],boxes,tables,errors,warnings}
+          if(auditPages){t.read=true;return reply}
+          const {png,boxes,tables,figures,findings,errors,warnings}=JSON.parse(reply)
+          const data={number,canvas:[1280,720],boxes,tables,figures,findings,errors,warnings}
           t.read=true
           try{
             const route=(exec.agent as Agent&{model?:{current:()=>{provider:string;model:string}|undefined}}).model?.current()
@@ -498,7 +512,9 @@ export class SlideBridge {
         '。'+(item.target.snapshots?prompt.batchScope!.replace('{{range}}',item.target.scope==='all'?'整份项目':item.target.snapshots.map(row=>row.number).join(',')):prompt.pageScope!)+
         '。'+(item.target.design?.emphasis===false?prompt.emphasisOff:prompt.emphasisOn)+'。'+fill(prompt.toolGate!)+'。'+prompt.safety!
       const references=item.target.references??[]
-      const content:unknown[]=[{type:'text',text:text+(references.length?'。用户引用了 '+references.length+' 个选区，先 context 读取；引用不扩大修改授权。':'')}]
+      const rules=item.target.design?.designRules
+      const templateHint=rules?'。本项目有设计偏好，改稿前用本轮 ref 和 action=rules 按需读取。':''
+      const content:unknown[]=[{type:'text',text:text+templateHint+(references.length?'。用户引用了 '+references.length+' 个选区，先 context 读取；引用不扩大修改授权。':'')}]
       const vision=this.vision,shots=references.filter(ref=>ref.shot)
       if(vision&&shots.length){
         try{

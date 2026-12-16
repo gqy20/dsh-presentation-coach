@@ -16,6 +16,9 @@ export function assetPath(folder:string,ref:string){
 
 export function imageLimits(deck:Deck){
   const limits=new Map<string,number>()
+  const brand=deck.design?.brand
+  if(brand?.logo)limits.set(brand.logo,640)
+  if(brand?.background)limits.set(brand.background,1400)
   for(const page of deck.pages)for(const {ref,role} of page.course?.images??[]){
     const limit=role==='logo'?240:role==='title'?420:role==='icon'?460:role==='background'?1400:
       page.course?.kind==='cover'||ref.includes('/illustrations/')?700:1800

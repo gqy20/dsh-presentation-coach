@@ -1,6 +1,11 @@
 import type { Deck, Page } from './model'
 
+export const defenseKinds={
+  'defense-cover':'答辩封面','defense-agenda':'答辩目录','defense-section':'章节过渡','defense-closing':'答辩致谢',
+  'defense-columns':'分栏研究内容','defense-roadmap':'技术路线图','defense-feasibility':'可行性分析','defense-schedule':'进度与成果'
+}
 export const paperKinds={
+  ...defenseKinds,
   'paper-cover':'论文封面','paper-overview':'研究背景','paper-header':'论文截图封面','figure-left':'左图右文','figure-right':'左文右图','figure-auto':'自动图文','figure-top':'大图解读','figure-pair':'双图对照',
   'figure-grid':'实验图组','figure-focus':'局部放大','figure-only':'纯图片','paper-table':'科研表格',
   'paper-discussion':'学术讨论','paper-summary':'研究总结'

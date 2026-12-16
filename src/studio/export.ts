@@ -62,7 +62,7 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
         slide.addTable(node.cells.map((row,index)=>row.map(cell=>({
           text:cell.runs?.some(Boolean)?cell.lines.flatMap((line,i)=>{
             const runs=cell.runs?.[i]??[{text:line,bold:false}]
-            return runs.map((run,j)=>({text:run.text,options:{bold:cell.bold||run.bold,color:run.color??cell.color,
+            return runs.map((run,j)=>({text:run.text,options:{bold:cell.bold||run.bold,italic:run.italic,color:run.color??cell.color,
               fontSize:(run.size??cell.size)*.75,fontFace:run.font??node.font??fontFace,breakLine:i<cell.lines.length-1&&j===runs.length-1}}))
           }):cell.lines.join('\n'),options:{fontSize:cell.size*.75,color:cell.color,bold:cell.bold,align:cell.align??'left',
             border:[(node.three?index<=1:index>0)?{type:'solid',pt:node.three&&!index?1.5:1,color:node.line}:none,none,
@@ -188,7 +188,7 @@ export async function compile(job:Job){
   let buffer:ArrayBuffer
   if(previous&&changed?.length){
     // Preserve page numbers and relationship ids. Only media-stable edits qualify.
-    const subset=sheets.map((sheet,i)=>changed.includes(i)?sheet:{items:[],warnings:[],errors:[],problems:new Map()})
+    const subset=sheets.map((sheet,i)=>changed.includes(i)?sheet:{items:[],findings:[],warnings:[],errors:[],problems:new Map()})
     const partial={...deck,pages:deck.pages.map((p,i)=>changed.includes(i)?p:{...p,link:undefined,effect:undefined,notes:''})}
     const delta=await JSZip.loadAsync(await renderPptx(partial,subset))
     const base=await JSZip.loadAsync(await previous.arrayBuffer())

@@ -3,6 +3,10 @@ import assert from 'node:assert/strict'
 import {build} from 'esbuild'
 
 const {outputFiles}=await build({stdin:{contents:[
+  "export * from './src/studio/quality'",
+  "export * from './src/studio/table-text'",
+  "export * from './src/studio/templates'",
+  "export * from './src/studio/project-files'",
   "export * from './src/studio/inline-edit'",
   "export * from './src/studio/layout'",
   "export * from './src/studio/batch'",
@@ -10,7 +14,7 @@ const {outputFiles}=await build({stdin:{contents:[
   "export * from './src/studio/model'",
   "export * from './src/studio/agent'"
 ].join('\n'),resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',write:false})
-const {formatExcerpt,layout,markdown,parseMarkdown,createDeck,creationReceipt,applyBatch,checkDeck,pageRange,fromWorkspace,SlideBridge,checkpoint,project}=
+const {richLines,imageReport,styleReport,createPlanner,numbers,templates,personalTemplate,changeBrand,storePersonal,readPersonal,projectFiles,parseBackup,formatExcerpt,layout,markdown,parseMarkdown,createDeck,creationReceipt,applyBatch,checkDeck,pageRange,fromWorkspace,SlideBridge,checkpoint,project}=
   await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
 const pages=Array.from({length:20},(_,index)=>({title:'标题'+(index+1),body:'正文',source:'来源',notes:'讲稿',section:'1.'+(index+1)}))
 const all={scope:'all',numbers:pageRange('1-20',20)}
@@ -312,7 +316,7 @@ test('未开右栏也能由用户会话打开和新建，回执不能跨会话�
   const {bridge,run,send}=host()
   await assert.rejects(run('create',{pages}))
   await send()
-  for(const action of ['open','create']){
+  for(const action of ['open','templates','create']){
     const result=run(action,{pages})
     assert.equal(bridge.commands.take('someone'),undefined)
     const work=bridge.commands.take('session')
@@ -621,4 +625,199 @@ test('科研标题仅将标记的物种全名设为斜体',()=>{
   const nodes=layout(deck,0).items.filter(n=>n.kind==='text'&&n.bold)
   assert.equal(nodes.map(n=>n.value).join(''),title.replaceAll('*',''))
   assert.equal(nodes.flatMap(n=>n.runs??[]).filter(r=>r.italic).map(r=>r.text).join(''),'Boechera stricta')
+})
+
+test('内置模板预览可布局，切换保留内容与来源，个人模板不复制书目或正文',()=>{
+  assert.equal(templates.length,5)
+  for(const t of templates){
+    const d=createDeck({template:t.id,pages:[{variant:t.variant,title:t.title,body:t.example}]})
+    assert.deepEqual(layout(d,0).errors,[],t.name)
+    assert.equal(parseMarkdown(markdown(d)).design.designRules,t.rules)
+  }
+  const reference={source:'仅本稿',author:'Li',journal:'Journal',year:'2025'}
+  const d=createDeck({template:'literature',design:{references:[reference]},pages:[pages[0]]})
+  assert.equal(d.theme,'academic')
+  assert.throws(()=>applyBatch(d,{template:'general'},{scope:'page',numbers:[1]}),/整份项目/)
+  const next=applyBatch(d,{template:'progress'},{scope:'all',numbers:[1]}).deck
+  assert.deepEqual(next.pages,d.pages)
+  assert.equal(next.design.topSource,false)
+  assert.deepEqual(next.design.references,[reference])
+  const saved=personalTemplate(next,'我的组会')
+  assert.ok(!JSON.stringify(saved).includes('仅本稿'))
+  assert.equal(saved.design.references,undefined)
+  assert.equal(saved.pages,undefined)
+  assert.throws(()=>createDeck({template:'missing',pages:[pages[0]]}))
+})
+test('模板规则仅由授权 ref 按需读取',async()=>{
+  const {base,bridge,target,send,run}=host()
+  bridge.focus({...base,target:{...target,design:{template:'literature',designRules:'优先短标题'}}})
+  const ref=await send()
+  assert.equal(JSON.parse(await run('rules',null,ref)).designPreferences,'优先短标题')
+  assert.ok(!(await run('outline',null,ref)).includes('优先短标题'))
+  await assert.rejects(run('rules',null,ref,'another-session'))
+})
+test('图文与表格斜体保留加粗与颜色，代码内星号保持原文',()=>{
+  const d=createDeck({template:'literature',pages:[{title:'结果',variant:'paper-table',
+    body:'| 物种 | 数量 |\n|---|---|\n| ***Boechera stricta*** | 10 |\n> *B. stricta* 的分布'}]})
+  const sheet=layout(d,0)
+  const run=sheet.items.find(t=>t.kind==='table').cells[1][0].runs[0][0]
+  assert.ok(run.bold&&run.italic)
+  assert.ok(sheet.items.some(t=>t.value?.includes('分布')&&t.runs.some(r=>r.italic)))
+  assert.equal(formatExcerpt('*物种*','物种',0,2),'***物种***')
+})
+
+test('本机品牌只复用机构与品牌图，切换受全稿权限控制，删除模板不影响项目',async t=>{
+  const pic={data:'data:image/png;base64,AAAA',ratio:2}
+  const logo='assets/logo.png',figure='assets/figure.png'
+  const d=createDeck({pages:[{title:'课程',body:'主题\n目标\n示例学院\n主讲 李某',variant:'cover',images:[{role:'logo',ref:logo},{role:'figure',ref:figure}]}],assets:{[logo]:pic,[figure]:{...pic,data:'data:image/png;base64,BBBB'}}})
+  const saved=personalTemplate(d,'样例')
+  assert.deepEqual(saved.design.brand,{logo,organization:'示例学院'})
+  assert.deepEqual(Object.keys(saved.brandAssets),[logo])
+  assert.doesNotMatch(JSON.stringify(saved),/李某|BBBB/)
+  let stored
+  const old=Object.getOwnPropertyDescriptor(globalThis,'localStorage')
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:()=>stored,setItem:(_,s)=>stored=s}})
+  t.after(()=>{if(old)Object.defineProperty(globalThis,'localStorage',old);else delete globalThis.localStorage})
+  storePersonal([saved])
+  assert.equal(readPersonal()[0].id,saved.id)
+  const input={template:saved.id}
+  assert.throws(()=>applyBatch(d,input,{scope:'page',numbers:[1]}),/整份项目/)
+  const next=applyBatch(d,input,{scope:'all',numbers:[1]}).deck
+  storePersonal([])
+  assert.throws(()=>applyBatch(d,input,{scope:'all',numbers:[1]}),/本机模板/)
+  assert.ok(next.pages[0].body.includes('李某'))
+  assert.ok(!next.pages[0].body.includes('示例学院'))
+  assert.equal(parseBackup(JSON.stringify(next)).assets[logo].data,pic.data)
+  const {files,text}=await projectFiles(next)
+  assert.equal(files.get(parseMarkdown(text).design.brand.logo),pic.data)
+  const removed=changeBrand(next,{})
+  assert.deepEqual(Object.keys(removed.assets),[figure])
+  assert.throws(()=>changeBrand(next,{logo:'../private.png'}))
+})
+test('智能体创建时仅传本机模板编号，由右栏解析',async()=>{
+  const {bridge,send,run}=host()
+  await send()
+  const template='local-'+crypto.randomUUID()
+  const result=run('create',{template,pages})
+  const work=bridge.commands.take('session')
+  assert.equal(work.localTemplate,template)
+  bridge.commands.reply('session',work.id,'','ok')
+  await result
+})
+
+test('答辩目录随章节重排和改名刷新，个人模板只保留样式与品牌',async()=>{
+  const deck=createDeck({template:'defense',design:{defense:{presenter:'答辩人甲',date:'2026年',advisor:'导师乙'}},pages:[
+    {variant:'defense-cover',title:'研究计划'},{variant:'defense-agenda',title:'目录'},
+    {variant:'defense-section',title:'研究问题'},{variant:'defense-feasibility',title:'条件',body:'### 理论\n已有研究\n### 材料\n已收集'},
+    {variant:'defense-section',title:'进度安排'},{variant:'defense-closing',title:'谢谢'}]})
+  const planner=createPlanner()
+  const before=planner(deck)
+  assert.deepEqual(before.errors,[])
+  assert.deepEqual(numbers(deck),['0.0','0.0','1.0','1.1','2.0','2.0'])
+  const saved=personalTemplate(deck,'实验室')
+  assert.deepEqual(saved.design.defense,{color:'206250',prefix:'part'})
+  assert.doesNotMatch(JSON.stringify(saved),/答辩人甲|导师乙|2026年/)
+  const all={scope:'all',numbers:[1,2,3,4,5,6]}
+  const updated=applyBatch(deck,{order:[1,2,5,3,4,6],updates:[{number:5,title:'时间计划'}],design:{defense:{date:'2027年'}}},all).deck
+  assert.equal(updated.design.defense.presenter,'答辩人甲')
+  const logo='assets/new.png'
+  const branded=applyBatch(updated,{design:{brand:{logo}}},all,{[logo]:{data:'data:image/png;base64,AAAA',ratio:4}}).deck
+  assert.ok(planner(branded).sheets.every(s=>s.items.some(i=>i.asset===logo)))
+  assert.throws(()=>applyBatch(updated,{design:{brand:{logo}}},all),/品牌图片/)
+  const styled=applyBatch(branded,{design:{defense:{prefix:'brand'}}},all).deck
+  const header=layout(styled,4).items
+  assert.ok(header.some(i=>i.value==='Part 2'&&i.color==='FFFFFF'&&i.font==='Calibri'))
+  assert.ok(header.some(i=>i.kind==='rect'&&i.color==='206250'&&i.y===7))
+  const local={scope:'page',numbers:[5]}
+  const withHeader=headerMode=>applyBatch(styled,{updates:[{number:5,headerMode}]},local).deck
+  const special=withHeader('title')
+  assert.equal(parseMarkdown(markdown(special)).pages[4].headerMode,'title')
+  assert.ok(layout(special,4).items.some(i=>i.value==='条件'&&i.color==='FFFFFF'))
+  assert.ok(!layout(withHeader('none'),4).items.some(i=>i.value==='Part 2'))
+  assert.equal(applyBatch(special,{updates:[{number:5,headerMode:null}]},local).deck.pages[4].headerMode,undefined)
+  assert.throws(()=>withHeader('bad'))
+  assert.equal(updated.design.defense.date,'2027年')
+  const next=planner(updated)
+  assert.ok(next.sheets[1].items.some(i=>i.value==='1.  时间计划'))
+  assert.ok(next.sheets[3].items.some(i=>i.value==='2.  研究问题'&&i.bold))
+  assert.ok(next.sheets[4].items.some(i=>i.value==='Part 2'))
+  assert.equal(parseMarkdown((await projectFiles(updated)).text).design.defense.date,'2027年')
+  assert.throws(()=>applyBatch(deck,{design:{defense:{color:'red'}}},all))
+  assert.throws(()=>applyBatch(deck,{design:{defense:{presenter:'乙'}}},{scope:'page',numbers:[1]}))
+})
+test('答辩分栏与原生进度表支持智能体建稿',()=>{
+  const deck=createDeck({pages:[
+    {title:'问题',variant:'defense-columns',body:'### 目标一\n第一项\n### 目标二\n第二项\n> 总结'},
+    {title:'安排',variant:'defense-schedule',body:'| 阶段 | 内容 |\n| --- | --- |\n| 一 | 准备 |\n预期成果'}]})
+  assert.equal(deck.design.template,'defense')
+  assert.equal(layout(deck,0).items.some(i=>i.value==='目标二'),true)
+  assert.equal(layout(deck,1).items.some(i=>i.kind==='table'),true)
+})
+
+test('答辩图下要点按组对齐，双图左侧保留全高，宽图的图注与要点分栏',()=>{
+  const a='assets/a.png',b='assets/b.png'
+  const assets={[a]:{data:'data:image/png;base64,AAAA',ratio:1.3},[b]:{data:'data:image/png;base64,BBBB',ratio:3}}
+  const d=createDeck({template:'defense',pages:[{title:'结果',variant:'figure-pair',images:[{role:'figure',ref:a,caption:'图注'},{role:'figure',ref:b}],body:'第一组\n第二组\n第三组'}],assets})
+  const rows=layout(d,0).items.filter(i=>i.value?.endsWith('组'))
+  assert.ok(rows.length===3&&rows.every(i=>i.x===rows[0].x&&i.x>450))
+  const access={scope:'page',numbers:[1]}
+  const next=applyBatch(d,{updates:[{number:1,figureNotes:'right'}]},access).deck
+  assert.equal(parseMarkdown(markdown(next)).pages[0].figureNotes,'right')
+  for(const deck of [next,applyBatch(next,{updates:[{number:1,variant:'figure-top',images:[{role:'figure',ref:b,caption:'图注'}]}]},access).deck]){
+    const {items,errors}=layout(deck,0)
+    assert.deepEqual(errors,[])
+    const caption=items.find(i=>i.value==='图注'),note=items.find(i=>i.value==='第一组')
+    assert.ok(caption.x+caption.w<=note.x)
+    const images=items.filter(i=>i.kind==='image')
+    assert.ok(images.at(-1).y+images.at(-1).h<note.y)
+    if(images.length===2)assert.ok(images[0].h>images[1].h)
+  }
+})
+
+test('答辩样式按项目合并，保留单页优先级及个人模板快照',()=>{
+  const deck=createDeck({template:'defense',design:{scale:{coverMargin:45,body:21}},pages:[
+    {variant:'defense-cover',title:'课题'},{variant:'defense-columns',title:'问题',body:'### 目标一\n第一项\n### 目标二\n第二项'}]})
+  const access={scope:'all',numbers:[1,2]}
+  const next=applyBatch(deck,{design:{scale:{body:22}}},access).deck
+  assert.equal(next.design.scale.coverMargin,45)
+  assert.equal(next.design.scale.version,1)
+  assert.equal(personalTemplate(next,'项目').design.scale.body,22)
+  assert.equal(parseMarkdown(markdown(next)).design.scale.body,22)
+  assert.equal(layout(next,1).items.find(n=>n.role==='body').size*.75,22)
+  const small=applyBatch(next,{updates:[{number:2,textSize:16}]},access).deck
+  assert.ok(layout(small,1).findings.some(f=>f.page===2&&f.code==='BODY_SMALL'&&f.actual===16))
+  for(const scale of [{version:2},{body:0},{fake:22},{caption:'18'}]){
+    assert.throws(()=>applyBatch(next,{design:{scale}},access))
+  }
+  assert.throws(()=>applyBatch(next,{design:{scale:{body:22}}},{scope:'page',numbers:[2]}))
+})
+
+test('样式统计只读取本轮授权页，不消耗提交机会',async()=>{
+  const {bridge,target,base,send,run}=host()
+  bridge.focus({...base,target})
+  const ref=await send()
+  await assert.rejects(run('styles',{pages:[1]},ref))
+  const pending=run('styles',{pages:[5]},ref)
+  const {answer}=bridge.focus(base)
+  assert.deepEqual(answer.auditPages,[5])
+  bridge.commands.reply('session',answer.receipt,'',JSON.stringify({pages:1,issues:[]}))
+  assert.equal(JSON.parse(await pending).pages,1)
+  assert.equal(JSON.parse(await run('status',undefined,ref)).submitted,false)
+})
+
+test('短尾行保留英文词组、空格和局部强调',()=>{
+  const lines=richLines('筛选最优模型以重建最可能的 **HHS** 路径',485,30,undefined,{})
+  assert.equal(lines.at(-1).value,'HHS 路径')
+  assert.equal(lines.at(-1).runs[0].bold,true)
+})
+
+test('统计按页去重并且不包含正文，图片计算裁切后的有效分辨率',()=>{
+  const sheet={items:[1,2].map(()=>({kind:'text',role:'body',size:28,value:'私人原文'})),errors:[],findings:[]}
+  const report=styleReport([2,5],()=>sheet)
+  assert.equal(report.distribution['body:21'],2)
+  assert.ok(!JSON.stringify(report).includes('私人原文'))
+  const data='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB'
+  const [pic]=imageReport([{kind:'image',role:'figure',data,w:48,h:48,crop:{size:.5,sizeY:1}}])
+  assert.equal(pic.ppi,1)
+  assert.equal(pic.warning,'LOW_RESOLUTION')
 })

@@ -13,7 +13,7 @@ export type Access={scope:Scope;numbers:number[]}
 export type Snapshot={clip?:string;number:number;section:string;title:string;layout:Page['layout'];body:string;notes:string;seconds:number;source:string;hasPicture:boolean;course?:Course}
 type Fields=Partial<Pick<Page,typeof styleKeys[number]|'paragraphGap'|'layout'|'title'|'body'|'notes'|'seconds'>>
 type NewPage=Fields&{svg?:string;clip?:string;source?:string;section?:string;picture?:Page['picture'];course?:Page['course'];image?:string}
-type Settings={design?:Deck['design'];theme?:Deck['theme'];footer?:Deck['footer'];name?:string}
+type Settings={template?:string;design?:Deck['design'];theme?:Deck['theme'];footer?:Deck['footer'];name?:string}
 export type Batch=Settings&{
   directory?:string
   updates?:(Fields&{elements?:ElementPatch[];source?:string;clip?:string|null;number:number;imageFrom?:number;variant?:Course['kind'];images?:Reference[]})[]
@@ -40,8 +40,10 @@ function fields(value:unknown,allowed:string[]){
   if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!allowed.includes(key)))
     throw new CoachError('INVALID_FIELDS','改稿含未知字段或格式不正确',{allowed})
 }
+import {templateById,templateSettings,localPreset,usePreset} from './templates'
 import {checkTable,designOf} from './design'
 function settings(input:Settings){
+  if(input.template!==undefined&&!(typeof input.template==='string'&&/^local-[a-f0-9-]{36}$/.test(input.template)))templateById(input.template)
   const {theme,footer,name}=input
   if(theme!==undefined&&(typeof theme!=='string'||!Object.hasOwn(themes,theme)))throw new CoachError('INVALID_THEME','未知主题',{field:'theme',allowed:Object.keys(themes)})
   if(footer!==undefined&&(typeof footer!=='string'||!Object.hasOwn(footers,footer)))throw new CoachError('INVALID_FOOTER','未知页脚',{field:'footer',allowed:Object.keys(footers)})
@@ -81,7 +83,7 @@ function newPage({image,svg,variant,images,layout:layoutName,...fieldsIn}:Creati
   return normalizePage(value)
 }
 export function createDeck(input:Creation){
-  fields(input,['design','name','theme','footer','pages','markdown','script','assets'])
+  fields(input,['template','design','name','theme','footer','pages','markdown','script','assets'])
   if((input.markdown!==undefined)===(input.pages!==undefined))throw Error('请提供 pages 或 markdown 其中一项')
   let deck:Deck
   if(input.markdown!==undefined){
@@ -100,7 +102,11 @@ export function createDeck(input:Creation){
     validation(issues)
     deck={name:input.name??'新汇报',theme:'jade',pages}
   }
-  return parseBackup(JSON.stringify({footer:'page',...deck,...settings(input),assets:input.assets}))
+  const template=input.template??(!deck.design&&deck.pages.some(p=>p.course?.kind.startsWith('defense-'))?'defense':undefined)
+  const preset=template===undefined?undefined:templateSettings(templateById(template),deck.design)
+  const options=settings(input)
+  if(preset)options.design={...preset.design,...options.design,...(options.design?.scale&&{scale:{...preset.design.scale,...options.design.scale}}),...(options.design?.defense&&{defense:{...preset.design.defense,...options.design.defense}})}
+  return parseBackup(JSON.stringify({footer:'page',...deck,...preset,...options,assets:input.assets}))
 }
 export function creationReceipt(deck:Deck,state:'saved'|'pending'){
   return JSON.stringify({state,total:deck.pages.length,notes:deck.pages.filter(page=>page.notes.trim()).length,
@@ -134,8 +140,8 @@ export function expandBatch(input:Batch & {range?:string;style?:Fields;retry?:bo
   return {updates:numbers.map(number=>{allowed(number,access);return {...input.style,number}})}
 }
 export function validateBatch(input:Batch,access:Access,total:number){
-  fields(input,['design','name','theme','footer','directory','updates','delete','insert','order'])
-  const global=Object.keys(settings(input)).length>0
+  fields(input,['template','design','name','theme','footer','directory','updates','delete','insert','order'])
+  const global=Object.keys(settings(input)).length>0||input.template!==undefined
   if(access.scope!=='all'&&(global||input.order!==undefined||input.insert!==undefined||input.delete!==undefined))
     throw new CoachError('SCOPE_DENIED','增删、重排和全稿设置需要「整份项目」授权',{next:'new_turn'})
   for(const list of [input.updates,input.insert,input.delete,input.order]){
@@ -189,6 +195,8 @@ export function validateBatch(input:Batch,access:Access,total:number){
 
 export function batchRefs(input:Batch){
   const refs=new Set<string>()
+  const brand=input.design?.brand
+  for(const ref of [brand?.logo,brand?.background])if(ref)refs.add(ref)
   for(const update of input.updates??[])for(const image of update.images??[])refs.add(image.ref)
   for(const update of input.updates??[])if(update.clip)refs.add(update.clip)
   for(const added of input.insert??[]){
@@ -278,7 +286,17 @@ export function applyBatch(deck:Deck,input:Batch,access:Access,imported?:Deck['a
     if(number)result.push(pages[number-1])
     result.push(...(additions.get(number)??[]))
   }
-  const next=prune({...deck,...settings(input),...(input.design&&{design:{...deck.design,...input.design,...(input.design.table&&{table:{...deck.design?.table,...input.design.table}})}}),pages:result,...(assets&&{assets})})
+  const updated={...deck,pages:result,...(assets&&{assets})}
+  const preset=input.template===undefined?updated:usePreset(updated,input.template.startsWith('local-')?localPreset(input.template):templateById(input.template))
+  const options=settings(input)
+  const base=preset.design
+  if(options.design)options.design={...base,...options.design,...(options.design.scale&&{scale:{...base?.scale,...options.design.scale}}),...(options.design.defense&&{defense:{...base?.defense,...options.design.defense}}),...(options.design.table&&{table:{...base?.table,...options.design.table}})}
+  if(options.design?.brand){
+    const brand={...base?.brand,...options.design.brand}
+    for(const ref of [brand.logo,brand.background])if(ref&&!preset.assets?.[ref])throw Error('缺少品牌图片，请提供工作区目录或项目素材')
+    options.design.brand=brand
+  }
+  const next=prune({...preset,...options})
   if(Object.values(next.assets??{}).reduce((sum,pic)=>sum+pic.data.length,0)>35e6)throw Error('素材合计过大')
   const indices=result.flatMap((page,index)=>changed.has(page.id)?[index]:[])
   checkDeck(next,access.scope==='all'?undefined:indices)

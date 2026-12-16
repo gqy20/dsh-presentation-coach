@@ -1,3 +1,4 @@
+import {inspectLayout} from './quality'
 import { validLink, footerOf, numbers, sectionPattern, lines, noteSeconds, type Deck } from './model'
 
 // Same 1280×720 coordinate space and academic palette as Harness Lab courses/pptx/spec.json.
@@ -8,7 +9,8 @@ import {mixedRuns} from './mixed-fonts'
 import {compose} from './elements'
 import {hasMath,mathPages} from './formula'
 import {mathFlow} from './math-layout'
-import {academicTitle,drawAcademic} from './academic'
+import {academicTitle,drawAcademic,defenseTitle} from './academic'
+import {frontKinds,chapters,drawDefense} from './defense'
 import {paperKinds} from './course'
 import { drawCourse } from './course-layout'
 export type {Element} from './geometry'
@@ -37,6 +39,9 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
   }
   if(p.link&&!validLink(p.link))errors.push('请使用有效的 HTTP 或 HTTPS 链接')
   const paper=p.layout==='course'&&!!p.course&&Object.hasOwn(paperKinds,p.course.kind)
+  const kind=p.course?.kind??''
+  const front=frontKinds.includes(kind)
+  const defense=!!deck.design?.defense||kind.startsWith('defense-')
   const academic=paper||deck.theme==='academic'&&['cover','points','figure'].includes(p.layout)
   const parsed=mathPages(deck)[index]
   const math=hasMath(parsed)?parsed:undefined
@@ -61,7 +66,15 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
     label(/\.mp4$/i.test(p.clip)?'▶  视频':'▶  音频',576,314,240,28,accent,true)
     block(body.join(' · '),68,592,1144,22,1)
   }else if(academic){
-    drawAcademic(deck,p,items,errors,warnings,math,section)
+    if(!front){
+      const special=kind==='defense-columns'||kind==='defense-feasibility'
+      if(special){
+        const title=defenseTitle(deck,p,section)
+        if(title.overflow)errors.push('标题过长，请精简')
+        title.draw(items)
+      }else drawAcademic(deck,p,items,errors,warnings,math,section)
+    }
+    if(defense)drawDefense(deck,p,section,items,errors,warnings)
   }else if(p.layout==='course'&&!math){
     drawCourse(deck,p,section,items,errors,warnings)
   }else if(p.layout==='cover'){
@@ -157,16 +170,16 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
     }
   }
   const contentEnd=items.length
-  const color=!p.clip&&!academic&&p.layout==='cover'?'B7E3DF':muted
-  const footer=footerOf(deck)
+  const color=defense?deck.design?.defense?.color??'206250':!p.clip&&!academic&&p.layout==='cover'?'B7E3DF':muted
+  const footer=front?'none':footerOf(deck)
   if(footer==='ruled')rect(68,637,1144,2,p.layout==='cover'?light:wash)
   if((footer==='ruled'||footer==='source')&&!(academic&&deck.design?.topSource&&p.layout!=='cover'&&!['paper-cover','paper-header'].includes(p.course?.kind??''))){
     block(p.source.trim() || (footer==='ruled'&&p.layout!=='cover'?deck.name:''),70,651,1040,17,2,color)
   }
   if(footer==='page'&&!(p.layout==='course'&&['cover','poster'].includes(p.course?.kind??''))){
-    label(String(index+1),academic?1150:1170,656,66,typography.page,color)
+    label(String(index+1),academic?1150:1170,656,66,deck.design?.scale?.pageNumber?deck.design.scale.pageNumber/.75:typography.page,color)
     const counter=items.at(-1)
-    if(academic&&counter?.kind==='text')counter.align='right'
+    if(counter?.kind==='text'){counter.role='pageNumber';if(academic)counter.align='right'}
   }
   if(footer==='ruled'||footer==='source')label(page+' / '+String(deck.pages.length).padStart(2,'0'),1118,656,98,19,color,true)
   const footerEnd=items.length
@@ -179,20 +192,22 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
     }
   }
   // Exclude the footer and intentionally sparse layouts from the trailing-gap check.
-  if(academic&&!p.clip&&!errors.length&&p.layout!=='cover'&&!['paper-cover','paper-header','figure-only'].includes(p.course?.kind??'')){
+  if(academic&&!front&&!p.clip&&!errors.length&&p.layout!=='cover'&&!['paper-cover','paper-header','figure-only'].includes(p.course?.kind??'')){
     const bottom=footer==='none'?692:623
     const end=Math.max(0,...items.slice(1,contentEnd).concat(items.slice(footerEnd)).map(item=>item.y+item.h))
     const blank=(bottom-end)/(bottom-24)
     if(blank>.35)warnings.push('正文下方连续留白约 '+Math.round(blank*100)+'%，可增加段距、放大图文或调整布局')
   }
-  return {items,problems,...(math?.pending?{mathPending:true}:{}),errors:[...new Set(errors)],warnings}
+  const findings=inspectLayout(index+1,items,deck.design?.scale??(defense?{}:undefined))
+  return {items,findings,problems,...(math?.pending?{mathPending:true}:{}),errors:[...new Set(errors)],warnings}
 }
 export type Sheet=ReturnType<typeof layout>
 
 function layoutKey(deck:Deck,index:number,section:string){
   const math=mathPages(deck)[index]
   const state=hasMath(math)?JSON.stringify([math.pending,math.errors,math.rows.flat().filter(part=>part.key).map(part=>[part.key,part.number,part.text])]):''
-  return [state,index,deck.pages.length,section,deck.theme,footerOf(deck),deck.defaultFont,deck.defaultGap,JSON.stringify(deck.design),deck.name].join('/')
+  const agenda=frontKinds.includes(deck.pages[index].course?.kind??'')?JSON.stringify(chapters(deck)):''
+  return [agenda,state,index,deck.pages.length,section,deck.theme,footerOf(deck),deck.defaultFont,deck.defaultGap,JSON.stringify(deck.design),deck.name].join('/')
 }
 
 // Keep a single editor's immutable page results. Off-screen pages do not

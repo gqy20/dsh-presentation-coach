@@ -29,6 +29,7 @@ for(const fixture of fixtures){
    catch(e){if(attempt===4)throw e}
  }
  await click('制作 PPT')
+ await click('空白项目')
  await ui.locator('.draft-name').waitFor()
  await click('文件')
  const folder=statSync(fixture).isDirectory()

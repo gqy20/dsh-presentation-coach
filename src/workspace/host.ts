@@ -303,7 +303,7 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
         else {
           const operation=bridge.commands.trace(sessionId,id)
           const ok=bridge.commands.reply(sessionId,id,typeof error==='string'?error.slice(0,800):undefined,
-            typeof status==='string'?status.slice(0,status.startsWith('{"png":')||status.startsWith('{"boxes":')?2500000:1600):undefined,issue)
+            typeof status==='string'?status.slice(0,status.startsWith('{"png":')||status.startsWith('{"boxes":')?2500000:status.startsWith('{"pages":')?64000:status.startsWith('{"templates":')?20000:1600):undefined,issue)
           reqLog.debug('studio','panel receipt',{traceId:operation??traceId,session:sessionTag(sessionId),accepted:ok,success:ok&&!error})
           json({ok})
         }

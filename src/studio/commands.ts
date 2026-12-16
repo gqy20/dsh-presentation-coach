@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import {CoachError,panelProblem} from '../issues'
 import type { Deck } from './model'
 
-export type Launch=({kind:'open'}|{kind:'create';deck:Deck;media?:Record<string,string>})&{traceId?:string}
+export type Launch=({kind:'open'}|{kind:'templates'}|{kind:'create';localTemplate?:string;deck:Deck;media?:Record<string,string>})&{traceId?:string}
 type Work=Launch|{kind:'batch';token:string;exporting?:boolean}
 type Pending={id:string;traceId:string;work:Work;claimed:boolean;finish:(error?:Error,status?:string)=>void}
 

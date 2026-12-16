@@ -31,9 +31,30 @@ export function checkTable(t:TableOptions){
 }
 import {validateCitations,type CitationDesign} from './citations'
 import {checkFonts,type FontOptions} from './mixed-fonts'
-export type Design=FontOptions&BulletStyle&CitationDesign&{table?:TableOptions;topSource?:boolean;tableStyle?:'three'|'rows';headerAlign?:TableAlign|'follow';cellAlign?:TableAlign|'auto';firstBold?:boolean;headerBold?:boolean;figureGap?:number;tableGap?:number;emphasis?:boolean;numbering?:boolean;direction?:keyof typeof directions;share?:number;bullets?:boolean;align?:'left'|'center'}
+export type Brand={organization?:string;logo?:string;background?:string}
+export const brandRoles=['logo','background'] as const
+export function brandOf(b:Brand){
+  if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).some(k=>!['organization',...brandRoles].includes(k))||
+    b.organization!==undefined&&(typeof b.organization!=='string'||b.organization.length>80||/[\x00-\x1f]/.test(b.organization))||
+    brandRoles.some(k=>b[k]!==undefined&&(typeof b[k]!=='string'||!/^assets\/[a-zA-Z0-9_-]{1,128}\.(png|jpg|jpeg|svg)$/i.test(b[k]!))))throw Error('课程品牌信息无效')
+  return b
+}
+export const defenseFields={type:'答辩类型',titleEn:'英文标题',presenter:'答辩人',advisor:'指导老师',date:'答辩日期',degree:'年级与学位',department:'培养单位'}
+export const headerModes={brand:'品牌色块',part:'简洁 Part',number:'章.节',none:'无编号'}
+export const pageHeaders={...headerModes,title:'标题入色块'}
+export type Defense=Partial<Record<keyof typeof defenseFields,string>>&{color?:string;prefix?:keyof typeof headerModes}
+import {checkScale,type Scale} from "./type-scale"
+export type Design={scale?:Scale}&FontOptions&BulletStyle&CitationDesign&{defense?:Defense;brand?:Brand;template?:string;designRules?:string;table?:TableOptions;topSource?:boolean;tableStyle?:'three'|'rows';headerAlign?:TableAlign|'follow';cellAlign?:TableAlign|'auto';firstBold?:boolean;headerBold?:boolean;figureGap?:number;tableGap?:number;emphasis?:boolean;numbering?:boolean;direction?:keyof typeof directions;share?:number;bullets?:boolean;align?:'left'|'center'}
 export function designOf(value:Design):Design{
-  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['latinFont','latinScale','codeFont','bulletShape','bulletSize','bulletGap','references','citationFormat','citationTemplate','table','topSource','tableStyle','headerAlign','cellAlign','firstBold','headerBold','tableGap','figureGap','emphasis','numbering','direction','share','bullets','align'].includes(k)))throw Error('未知科研排版设置')
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['scale','defense','brand','template','designRules','latinFont','latinScale','codeFont','bulletShape','bulletSize','bulletGap','references','citationFormat','citationTemplate','table','topSource','tableStyle','headerAlign','cellAlign','firstBold','headerBold','tableGap','figureGap','emphasis','numbering','direction','share','bullets','align'].includes(k)))throw Error('未知科研排版设置')
+  if(value.scale!==undefined)checkScale(value.scale)
+  const d=value.defense
+  if(d!==undefined&&(!d||typeof d!=='object'||Array.isArray(d)||Object.entries(d).some(([k,v])=>
+    typeof v!=='string'||(k==='color'?!/^[0-9a-f]{6}$/i.test(v):k==='prefix'?!Object.hasOwn(headerModes,v):
+    !Object.hasOwn(defenseFields,k)||v.length>(k==='titleEn'?220:80)||/[\x00-\x1f]/.test(v)))))throw Error('请检查答辩字段、颜色与编号模式')
+  if(value.brand!==undefined)brandOf(value.brand)
+  if(value.template!==undefined&&(typeof value.template!=='string'||!/^[a-z][a-z0-9-]{0,63}$/.test(value.template)))throw Error('模板编号无效')
+  if(value.designRules!==undefined&&(typeof value.designRules!=='string'||value.designRules.length>1800))throw Error('设计规则最多 1800 字')
   checkFonts(value)
   checkBullet(value)
   validateCitations(value)

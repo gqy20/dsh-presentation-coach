@@ -8,6 +8,13 @@
 - `theme.json` 在构建时提供调色板、课程字体和边距、常规字号回退档位、学术图文间距；改变排版默认值时同步递增 version。页面显式样式优先。
 - `Studio.tsx` 组合编辑器和交互。`useProjectDraft` 管理保存、恢复和冲突，`useFolderSync` 管理目录监听与切换，`useStudioAgent` 校验会话候选，`useStudioExport` 管理导出缓存、权限复查及交付。试讲反馈映射位于 `rehearsal.ts`，不进入编译器。
 
+### 模板、字号与排版诊断
+
+- `prompts/templates.yaml` 定义随包发布的模板，构建时写入 `definitions.json`。`src/studio/templates.ts` 应用模板并管理本机个人模板。答辩项目保存 `design.scale` 快照，字段和范围由 `type-scale.ts` 定义。
+- `measure.ts` 缓存 Canvas 测量结果，字体加载完成后清空缓存。无画布时使用字符估算。`table-text.ts` 换行时保留原文中的样式片段。
+- `layout.ts` 在应用元素调整后调用 `quality.ts`，将结构化检查结果附在页面布局上。`styles` 在宿主和右栏分别校验授权，按需汇总页数和问题。`preview` 另提供单页图片尺寸与有效分辨率。已有阻断导出的错误和非阻断建议分别处理。
+- [排版检查说明](LAYOUT.md)列出参数、检查命令和覆盖边界。私有案例及 PowerPoint 生成物只留在本机。
+
 ## 两半与入口
 
 插件分为宿主（Node）与浏览器（React）两半，靠 DSH 的 webServer 路由通信。

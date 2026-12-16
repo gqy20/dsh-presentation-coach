@@ -5,6 +5,8 @@ export const marker='<!-- coach-project:1 '
 export const ignores='/dist/\n/.cache/\n'
 export function referenced(deck:Deck){
   const refs=new Set<string>()
+  const brand=deck.design?.brand
+  for(const ref of [brand?.logo,brand?.background])if(ref)refs.add(ref)
   for(const page of deck.pages){
     for(const item of page.vectors??[])refs.add(item.ref)
     if(page.clip)refs.add(page.clip)
@@ -38,6 +40,11 @@ export async function projectFiles(deck:Deck){
     const vectors=page.vectors&&await Promise.all(page.vectors.map(async item=>({...item,ref:await include(deck.assets?.[item.ref])})))
     return {...page,course,clip,imageRef,vectors}
   }))
+  if(deck.design?.brand){
+    const brand={...deck.design.brand}
+    for(const k of ['logo','background'] as const)if(brand[k])brand[k]=await include(deck.assets?.[brand[k]])
+    deck={...deck,design:{...deck.design,brand}}
+  }
   const text=marker+JSON.stringify(renderer)+' -->\n'+markdown({...deck,pages})+'\n'
   if(new TextEncoder().encode(text).length>2e6||[...files.values()].reduce((sum,data)=>sum+data.length,0)>35e6)throw Error('源稿超过 2 MB 或素材合计超过限制')
   const parsed=parseMarkdown(text)

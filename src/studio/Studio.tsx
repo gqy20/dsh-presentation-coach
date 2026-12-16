@@ -25,19 +25,23 @@ import {stamp,type Report} from '../workspace/storage'
 import {Conflict,createProject,projects,getProject} from './library'
 import {
   type Page, type Deck, type Project, type Binding, type Layout,
-  themes,paragraphGaps,pageFonts,layouts,blank,empty,bind,duration,splitPage,lines,noteSeconds,diffDecks,
+  themes,paragraphGaps,pageFonts,layouts,blank,bind,duration,splitPage,lines,noteSeconds,diffDecks,
   heading,continuation,checkpoint,changePage,markdown,maxPages
 } from './model'
 import { layout, draftPlanner } from './layout'
 import { PageOutline } from './PageOutline'
 import { Preview } from './Preview'
 import { downloadSource,newDraft, readProject, courseFolders, attachImages, download, picture } from './actions'
-import { courseKinds, paperKinds, type Reference } from './course'
+import {pageHeaders} from './design'
+import {frontKinds} from './defense'
+import { defenseKinds, courseKinds, paperKinds, type Reference } from './course'
 import {assetId} from './assets'
 import { ScopePicker, type Grant } from './Scope'
 import { useStudioPanel } from './launch'
 import {mathPages,hasMath} from './formula'
 import {formatExcerpt} from './inline-edit'
+import {localPreset,readPersonal,usePreset} from './templates'
+import {TemplatePicker} from './TemplatePicker'
 import {SelectionLayer} from './SelectionLayer'
 import type {Reference as ElementReference} from './elements'
 import { applyBatch,checkDeck,creationReceipt } from './batch'
@@ -135,7 +139,7 @@ export function Studio(props:Props){
     void run(async()=>{
       const entries=await projects()
       setList(entries)
-      if(props.projectId==='new'){await create(empty());return}
+      if(props.projectId==='new'){chooseTemplate(true);return}
       const id=props.projectId==='choose'?undefined:props.projectId??props.link?.project??(props.session?sessionStorage.getItem('ppt-project:'+props.session.sessionId):entries[0]?.id)
       if(id) setSelected(await getProject(id))
     })
@@ -143,6 +147,7 @@ export function Studio(props:Props){
   useEffect(()=>{
     if(props.session&&selected)sessionStorage.setItem('ppt-project:'+props.session.sessionId,selected.id)
   },[props.session,selected?.id])
+  const [choosingTemplate,chooseTemplate]=useState(false)
   const [creation,stage]=useState<Deck>()
   const blocked=useRef(false)
   async function create(d:Deck,source?:Source,generated=false,directory?:Directory){
@@ -153,6 +158,7 @@ export function Studio(props:Props){
     return p.id
   }
   useStudioPanel(!busy?props.session?.sessionId:undefined,async command=>{
+    if(command.kind==='templates')return JSON.stringify({templates:readPersonal().map(({id,name})=>({id,name}))})
     if(command.kind==='open')return '已打开本会话的 PPT 制作。新建整稿可继续调用 create。'
     if(blocked.current||creation||courses)throw Error('当前有未保存修改或待确认候选，请先处理')
     const finish=startMetric('import')
@@ -160,12 +166,13 @@ export function Studio(props:Props){
     setError('')
     setBusy(true)
     try{
-      const deck=command.media?await attachImages(command.deck,ref=>{
+      const sourceDeck=command.media?await attachImages(command.deck,ref=>{
         const bytes=command.media?.[ref]
         if(!bytes)return
         const type=/\.mp4$/i.test(ref)?'video/mp4':/\.mp3$/i.test(ref)?'audio/mpeg':/\.png$/i.test(ref)?'image/png':/\.svg$/i.test(ref)?'image/svg+xml':'image/jpeg'
         return new File([Uint8Array.from(atob(bytes),char=>char.charCodeAt(0))],ref,{type})
       },true):command.deck
+      const deck=command.localTemplate?usePreset(sourceDeck,localPreset(command.localTemplate)):sourceDeck
       await prepareFormulas(deck)
       checkDeck(deck)
       if(!props.autoApply){
@@ -192,7 +199,7 @@ export function Studio(props:Props){
     <div className="draft-entry-actions">
       {selected&&<span>本机项目</span>}
       {!selected&&<h1>{recent?'最近项目':'PPT 演讲搭子'}</h1>}
-      <button className="draft-new" aria-label="新建项目" data-tip="新建项目" onClick={()=>void run(()=>create(empty()))}><Icon name="add" size={18}/>{!selected&&!recent&&'新建项目'}</button>
+      <button className="draft-new" aria-label="新建项目" data-tip="新建项目" onClick={()=>chooseTemplate(true)}><Icon name="add" size={18}/>{!selected&&!recent&&'新建项目'}</button>
       {selected?imports:<ToolbarMenu importing={recent?'icon':'text'} disabled={busy} label="导入" tip="导入为独立项目">{imports}</ToolbarMenu>}
       {!selected&&settings}
     </div>
@@ -240,6 +247,7 @@ export function Studio(props:Props){
   }} onDragLeave={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setDragging(false)}}
     onDrop={event=>{setDragging(false);if(!creation)drop(event);else event.preventDefault()}}>
     <Hints/>
+    {choosingTemplate&&<TemplatePicker close={()=>chooseTemplate(false)} apply={deck=>{chooseTemplate(false);void run(()=>create(deck))}}/>}
     {(!selected||creation)&&<Feedback {...feedback}/>}
     {creation&&<div className="draft-diff" role="region" aria-label="整稿候选">
       <div className="draft-row draft-decision"><h2>{creation.name} · {creation.pages.length} 页</h2>
@@ -399,7 +407,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
   const figures=page.course?.images.filter(item=>item.role==='figure')??[]
   function chooseKind(kind:keyof typeof courseKinds){
     const course={...page.course,kind,images:page.course?.images??[]}
-    if(!kind.startsWith('figure-')||!page.picture||figures.length)return update({layout:'course',course})
+    if(!(kind.startsWith('figure-')||kind==='defense-roadmap'||kind==='defense-columns')||!page.picture||figures.length)return update({layout:'course',course})
     const ref='assets/'+crypto.randomUUID()+(page.picture.data.startsWith('data:image/svg')?'.svg':page.picture.data.startsWith('data:image/png')?'.png':'.jpg')
     const assets={...draft.assets,[ref]:page.picture}
     const next=newDraft(page,{layout:'course',picture:undefined,course:{...course,images:[...course.images,{role:'figure',ref}]}})
@@ -742,7 +750,8 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
                   else chooseKind(value as keyof typeof courseKinds)
                 }}>
                 <optgroup label="基础">{Object.entries(layouts).filter(([key])=>key!=='course').map(([key,label])=><option key={key} value={'base:'+key}>{label}</option>)}</optgroup>
-                <optgroup label="科研">{Object.entries(paperKinds).map(([key,label])=><option key={key} value={key}>{label}</option>)}</optgroup>
+                <optgroup label="答辩">{Object.entries(defenseKinds).map(([key,label])=><option key={key} value={key}>{label}</option>)}</optgroup>
+                <optgroup label="科研">{Object.entries(paperKinds).filter(([key])=>!Object.hasOwn(defenseKinds,key)).map(([key,label])=><option key={key} value={key}>{label}</option>)}</optgroup>
                 <optgroup label="课程">{Object.entries(courseKinds).filter(([key])=>!Object.hasOwn(paperKinds,key)).map(([key,label])=><option key={key} value={key}>{label}</option>)}</optgroup>
               </select>
             </label>
@@ -762,13 +771,19 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
             <label>节号<input aria-label="标题节号" readOnly={page.section===undefined} value={page.section??sections[idx]}
               maxLength={7} placeholder="2.3" onChange={e=>update({section:e.target.value})}/></label>
           </div>
+          {draft.design?.defense&&page.course&&Object.hasOwn(paperKinds,page.course.kind)&&!frontKinds.includes(page.course.kind)&&
+            <label className="draft-inline">本页页眉<select aria-label="本页页眉" value={page.headerMode??''}
+              onChange={e=>update({headerMode:(e.target.value||undefined) as Page['headerMode']})}>
+              <option value="">跟随全稿</option>
+              {Object.entries(pageHeaders).map(([id,label])=><option key={id} value={id}>{label}</option>)}
+            </select></label>}
           <label className="draft-inline">标题<input aria-label="页面标题" maxLength={160} value={page.title} placeholder="这页要讲清什么？"
             onChange={e=>update({title:e.target.value})} onBlur={e=>{const h=heading(e.target.value);if(h.section)update({...h,chapter:undefined,group:undefined})}}/></label>
           {(page.layout==='figure'||page.layout==='course'&&['poster','plate'].includes(page.course?.kind??''))&&<div className="draft-row">配图
             <InputFile label={page.picture?'更换图片':'添加图片'} accept="image/png,image/jpeg,image/svg+xml" onPick={files=>void run(async()=>update({picture:await picture(files[0])}))}/>
             {page.picture&&<button onClick={()=>update({picture:undefined,imageRef:undefined})}>移除图片</button>}
           </div>}
-          {page.layout==='course'&&page.course?.kind.startsWith('figure-')&&<div>
+          {page.layout==='course'&&(page.course?.kind.startsWith('figure-')||['defense-columns','defense-roadmap'].includes(page.course?.kind??''))&&<div>
             <div className="draft-row">科研配图 · {figures.length}
               <InputFile label="添加科研图片" multiple accept="image/png,image/jpeg,image/svg+xml" onPick={files=>void run(()=>addFigures(files))}/>
               {page.picture&&!figures.length&&<button onClick={()=>update({picture:undefined})}>移除原图</button>}
@@ -798,6 +813,11 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
             <div className="draft-row draft-typography">
               <label htmlFor={bodyId}>{page.layout==='cover'?'副标题':'正文'}</label>
           {(page.layout!=='course'||Object.hasOwn(paperKinds,page.course?.kind??'')||['columns','flow','code','plate','text','cycle','branch','context'].includes(page.course?.kind??''))&&<>
+            {['figure-top','figure-pair','figure-grid'].includes(page.course?.kind??'')&&
+              <select aria-label="图下说明" title="图下说明" value={page.figureNotes??''} onChange={e=>update({figureNotes:(e.target.value||undefined) as Page['figureNotes']})}>
+                <option value="">自动布局</option><option value="block">整组居中</option><option value="center">逐行居中</option>
+                <option value="left">靠左</option>{page.course?.kind!=='figure-grid'&&<option value="right">右下要点</option>}
+              </select>}
             <select aria-label="正文字体" value={page.font??''} onChange={e=>update({font:e.target.value||undefined})}>
               <option value="">默认字体</option>{pageFonts.map(font=><option key={font}>{font}</option>)}
             </select>
@@ -814,7 +834,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
                   {paragraphGaps.map(gap=><option key={gap} value={gap}>{gap} 磅</option>)}
                 </select></label>}
             </div>
-            {page.course?.kind==='paper-table'&&<label className="draft-row">列宽比例
+            {['paper-table','defense-schedule'].includes(page.course?.kind??'')&&<label className="draft-row">列宽比例
               <input aria-label="列宽比例" placeholder="自动，例如 50 25 25" key={page.id+page.body.match(/^@widths .*/m)?.[0]}
                 defaultValue={page.body.match(/^@widths (.*)/m)?.[1]??''}
                 onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}

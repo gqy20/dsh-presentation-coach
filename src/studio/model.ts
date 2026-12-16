@@ -8,7 +8,7 @@ import { classify, courseDraft, courseMetadata, paperKinds, type Course } from '
 export const layouts = { cover:'封面', points:'要点', compare:'对照', figure:'图文', course:'课程' }
 export const themes = { jade:'松石', indigo:'靛蓝', academic:'学术' }
 export const pageFonts=['Microsoft YaHei','思源黑体 CN','Noto Serif SC','Arial','Georgia','Times New Roman','Consolas']
-export const styleKeys=['latinFont','latinScale','codeFont','bulletShape','bulletSize','bulletGap','figureLabel','table','font','textSize','textColor','effect','link'] as const
+export const styleKeys=['figureNotes','headerTracking','headerMode','latinFont','latinScale','codeFont','bulletShape','bulletSize','bulletGap','figureLabel','table','font','textSize','textColor','effect','link'] as const
 export function validLink(value:string){
   try{const url=new URL(value);return /^https?:$/.test(url.protocol)&&!url.username&&!url.password&&url.href.length<=1500
     &&!/[\s"'<>]/.test(value)}catch{return false}
@@ -18,6 +18,9 @@ export const footers = { page:'仅页码', source:'来源与页码', ruled:'横�
 export type Layout = keyof typeof layouts
 export type Picture = { data:string; ratio:number }
 export type Page = {
+  figureNotes?:'right'|'block'|'left'|'center'
+  headerTracking?:number
+  headerMode?:keyof typeof pageHeaders
   id:string; layout:Layout; title:string; body:string; notes:string; source:string; seconds:number
   picture?: Picture; imageRef?:string; clip?:string
   course?:Course
@@ -31,7 +34,7 @@ export type Page = {
   section?:string; chapter?:true; group?:string
 }
 import {checkFonts} from './mixed-fonts'
-import {checkBullet,checkTable,designOf,type Design} from './design'
+import {pageHeaders,checkBullet,checkTable,designOf,type Design} from './design'
 export type Deck = { design?:Design; name:string; pages:Page[]; theme:keyof typeof themes; defaultFont?:string; defaultGap?:number; footer?:keyof typeof footers; assets?:Record<string,Picture> }
 export const sameAssets=(left:Deck,right:Deck)=>left.assets===right.assets || JSON.stringify(left.assets)===JSON.stringify(right.assets)
 export const footerOf = (deck:Deck) => deck.footer ?? (deck.theme==='academic'?'page':'ruled')
@@ -62,9 +65,14 @@ export function normalizePage(p:Page):Page {
 // Explicit chapter.section anchors may repeat. Automatic groups follow their first
 // occurrence, independently of the physical slide index and stable rehearsal ID.
 export function numbers(d:Deck) {
-  let chapter=1, section=0
+  const defense=d.pages.some(p=>p.course?.kind==='defense-section')
+  let chapter=defense?0:1, section=0
   const groups=new Map<string,string>()
   return d.pages.map((page,i)=>{
+    if(defense){
+      if(page.course?.kind==='defense-section'){chapter++;section=0;groups.clear();return chapter+'.0'}
+      if(!chapter||page.course?.kind==='defense-closing'||page.course?.kind==='defense-agenda')return chapter+'.0'
+    }
     const group=page.group||page.id
     const existing=groups.get(group)
     if(existing && !page.section)return existing
@@ -191,6 +199,9 @@ export function checkedPage(input:unknown, base:Page):Page {
     if(t[key]==null)delete page[key]
     else Object.assign(page,{[key]:t[key]})
   }
+  if(page.figureNotes!==undefined&&!['right','block','left','center'].includes(page.figureNotes))throw Error('未知图下说明布局')
+  if(page.headerTracking!==undefined&&(!Number.isInteger(page.headerTracking)||page.headerTracking<0||page.headerTracking>6))throw Error('页眉字距应为 0–6 磅')
+  if(page.headerMode!==undefined&&(typeof page.headerMode!=='string'||!Object.hasOwn(pageHeaders,page.headerMode)))throw Error('未知答辩页眉样式')
   checkFonts(page)
   checkBullet(page)
   if(page.figureLabel!==undefined&&(typeof page.figureLabel!=='string'||page.figureLabel.length>48||/[\r\n]/.test(page.figureLabel)))throw Error('引用图号须为 48 字以内的单行文字')
@@ -231,7 +242,7 @@ export function localEdit(p:Page, input:string):Page[]|undefined {
   }
 }
 
-function checkedPicture(pic:Picture){
+export function checkedPicture(pic:Picture){
   if(typeof pic?.data==='string'&&pic.data.startsWith(vectorPrefix)&&pic.data.length<2100000)return vector(sourceOf(pic.data)).picture
   if(!pic||typeof pic.data!=='string' || pic.data.length>6e6 || !/^data:image\/(jpeg|png);base64,[a-zA-Z0-9+/]+=*$/.test(pic.data)
     || !Number.isFinite(pic.ratio) || pic.ratio<=0) throw Error('仅支持内嵌 PNG / JPEG')
@@ -275,7 +286,10 @@ export function parseBackup(text:string):Deck {
   if(data.assets){
     const assets:Record<string,Picture>=Object.create(null)
     let bytes=0
-    for(const page of deck.pages)for(const {ref} of [...page.course?.images??[],...page.vectors??[]]){
+    const brand=deck.design?.brand
+    const refs=deck.pages.flatMap(page=>[...page.course?.images??[],...page.vectors??[]].map(i=>i.ref))
+    for(const ref of [...refs,brand?.logo,brand?.background]){
+      if(!ref)continue
       if(!Object.hasOwn(data.assets,ref)||assets[ref])continue
       assets[ref]=checkedPicture(data.assets[ref])
       bytes+=assets[ref].data.length
@@ -296,7 +310,7 @@ export function parseBackup(text:string):Deck {
 // Text interchange. Prefix each paragraph so headings in speaker notes remain literal.
 export function markdown(d:Deck) {
   const footer=d.footer?'\n<!-- footer '+d.footer+' -->':''
-  const defaults=(d.design?'\n<!-- design '+JSON.stringify(d.design)+' -->':'')+(d.defaultFont?'\n<!-- default-font '+d.defaultFont+' -->':'')+(d.defaultGap!==undefined?'\n<!-- default-gap '+d.defaultGap+' -->':'')
+  const defaults=(d.design?'\n<!-- design '+JSON.stringify(d.design).replaceAll('-->', '--\\u003e')+' -->':'')+(d.defaultFont?'\n<!-- default-font '+d.defaultFont+' -->':'')+(d.defaultGap!==undefined?'\n<!-- default-gap '+d.defaultGap+' -->':'')
   return '# '+d.name+'\n<!-- theme '+d.theme+' -->'+footer+defaults+'\n\n'+d.pages.map(p=>[
     '<!-- page '+p.id+' '+p.layout+' '+p.seconds+(p.chapter?' chapter':p.group?' group-'+p.group:'')+' -->','## '+(p.section?p.section+' ':'')+p.title,
     ...(p.clip?['<!-- media: '+p.clip+' -->']:[]),

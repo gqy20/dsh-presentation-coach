@@ -1,0 +1,97 @@
+literature:
+  name: 科研文献导读
+  theme: academic
+  footer: page
+  design: &academic
+    numbering: true
+    bulletShape: circle
+    bullets: true
+    headerAlign: follow
+    cellAlign: auto
+    tableStyle: three
+    tableGap: 56
+    figureGap: 36
+    direction: auto
+    topSource: true
+    citationFormat: journal
+    emphasis: true
+  title: 两种解释需要哪些证据？
+  example: |
+    ### 祖先多态性的分选
+    比较单倍型共祖时间
+    共祖是否早于谱系分化？
+    ### 近期基因流受限
+    对比同域与异域群体
+    不同群体的分化差异是否一致？
+    > 联合核对**祖源、局部树和分化窗口**。
+  variant: paper-discussion
+  rules: |
+    用提供的论文与素材。paper-header 封面保留原图，中文标题下写汇报人和日期，不猜姓名。首次出现学名写完整属名和种加词，用 *斜体*，后续无歧义再缩写。
+    正文按问题、证据、解释展开，原图保留图例和坐标。用已核实的作者、期刊和年份标注来源。讨论与个人研究页不加组会标签。
+    双栏讨论优先用 paper-discussion 七行结构。按顺序写 ### 假设一、关键证据、问题、### 假设二、关键证据、问题、> 验证步骤。可在开头加一句必要引导，栏内用 <br> 按语义断行。
+progress:
+  name: 科研进展汇报
+  theme: academic
+  footer: page
+  design:
+    <<: *academic
+    topSource: false
+  title: 哪些分析还需要验证？
+  variant: paper-table
+  example: |
+    @align center
+    | 分析环节 | 当前进展 | 下一步 |
+    |---|---|---|
+    | 样本质控 | 已完成 | 复核异常值 |
+    | 分组比较 | 进行中 | 补充对照组 |
+    先完成**样本复核**，再比较各组。
+  rules: |
+    按研究问题、方法、阶段结果、局限和下一步组织。用 paper-table 对照进展或指标。区分观察和推断，明确待验证项。自有结果不加期刊页眉。
+course:
+  name: 技术课程
+  theme: jade
+  footer: page
+  design: {}
+  title: 一次任务如何完成？
+  variant: flow
+  example: |
+    ### 明确目标
+    写下验收条件
+    ### 执行任务
+    分步完成操作
+    ### 核对结果
+    逐条检查产物
+  rules: |
+    以学习目标开场，按章节组织。用 divider 过渡、flow 展示步骤、columns 对照概念、code 演示代码。每节安排实例和练习，收尾给出可验证的任务。
+defense:
+  name: 学位论文答辩
+  theme: academic
+  footer: page
+  design:
+    defense: {color: '206250', prefix: part}
+    numbering: true
+    topSource: false
+    bullets: true
+  title: 研究可行性
+  variant: defense-feasibility
+  example: |
+    ### 理论依据
+    已发表研究提供了可检验的假设。
+    ### 技术路线
+    预实验验证了关键步骤。
+    ### 研究条件
+    已完成样本采集和数据整理。
+  rules: |
+    开题突出问题、研究设计和计划，中期突出进展与风险，毕业突出结果与贡献。目录由章节页生成。科研图保留图注、单位和出处，避免把整页截图当作正文。
+general:
+  name: 通用汇报
+  theme: jade
+  footer: page
+  design: {}
+  title: 下一阶段如何安排？
+  example: |
+    先确认本轮目标
+    再分配任务与负责人
+    最后约定验收时间
+  rules: |
+    从听众关心的问题开始，先给判断，再列依据。收尾列出需要决定的事项与后续行动。

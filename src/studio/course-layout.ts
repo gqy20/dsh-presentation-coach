@@ -7,7 +7,10 @@ import type { Course } from './course'
 type Role=Course['images'][number]['role']
 
 export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],errors:string[],warnings:string[]){
-  const {kind='text',images=[]}=page.course??{}
+  const {kind='text',images:original=[]}=page.course??{}
+  const brand=deck.design?.brand
+  const images=brand&&kind!=='poster'?[...original.filter(i=>i.role!=='logo'&&i.role!=='background'),
+    ...(['logo','background'] as const).flatMap(role=>brand[role]?[{role,ref:brand[role],slot:undefined}]:[])]:original
   const {groups,intro,table,alignments,keyword,conclusion,caption,code,hasCode,fenced}=blocks(page.body,kind==='context')
   const [accent,wash]=palettes[deck.theme]
   const paragraphGap=page.paragraphGap===undefined?undefined:page.paragraphGap/.75
@@ -86,6 +89,10 @@ export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],er
   if(kind==='cover'){
     fit(pictures.at(-1),box(755,96,455,455))
     if(pictures.length>1)fit(pictures[0],box(957,deck.footer==='source'||deck.footer==='ruled'?550:590,233,82))
+    if(brand?.organization&&!intro.includes(brand.organization)){
+      while(intro.length<2)intro.push('')
+      intro.push(brand.organization)
+    }
     drawCoverText(paint,page.title,intro,[...groups.flatMap(groupLines),...body(conclusion?[conclusion]:[])])
     return
   }

@@ -1,27 +1,9 @@
 import {mixedRuns} from './mixed-fonts'
-import {fontFamily,typography,units,type Element,type Cell} from './geometry'
+import {typography,units,type Element,type Cell} from './geometry'
 import type {Design,TableAlign} from './design'
 import {inlineRuns,richLines} from './table-text'
 
-const cache=new Map<string,number>()
-let ctx:CanvasRenderingContext2D|null|undefined
-function measure(text:string,size:number,face:string,bold:boolean){
-  if(typeof document==='undefined')return units(text)*size
-  if(ctx===undefined){
-    ctx=document.createElement('canvas').getContext('2d')
-    document.fonts?.addEventListener('loadingdone',()=>cache.clear())
-  }
-  if(!ctx)return units(text)*size
-  const font=(bold?'bold ':'')+size+'px '+fontFamily(face)
-  const key=font+'\n'+text
-  const hit=cache.get(key)
-  if(hit!==undefined)return hit
-  ctx.font=font
-  const width=ctx.measureText(text).width
-  if(cache.size>=4096)cache.clear()
-  cache.set(key,width)
-  return width
-}
+import {measure} from './measure'
 
 type Table=Extract<Element,{kind:'table'}>
 export function academicTable(rows:string[][],plain:string[][],box:{x:number;y:number;w:number;h:number},
@@ -47,7 +29,7 @@ export function academicTable(rows:string[][],plain:string[][],box:{x:number;y:n
   for(let font=target;font>=Math.min(target,20);font--){
     // Leave a little room for PowerPoint's font metrics and rounding.
     const natural=plain[0].map((_,j)=>Math.max(font*2,...runs.map((row,i)=>Math.max(
-      units(plain[i][j])*font,mixedRuns(plain[i][j],row[j],font,design).reduce((s,r)=>s+measure(r.text,r.size??font,r.font??face,bold(i,j)||r.bold),0)*1.04)))+2*px+4)
+      units(plain[i][j])*font,mixedRuns(plain[i][j],row[j],font,design).reduce((s,r)=>s+measure(r.text,r.size??font,r.font??face,bold(i,j)||r.bold,r.italic),0)*1.04)))+2*px+4)
     const weights=t.columns??ratios??natural.map(w=>w+font*.6)
     const total=weights.reduce((a,b)=>a+b,0)
     const ideal=Math.min(box.w,Math.max(...natural.map((n,j)=>n*total/weights[j]))*1.2)
@@ -65,7 +47,7 @@ export function academicTable(rows:string[][],plain:string[][],box:{x:number;y:n
         const parts=rich.map(l=>mixedRuns(l.value,l.runs,font,design))
         wraps+=Math.max(0,lines.length-1)
         if(parts.some(row=>row.reduce((sum,r)=>
-          sum+measure(r.text,r.size??font,r.font??face,bold(i,j)||r.bold),0)>span+.01))overflow=true
+          sum+measure(r.text,r.size??font,r.font??face,bold(i,j)||r.bold,r.italic),0)>span+.01))overflow=true
         return {lines,runs:parts,bold:bold(i,j),size:font,color:i?ink:accent,align:actual==='left'?undefined:actual}
       }))
       if(overflow)continue
