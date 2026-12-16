@@ -44,7 +44,19 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
     for(const node of sheets[i].items){
       const box={x:node.x/96,y:node.y/96,w:node.w/96,h:node.h/96}
       if(node.kind==='rect'){
-        slide.addShape(node.shape==='circle'?pptx.ShapeType.ellipse:node.shape==='diamond'?pptx.ShapeType.diamond:pptx.ShapeType.rect,{...box,line:{transparency:100},fill:{color:node.color}})
+        if(node.path){
+          // PptxGenJS 4 supports custom geometry at runtime but omits it in SHAPE_NAME.
+          const points:NonNullable<PptxGenJS.ShapeProps['points']>=node.path.map(p=>{
+            const xy={x:p.x/96,y:p.y/96}
+            if(!p.controls)return xy
+            const [x1,y1,x2,y2]=p.controls.map(n=>n/96)
+            return {...xy,curve:{type:'cubic' as const,x1,y1,x2,y2}}
+          })
+          if(node.solid)points.push({close:true})
+          slide.addShape('custGeom' as PptxGenJS.SHAPE_NAME,{...box,points,
+            fill:{color:node.color,transparency:node.solid?0:100},line:node.solid?{transparency:100}:{color:node.color,width:1.875}})
+        }else if(node.radius)slide.addShape(pptx.ShapeType.roundRect,{...box,rectRadius:node.radius/96,line:node.stroke?{color:node.stroke,width:1.125}:{transparency:100},fill:{color:node.color}})
+        else slide.addShape(node.shape==='circle'?pptx.ShapeType.ellipse:node.shape==='diamond'?pptx.ShapeType.diamond:pptx.ShapeType.rect,{...box,line:{transparency:100},fill:{color:node.color}})
       }else if(node.kind==='image'){
         if(node.data.startsWith('data:image/svg'))throw Error('公式缺少兼容预览图')
         if(node.crop){

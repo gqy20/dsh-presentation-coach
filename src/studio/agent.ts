@@ -1,3 +1,4 @@
+import {arrangeGraphs,autoGraph} from './diagram-auto'
 import { createHash, randomUUID } from 'node:crypto'
 import {CoachError,problem} from '../issues'
 import { styleKeys,checkedPage, blank, heading, localEdit, sectionPattern, type Page } from './model'
@@ -276,6 +277,7 @@ export class SlideBridge {
           creation=await fromWorkspace(this.workspace,exec.agent,exec.signal,input)
         }else{
           const deck=createDeck(input)
+          if(deck.pages.some(autoGraph))await arrangeGraphs(deck.pages)
           if([...imageLimits(deck).keys()].some(ref=>!deck.assets?.[ref]))throw Error('需要配图，请指定 directory 或提供内嵌 assets')
           checkDeck(deck)
           creation={deck}
@@ -382,6 +384,11 @@ export class SlideBridge {
           throw issue
         }
         if(!exporting){try{validateBatch(batch,access,target.total)}catch(error){rejectBatch(error)}}
+        const graphRows=[...(batch.updates??[]),...(batch.insert??[])]
+        if(graphRows.some(autoGraph)){
+          await arrangeGraphs(graphRows)
+          if(this.resolve(session,ref)!==t||t.submitted)throw this.invalid(session,ref)
+        }
         let media:Record<string,string>|undefined
         if(batch.directory!==undefined){
           if(!this.workspace||!exec.agent)throw Error('宿主未提供工作区文件服务')

@@ -1,3 +1,4 @@
+import {pathData} from './diagram'
 import {PDFDocument} from 'pdf-lib'
 import {drawables,fontFamily,type Drawable} from './geometry'
 import type {Sheet} from './layout'
@@ -29,7 +30,21 @@ async function paintPage(ctx:CanvasRenderingContext2D,sheet:Sheet){
     if(node.kind==='rect'){
       ctx.fillStyle='#'+node.color
       const {x,y,w,h}=node
-      if(node.shape==='circle'||node.shape==='diamond'){
+      if(node.path){
+        ctx.save()
+        ctx.translate(x,y)
+        const path=new Path2D(pathData(node.path))
+        ctx.lineWidth=2.5
+        ctx.strokeStyle='#'+node.color
+        if(node.solid)ctx.fill(path)
+        else ctx.stroke(path)
+        ctx.restore()
+      }else if(node.radius){
+        ctx.beginPath()
+        ctx.roundRect(x,y,w,h,node.radius)
+        ctx.fill()
+        if(node.stroke){ctx.strokeStyle='#'+node.stroke;ctx.lineWidth=1.5;ctx.stroke()}
+      }else if(node.shape==='circle'||node.shape==='diamond'){
         ctx.beginPath()
         if(node.shape==='circle')ctx.ellipse(x+w/2,y+h/2,w/2,h/2,0,0,Math.PI*2)
         else{

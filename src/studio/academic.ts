@@ -1,3 +1,4 @@
+import {drawDiagram} from './diagram'
 import {px,scaleOf} from './type-scale'
 import {citation} from './citations'
 import {blocks,listEntry,richLines,tableNode} from './course-blocks'
@@ -95,6 +96,11 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
         w:reserve-24,h:24,size:sourceSize,color:paperStyle.captionInk,bold:false,align:'right'})
     })
     top=Math.max(top,90)
+  }
+  if(page.course?.kind==='defense-roadmap'&&page.body.trim().startsWith('{')){
+    title.draw(items)
+    drawDiagram(deck,page,items,errors,top,bottom)
+    return
   }
   const table=kind==='paper-table'
   const figureGap=deck.design?.figureGap??36,tableGap=page.table?.gap??deck.design?.tableGap??48

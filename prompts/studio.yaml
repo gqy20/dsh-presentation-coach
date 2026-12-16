@@ -19,6 +19,8 @@ tool:
     create、read、batch、propose 的 payload 为 JSON 字符串。create 传 {"pages":[{"title":"报告","body":"内容"}]} 或 {"directory":"相对目录"}。saved 即完成，pending 待确认。新稿后续操作需下一轮引用。
     batch 按原页码仅传变化字段，如 {"updates":[{"number":2,"title":"新标题"}]}。改图先 help images。用户要求导出且有整稿 ref 时直接 export 传 pptx、pdf 或 both。引用失效请重新发送。
   help:
+    diagram: >-
+      variant 选 defense-roadmap，body 传 JSON 字符串。示例 {"columns":[[{"id":"a","label":"输入"}],[{"id":"b","label":"处理"},{"id":"c","label":"复核"}]],"edges":[["a","b"],["a","c"]],"curve":true}。1–6 列，每列 1–5 个节点，连线从左到右且只跨一列。可设 headings 数组、lead、summary。有 lead 和 summary、2–3 列各一个带 details 的节点且无配图、附注、阶段标题和来源行时默认树状技术路线，tree:false 可改为横向。节点 details 为分栏要点数组，image 为配图索引（从 0 开始），note 为普通节点下方短注。复杂图创建或批量更新时显式指定 variant 与 auto:true 以按 ELK 结果排序。保留指定顺序时省略 auto。
     footer: >-
       整稿 batch 示例 {"footer":"page"}。page 只显示当前页码 01（课程封面和海报除外）；source 显示来源和 01 / 07；ruled 再加横线；none 全部隐藏。不要用 SVG 模拟页码。
     export: 用本轮整稿 ref 直接 export，payload 传 pptx、pdf 或 both。dist/ 为源稿目录下的相对路径；普通下载仅知道建议文件名，请查看下载记录，不推断落盘位置。
@@ -42,5 +44,5 @@ tool:
       edit 传“标题改为 新标题”等指令，propose 传一到两页的完整数组。字段为 title、body、notes、layout、seconds。
       layout 可用 cover、points、compare（正文两行）、figure、course（保留 Markdown 结构，不拆页）。不改原片号和节号。仅根据明确提供的引用用 batch.updates 的 source 调整页来源，科研图 images 各自可填 source。独立媒体页用 clip:"assets/demo.mp4" 或 MP3，正文最多一行，指定 directory；批改可用 clip:null 移除。等待回执，校验失败修正后重提，待确认不能说已保存。
     layout: >-
-      开题、中期、毕业答辩用 template: defense，全稿换标用 directory 和 design.brand.logo 指向 assets 下的图片。design.defense 设 type/titleEn/presenter/advisor/date/degree/department，color 六位十六进制，prefix 为 brand（品牌色块）、part、number 或 none，单页 headerMode 可覆盖，title 将短标题放入色块，null 恢复跟随，headerTracking 为品牌标题字距 0–6 磅。variant 为 defense-cover（标题写 title）、defense-agenda（自动）、defense-section（标题为章节名）、defense-columns（2–3 组 ### 小标题和正文，可用 > 总结）、defense-roadmap（单图）、defense-feasibility（2–4 组 ### 小标题和正文）、defense-schedule（同 paper-table）、defense-closing。品牌课程用 variant:cover、divider、closing 和课程正文版式，机构与标志由模板提供。新页用 "course":{"kind":"columns","images":[]}，batch.updates 用 "layout":"course","variant":"columns"。可选 columns、flow、table、code、plate、summary、branch、cycle 等，正文用 ### 分组、独立一行 **结论**，保留表格和代码围栏。
+      开题、中期、毕业答辩用 template: defense，全稿换标用 directory 和 design.brand.logo 指向 assets 下的图片。design.defense 设 type/titleEn/presenter/advisor/date/degree/department，color 六位十六进制，prefix 为 brand（品牌色块）、part、number 或 none，单页 headerMode 可覆盖，title 将短标题放入色块，null 恢复跟随，headerTracking 为品牌标题字距 0–6 磅。variant 为 defense-cover（标题写 title）、defense-agenda（自动）、defense-section（标题为章节名）、defense-columns（2–3 组 ### 小标题和正文，可用 > 总结）、defense-roadmap（单图，或 body 写 JSON 流程，见 help diagram）、defense-feasibility（2–4 组 ### 小标题和正文）、defense-schedule（同 paper-table）、defense-closing。品牌课程用 variant:cover、divider、closing 和课程正文版式，机构与标志由模板提供。新页用 "course":{"kind":"columns","images":[]}，batch.updates 用 "layout":"course","variant":"columns"。可选 columns、flow、table、code、plate、summary、branch、cycle 等，正文用 ### 分组、独立一行 **结论**，保留表格和代码围栏。
       要点、图文或学术正文用 $x$ 写行内公式，独立公式另起一行用 $$...$$，支持 aligned、\ce、\label{eq:id} 和正文 \eqref{eq:id}。代码示例用反引号。

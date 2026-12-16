@@ -28,7 +28,7 @@ await Promise.all([
   build({entryPoints:['src/studio/pdf-export.ts'],bundle:true,platform:'browser',format:'esm',
     target:'chrome120',outfile:resolve(assets,'pdf-export.js')}),
   build({ entryPoints: ['src/workspace/host.ts'], bundle: true, platform: 'node', format: 'cjs',define:{coachBuild:JSON.stringify(buildId)},
-    target: 'node22', outfile: resolve(assets, 'host.cjs'), external: ['ws'] }),
+    target: 'node22', outfile: resolve(assets, 'host.cjs'), external: ['ws','elkjs'] }),
   build({ entryPoints: ['src/workspace/pdf-engine.ts'], bundle: true, format: 'esm',
     target: 'chrome130', outfile: resolve(assets, 'pdf.js') }),
   copyFile(fileURLToPath(import.meta.resolve('pdfjs-dist/build/pdf.worker.min.mjs')), resolve(assets, 'worker.mjs')),

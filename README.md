@@ -204,7 +204,7 @@ pnpm run test:live:report -- --out .build-tmp/live/<目录> --baseline <旧测�
 
 选择 `defense` 后，在演示文稿设置中填写答辩信息、校徽、装饰图和颜色。中文题目使用封面页标题，英文题目、导师、答辩人、年级学位、日期和培养单位保存在项目的 `design.defense` 中。另存为个人模板只带走样式、机构、品牌素材和设计规则。机构名称可作为培养单位的默认值。
 
-用 `defense-cover` 开场，接 `defense-agenda` 目录。每章用 `defense-section` 的标题命名，调整页序后自动重算目录与高亮。全稿页眉可选品牌色块、简洁 Part、章.节或无编号。国科大本机模板默认用品牌色块，左侧装饰图取自品牌设置。编辑区「本页页眉」可覆盖默认值，短标题可选「标题入色块」。智能体使用 `design.defense.prefix` 设置 brand、part、number 或 none，单页 `headerMode` 另支持 title，传 null 恢复跟随。以 `defense-closing` 收尾。开题、中期、毕业可在答辩类型中填写。
+用 `defense-cover` 开场，接 `defense-agenda` 目录。每章用 `defense-section` 的标题命名，调整页序后自动重算目录与高亮。全稿页眉可选品牌色块、简洁 Part、章.节或无编号。国科大本机模板默认用品牌色块，左侧装饰图取自品牌设置。编辑区「本页页眉」可覆盖默认值，短标题可选「标题入色块」。智能体使用 `design.defense.prefix` 设置 brand、part、number 或 none，单页 `headerMode` 另支持 title，传 null 恢复跟随。以 `defense-closing` 收尾。技术路线页使用 `defense-roadmap`，带起点、分支子项和结论的两至三组研究任务默认采用树状布局，详见[技术路线示例](docs/LAYOUT.md#技术路线示例)。开题、中期、毕业可在答辩类型中填写。
 
 研究内容用 `defense-columns`，正文用 `### 小标题` 分成两到三栏，末行可用 `> 结论`。配图按顺序对应各栏，也可指定从 0 起算的 slot。可行性用 `defense-feasibility`，支持两到四组。技术路线用 `defense-roadmap` 放一张原图，进度与成果用 `defense-schedule` 填 Markdown 表格及表后文字。多张科研图沿用 figure-pair 或 figure-grid，每张可填 caption。全稿配置修改需要整稿权限。
 
