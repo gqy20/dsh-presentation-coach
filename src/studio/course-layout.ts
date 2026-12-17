@@ -98,8 +98,10 @@ export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],er
   }
   if(kind==='divider'||kind==='closing'){
     const image=picture('title')??pictures[0]
-    const titleSize=Math.min(style.divider,Math.floor((image?700:width-28)/units(page.title)))
-    const content=kind==='divider'?[headline(page.title,Math.max(38,titleSize),ink),...all,...body(conclusion?[conclusion]:[])]:
+    const part=kind==='divider'&&deck.theme==='academic'&&page.body.trim().match(/^part\s+0*([1-9]\d*)$/i)
+    const title=part?part[1]+' '+page.title:page.title
+    const titleSize=Math.min(style.divider,Math.floor((image?700:width-28)/units(title)))
+    const content=kind==='divider'?[headline(title,Math.max(38,titleSize),ink),...(part?[]:all),...body(conclusion?[conclusion]:[])]:
       [headline(page.title,34),...all,...conclusion.split(/<br\s*\/?>/i).map(line=>headline(line,style.discussion,ink))]
     stack(content,box(margin,134,image?725:width,420),false,22)
     fit(image,box(841,139,342,381))
@@ -114,6 +116,20 @@ export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],er
   if(conclusion)stack(takeaway,box(margin,conclusionBottom-reserve-5,width,reserve),true,1)
   if(kind==='agenda'){
     if(groups.length||table.length||hasCode)errors.push('大纲每行一个章节，请移除小标题、表格或代码')
+    // Opt in with one question per chapter. Keep simple and illustrated agendas intact.
+    const entries=intro.map(line=>line.match(/^(.+?)\s+::\s+(.+)$/))
+    if(deck.theme==='academic'&&!refs('icon').length&&entries.length>=2&&entries.length<=5&&entries.every(Boolean)){
+      stack([headline(page.title,48,ink)],box(margin,54,width,82))
+      const height=Math.min(150,470/entries.length)
+      const start=374-height*entries.length/2
+      entries.forEach((entry,i)=>{
+        const y=start+i*height
+        if(i)rect(box(margin,y,width,1.5),wash)
+        stack([headline(entry![1],38,accent)],box(margin,y,320,height-4))
+        stack([{value:entry![2],size:30,color:ink}],box(margin+342,y,width-342,height-4))
+      })
+      return
+    }
     stack([headline(page.title,53,ink)],box(margin,top,340,area.h))
     intro.forEach((line,index)=>{
       const height=area.h/intro.length,y=top+height*index

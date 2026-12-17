@@ -7,7 +7,8 @@ import {saveDirectory,type Directory} from './directory'
 import {prune} from './project-files'
 import {Conflict,createProject} from './library'
 import {mergeDecks,type Binding,type Project,type Deck} from './model'
-import {measured} from './performance'
+import {rememberSource,syncReason} from './source-binding'
+import {startMetric,measured} from './performance'
 
 export function message(err:unknown){return err instanceof Error ? err.message : String(err)}
 export type DraftState=ReturnType<typeof useProjectDraft>
@@ -40,12 +41,23 @@ export function useProjectDraft(initial:Project,folder:Directory|undefined,onSav
   function syncDraft(value:Deck){
     const save=async()=>{
       const base=directory.current
-      if(!base||base.deck===value||current.current.draft!==value)return
+      if(!base||current.current.draft!==value)return
+      if(base.deck===value){
+        await rememberSource(p.id,base.root,queue.base).catch(()=>syncFail('无法记住关联，请重新授权'))
+        return
+      }
+      if(incoming)return
+      const finish=startMetric('sync.write',p.id,value)
       try{
         const next=await saveDirectory(base.root,value,base,()=>directory.current===base&&current.current.draft===value)
-        if(directory.current===base){directory.current=next;syncFail('');reviewDirectory(undefined)}
+        if(directory.current===base){
+          directory.current=next;syncFail('');reviewDirectory(undefined)
+          await rememberSource(p.id,next.root,queue.base)
+        }
+        finish(true)
       }catch(error){
-        if(directory.current===base&&current.current.draft===value)syncFail(message(error))
+        finish(false,{reason:syncReason(error)})
+        if(current.current.draft===value&&directory.current)syncFail(message(error))
       }
     }
     writing.current=writing.current.then(save,save)

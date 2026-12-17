@@ -31,7 +31,7 @@ export function pageIssue(error:unknown,page:number,field?:string):Detail{
 export function panelProblem(data:unknown,message:string){
   const row=data as ReturnType<CoachError['report']>|undefined
   if(!row||typeof row.code!=='string'||!/^[A-Z][A-Z0-9_]{1,47}$/.test(row.code))return new CoachError('PANEL_FAILED',message,{next:'check_status'})
-  const next=row.next==='correct'&&row.code!=='BATCH_VALIDATION_FAILED'?'check_status':
+  const next=row.next==='correct'&&!['BATCH_VALIDATION_FAILED','NO_CHANGE'].includes(row.code)?'check_status':
     ['correct','new_turn','stop','read'].includes(row.next)?row.next:'check_status'
   const issues=Array.isArray(row.issues)?row.issues.slice(0,8).filter(item=>item&&Number.isInteger(item.page)&&typeof item.message==='string'&&typeof item.code==='string'):undefined
   return new CoachError(row.code,message,{next,issues,count:Number.isInteger(row.count)?row.count:undefined,field:row.field,page:Number.isInteger(row.page)?row.page:undefined,actual:row.actual,allowed:row.allowed,help:row.help})

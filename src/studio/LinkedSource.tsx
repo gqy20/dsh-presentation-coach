@@ -3,8 +3,8 @@ import {chooseSourceFiles,lastSourceEdit,mapSourcePages,readStableSource,type So
 import type {Deck} from './model'
 import {Icon} from './Tools'
 
-type Props={source:Source;draft:Deck;blocked:boolean;apply:(deck:Deck,replace:boolean,followId?:string)=>void;detach:()=>void}
-export function LinkedSource({source,draft,blocked,apply,detach}:Props){
+type Props={remember:(source:Source)=>void;source:Source;draft:Deck;blocked:boolean;apply:(deck:Deck,replace:boolean,followId?:string)=>void;detach:()=>void}
+export function LinkedSource({remember,source,draft,blocked,apply,detach}:Props){
   const synced=useRef(source)
   const [pending,setPending]=useState<Source>()
   const [choices,setChoices]=useState<ReadonlyMap<string,string>>(new Map())
@@ -17,6 +17,7 @@ export function LinkedSource({source,draft,blocked,apply,detach}:Props){
   function accept(next:Source,manual:boolean){
     latest.current.apply(next.deck,manual,lastSourceEdit(synced.current.deck,next.deck))
     synced.current=next
+    remember(next)
     setPending(undefined)
     setChoices(new Map())
     setTime(new Date().toLocaleTimeString())
@@ -35,6 +36,7 @@ export function LinkedSource({source,draft,blocked,apply,detach}:Props){
         if(!next){setPending(undefined);seen=base;return}
         setError('')
         if(next.raw===base.raw){
+          if(next.files!==base.files)remember(next)
           synced.current=next
           if(seen.raw!==base.raw){setPending(undefined);setChoices(new Map())}
           seen=next

@@ -80,6 +80,10 @@ export function lastSourceEdit(previous:Deck,next:Deck){
   for(const page of [...next.pages].reverse()){
     const old=prior.get(page.id)
     if(!old||old!==page&&JSON.stringify(old)!==JSON.stringify(page))return page.id
+    if(previous.assets!==next.assets){
+      const refs=[page.imageRef,page.clip,...(page.course?.images??[]).map(image=>image.ref),...(page.vectors??[]).map(item=>item.ref)]
+      if(refs.some(ref=>ref&&previous.assets?.[ref]?.data!==next.assets?.[ref]?.data))return page.id
+    }
   }
 }
 

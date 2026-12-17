@@ -23,7 +23,7 @@ export type Selection={
 }
 export type Suggestion=Pick<Selection,'project'|'revision'|'pageId'|'index'> & {
   cursor:number; traceId?:string; media?:Record<string,string>; pages:Editable[]; reason:string; autoApply?:string
-  auditPages?:number[]; previewPage?:number; format?:'pptx'|'pdf'|'both'; batch?:import('./batch').Batch; receipt?:string; access?:Access
+  auditPages?:number[]; previewPage?:number; compact?:boolean; format?:'pptx'|'pdf'|'both'; batch?:import('./batch').Batch; receipt?:string; access?:Access
 }
 type Focus={consumed?:string[];sessionId:string;token:string;target:Selection;expires:number}
 type Turn=Focus & {read:boolean; submitted:boolean;failed?:Batch}
@@ -323,6 +323,10 @@ export class SlideBridge {
           return fields?Object.fromEntries(Object.entries(row).filter(([key])=>key==='number'||fields.includes(key))):row
         })
         t.read=true
+        if(!Array.isArray(query)&&query?.compact===true&&!fields){
+          return JSON.stringify(snapshots.filter(p=>numbers.includes(p.number)).map(({number,title,course,layout,body})=>
+            ({number,title,variant:course?.kind??layout,images:course?.images.filter(i=>i.role==='figure').length,chars:body.length})))
+        }
         return JSON.stringify(pages)
       }
       if(action==='context'){
@@ -336,6 +340,7 @@ export class SlideBridge {
       }
       if(t.submitted)throw new CoachError('ALREADY_SUBMITTED','每轮只能提交一次候选。',{next:'check_status'})
       if(action==='preview'||action==='styles'){
+        if(payload.length>8*1024*1024)throw new CoachError('PAYLOAD_TOO_LARGE','预览参数过大')
         const params=payload?parsePayload(payload):undefined
         const auditPages=action==='styles'?(payload?params?.pages:access.numbers):undefined
         if(action==='styles'){
@@ -347,14 +352,20 @@ export class SlideBridge {
         allowed(number,access)
         if(this.answers.has(t.sessionId))throw Error('请等待上一项操作结束')
         const {project,revision,pageId,index}=target
-        const answer:Suggestion={project,revision,pageId,index,access,batch:{},...(auditPages?{auditPages}:{previewPage:number}),cursor:++this.sequence,pages:[],reason:'预览'}
+        // Candidate preview runs against the bound revision without reserving a submission.
+        const candidate:Batch=action==='preview'&&params?.updates!==undefined?{updates:params.updates}:{}
+        if(candidate.updates!==undefined){
+          if(!Array.isArray(candidate.updates)||!candidate.updates.length||!candidate.updates.some(u=>u?.number===number))throw Error('预览 updates 须包含目标页')
+          validateBatch(candidate,access,target.total)
+        }
+        const answer:Suggestion={project,revision,pageId,index,access,batch:candidate,compact:params?.compact===true,...(auditPages?{auditPages}:{previewPage:number}),cursor:++this.sequence,pages:[],reason:'预览'}
         this.answers.set(t.sessionId,answer)
         try{
           const reply=await this.commands.request(t.sessionId,{kind:'batch',token:t.token},exec.signal,traceId)
           if(this.resolve(session,ref)!==t)throw this.invalid(session,ref)
           if(auditPages){t.read=true;return reply}
-          const {png,boxes,tables,figures,findings,errors,warnings}=JSON.parse(reply)
-          const data={number,canvas:[1280,720],boxes,tables,figures,findings,errors,warnings}
+          const {png,boxes,tables,figures,findings,errors,warnings,checked}=JSON.parse(reply)
+          const data={number,checked,canvas:[1280,720],boxes,tables,figures,findings,errors,warnings}
           t.read=true
           try{
             const route=(exec.agent as Agent&{model?:{current:()=>{provider:string;model:string}|undefined}}).model?.current()

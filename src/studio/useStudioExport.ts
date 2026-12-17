@@ -38,7 +38,7 @@ export function useStudioExport(state:DraftState,planner:ReturnType<typeof draft
         current.current=next;set(next);await flush(next)
       }
       if(!live.current||current.current.draft!==draft||agent&&scopeNow.current!==grant)throw new CoachError('REVISION_CONFLICT','项目或权限已变化，请重新导出',{next:'new_turn'})
-      if(directory.current){
+      if(directory.current&&directory.current.root.kind!=='file'){
         const base=directory.current
         if(base.deck!==draft&&!sameDeck(base.deck,draft)||await openDirectory(base.root,base)!==base)throw new CoachError('DIRECTORY_CONFLICT','源稿尚未同步，请先处理目录冲突',{next:'stop'})
         const paths=await outputFiles(base,files)

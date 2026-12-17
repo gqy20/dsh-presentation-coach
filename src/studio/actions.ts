@@ -38,7 +38,11 @@ export async function readProject(files:File[],folder=''){
   if(files.reduce((sum,file)=>sum+file.size,0)>40*1024*1024) throw Error('请选择含 slides.md 的课程文件夹或 40 MiB 以内的项目文件')
   if(files.length!==1)throw Error('请选择一份项目文件，或同时选中 slides.md 和 script.md')
   const file=files[0], text=await file.text()
-  return file.name.endsWith('.json')?parseBackup(text):parseMarkdown(text,file.name.replace(/\.md$/i,''))
+  if(/\.json$/i.test(file.name)){
+    if(JSON.parse(text)?.projectId&&text.includes('assets/'))throw Error('托管项目需连同 assets 一起打开，请使用打开源稿目录')
+    return parseBackup(text)
+  }
+  return parseMarkdown(text,file.name.replace(/\.md$/i,''))
 }
 
 async function svgImage(file:File){

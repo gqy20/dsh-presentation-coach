@@ -58,13 +58,20 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
         }
         if(answer.previewPage!==undefined){
           if(access.scope==='page'?answer.previewPage!==answer.index+1:!access.numbers.includes(answer.previewPage))throw Error('页面未授权')
-          const sheet=layout(draft,answer.previewPage-1)
-          const boxes=sheet.items.slice(0,60).map(({kind,x,y,w,h})=>[kind,...[x,y,w,h].map(Math.round)])
+          const checked=answer.batch?.updates?.map(row=>row.number)
+          const candidate=checked?applyBatch(draft,answer.batch!,access.scope==='page'?{scope:'page',numbers:[answer.index+1]}:access).deck:draft
+          const sheet=layout(candidate,answer.previewPage-1)
+          const counts=new Map<string,number>()
+          const boxes=answer.compact?undefined:sheet.items.slice(0,60).map(({kind,role,x,y,w,h})=>{
+            const n=role?(counts.get(role)??0)+1:0
+            if(role)counts.set(role,n)
+            return [kind,...[x,y,w,h].map(Math.round),...(role?[role,n]:[])]
+          })
           const {previewSheet}=await import('./pdf-export')
           const png=await previewSheet(sheet).catch(()=>undefined)
           if(!live.current||current.current!==p||scopeNow.current!==grant)throw Error('预览授权已改变')
           const tables=sheet.items.flatMap(t=>t.kind==='table'?[{widthPercent:Math.round(t.w/12.8),columnsPx:t.widths.map(Math.round),rowsPt:t.heights.map(h=>Math.round(h*.75)),fontPt:t.cells[0][0].size*.75,score:t.score}]:[])
-          return JSON.stringify({png,boxes,figures:imageReport(sheet.items),findings:sheet.findings.slice(0,12),...(tables.length&&{tables}),errors:sheet.errors,warnings:sheet.warnings})
+          return JSON.stringify({png,boxes,checked,figures:imageReport(sheet.items),findings:sheet.findings.slice(0,12),...(tables.length&&{tables}),errors:sheet.errors,warnings:sheet.warnings})
         }
         if(answer.format){
           if(access.scope!=='all')throw Error('需要整份项目授权')
@@ -82,7 +89,7 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
         const allPages=JSON.stringify(draft.design)!==JSON.stringify(deck.design)||draft.name!==deck.name||draft.theme!==deck.theme||draft.footer!==deck.footer||draft.pages.length!==deck.pages.length
         const batch=Array.from({length:Math.max(deck.pages.length,draft.pages.length)},(_,index)=>index)
           .filter(index=>allPages||draft.pages[index]!==deck.pages[index])
-        if(!batch.length)throw new CoachError('NO_CHANGE','本次提交没有变化',{next:'stop'})
+        if(!batch.length)throw new CoachError('NO_CHANGE','本次提交没有变化，请修正后重提',{next:'correct'})
         const detail=[draft.name!==deck.name&&'项目名 · '+deck.name,draft.theme!==deck.theme&&'主题 · '+themes[deck.theme],
           JSON.stringify(draft.design)!==JSON.stringify(deck.design)&&'科研排版',draft.footer!==deck.footer&&'页脚 · '+footers[footerOf(deck)],answer.batch!.insert?.length&&'新增 '+answer.batch!.insert.length+' 页',
           answer.batch!.delete?.length&&'删除原第 '+answer.batch!.delete.join('、')+' 页',answer.batch!.order&&'调整顺序',
@@ -91,7 +98,7 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
         if(autoApply&&answer.autoApply===autoApply){
           await saveNative(result,true)
           if(directory.current&&directory.current.deck!==result.deck)return '仅已保存到本机，源稿目录同步暂停，请在右栏处理。'
-          return JSON.stringify({state:'saved',total:deck.pages.length,updated:answer.batch!.updates?.map(row=>row.number),
+          return JSON.stringify({state:'saved',total:deck.pages.length,updated:answer.batch!.updates?.filter(row=>batch.includes(row.number-1)).map(row=>row.number),
             inserted:answer.batch!.insert?.length,removed:answer.batch!.delete,undo:true,message:'整批已保存，已保留修改前版本，可一次撤销。'})
         }
         setCompare('both');preview(result)

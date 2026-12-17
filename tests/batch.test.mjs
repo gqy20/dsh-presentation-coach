@@ -821,3 +821,78 @@ test('统计按页去重并且不包含正文，图片计算裁切后的有效�
   assert.equal(pic.ppi,1)
   assert.equal(pic.warning,'LOW_RESOLUTION')
 })
+
+test('预检按原授权校验，不能消耗正式提交或突破范围',async()=>{
+  const {bridge,target,base,send,run}=host()
+  bridge.focus({...base,target})
+  const ref=await send()
+  const summary=JSON.parse(await run('read',{pages:[5],compact:true},ref))[0]
+  assert.equal(summary.number,5)
+  assert.equal(summary.notes,undefined)
+  assert.equal(summary.body,undefined)
+  const updates=[{number:5,title:'测试'}]
+  await assert.rejects(run('preview',{number:5,updates:[...updates,{number:1,title:'越权'}]},ref))
+  for(let i=0;i<2;i++){
+    const pending=run('preview',{number:5,updates,compact:true},ref)
+    const {answer}=bridge.focus(base)
+    assert.equal(answer.compact,true)
+    assert.deepEqual(answer.batch.updates,updates)
+    bridge.commands.reply('session',answer.receipt,'',JSON.stringify({checked:[5]}))
+    assert.deepEqual(JSON.parse(await pending).checked,[5])
+  }
+  const pending=run('batch',{updates},ref)
+  const {answer}=bridge.focus(base)
+  bridge.commands.reply('session',answer.receipt,'','saved')
+  assert.equal(await pending,'saved')
+})
+test('双竖图可并排置左，按角色定位不能猜测重复元素',()=>{
+  const images=['a','b'].map(name=>({role:'figure',ref:'assets/'+name+'.png',caption:'补图 '+name+' 读段比对至另一物种组装',source:'Author et al., 2026, Journal, Fig. S10'}))
+  const deck=createDeck({theme:'academic',pages:[{title:'比较',variant:'figure-left',images,body:'两项证据\n分组核对'}]})
+  deck.assets=Object.fromEntries(images.map(({ref})=>[ref,{data:'test',ratio:.31}]))
+  const sheet=layout(deck,0)
+  assert.deepEqual(sheet.errors,[])
+  const pics=sheet.items.filter(n=>n.role==='figure')
+  assert.equal(pics.length,2)
+  assert.ok(pics[0].x+pics[0].w<pics[1].x&&pics[1].x+pics[1].w<sheet.items.find(n=>n.role==='body').x)
+  const apply=patch=>applyBatch(deck,{updates:[{number:1,elements:[patch]}]},{scope:'all',numbers:[1]})
+  assert.throws(()=>apply({role:'figure',x:50}),/ordinal/)
+  assert.equal(layout(apply({role:'figure',ordinal:1,x:50}).deck,0).items.find(n=>n.role==='figure').x,50)
+})
+
+test('学术章节序号与标题同行，分组标题不占用项目符号',()=>{
+  const deck=createDeck({theme:'academic',pages:[
+    {title:'方法与结果',variant:'divider',body:'PART 02'},
+    {title:'分组',layout:'points',body:'### 观察\n- 证据甲\n### 判断\n- 证据乙'}
+  ]})
+  const divider=layout(deck,0).items
+  assert.ok(divider.some(n=>n.value==='2 方法与结果'))
+  assert.ok(!divider.some(n=>n.value==='PART 02'))
+  const items=layout(deck,1).items
+  assert.equal(items.filter(n=>n.shape==='circle').length,2)
+  assert.ok(items.find(n=>n.value==='观察').x<items.find(n=>n.value==='证据甲').x)
+})
+
+test('学术目录按章并排显示问题，普通目录保留原文',()=>{
+  const deck=createDeck({theme:'academic',pages:[
+    {title:'目录',variant:'agenda',body:'1 背景 :: 为什么？\n2 方法与结果 :: 如何验证？\n3 讨论 :: 有何局限？'},
+    {title:'目录',variant:'agenda',body:'研究背景\n讨论'}
+  ]})
+  const sheet=layout(deck,0)
+  assert.deepEqual(sheet.errors,[])
+  const get=v=>sheet.items.find(n=>n.value===v)
+  const a=get('2 方法与结果'),b=get('如何验证？')
+  assert.ok(a.x+a.w<b.x&&Math.abs(a.y+a.h/2-b.y-b.h/2)<1)
+  assert.ok(layout(deck,1).items.some(n=>n.value==='研究背景'))
+})
+
+test('学术文献列表独立编号，续行对齐作者，普通要点仍有圆点',()=>{
+  const deck=createDeck({name:'文献',theme:'academic',pages:[{title:'参考文献',body:'[1] Gómez-Ramos et al. PNAS 123(33): e2604805123 (2026). doi:10.1073/pnas.2604805123\n[2] Lowry & Willis. PLoS Biol.',layout:'points',textSize:22}]})
+  const sheet=createPlanner()(deck).sheets[0]
+  assert.deepEqual(sheet.errors,[])
+  const items=sheet.items.filter(x=>x.kind==='text')
+  assert.equal(items.find(x=>x.value==='[1]').x,items.find(x=>x.value==='[2]').x)
+  assert.equal(items.find(x=>x.value.startsWith('Gómez')).x,items.find(x=>x.value.startsWith('doi:')).x)
+  assert.ok(!sheet.items.some(x=>x.shape==='circle'))
+  deck.pages[0].body='第一项\n第二项'
+  assert.ok(createPlanner()(deck).sheets[0].items.some(x=>x.shape==='circle'))
+})

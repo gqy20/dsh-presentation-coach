@@ -132,8 +132,19 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
   const side=body.length&&['figure-top','figure-auto','figure-left','figure-right'].includes(kind)&&
     (direction==='auto'?(figures[0]?.picture?.ratio??2)<1.35:direction==='left'||direction==='right')
   const ratio=figures[0]?.picture?.ratio??1.4
+  const adaptive=!!side&&!defense&&!math&&deck.design?.share===undefined
+  const pairSide=side&&figures.length===2
+  const combined=pairSide?2*Math.max(ratio,figures[1].picture?.ratio??ratio):ratio
+  const preferred=Math.min(.61,Math.max(pairSide ? .45 : .35,combined*(bottom-top-56)/width+.06))
+  // Reserve room for the longest paragraphs before assigning the illustration column.
+  const longest=Math.max(0,...body.map(v=>units(v.replace(/[*]/g,''))))
+  const textReserve=Math.min(.54,Math.max(.38,(longest*px(page.textSize??22)+56)/width))
+  const wide=adaptive&&!pairSide&&ratio>=1.45&&body.length<=4
+  const compactSide=wide&&ratio>=2.2&&page.bulletShape==='none'&&body.reduce((n,s)=>n+units(s),0)<100
+  const share=compactSide ? .74:wide?Math.min(.7,Math.max(.6,ratio*.32),1-Math.min(.4,Math.max(.3,textReserve*.6))):
+    adaptive?Math.min(preferred,1-textReserve,body.length>=4 ? .51 : .59):undefined
   const autoShare=defense?Math.max(42,Math.min((page.textSize??24)>=24?58:64,42+(ratio-.6)*18)):60
-  const imageWidth=side?width*(deck.design?.share??autoShare)/100:width
+  const imageWidth=side?width*(share??(deck.design?.share??autoShare)/100):width
   const notes=['figure-top','figure-pair','figure-grid'].includes(kind)?page.figureNotes:undefined
   const split=notes==='right'&&!side&&!math&&body.length>0&&
     (kind==='figure-pair'||kind==='figure-top'&&figures.length===1)
@@ -144,7 +155,7 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
   const imageLeft=side&&direction==='right'?left+width-imageWidth:left
   const columnStart=split||side&&direction!=='right'?left+width-textWidth:left
   let textLeft=columnStart
-  const max=header?1:kind==='figure-grid'?6:kind==='figure-pair'?2:kind.startsWith('figure-')?1:0
+  const max=pairSide?2:header?1:kind==='figure-grid'?6:kind==='figure-pair'?2:kind.startsWith('figure-')?1:0
   if(max&&(!figures.length||figures.length>max||kind==='figure-pair'&&figures.length!==2))
     errors.push(max===6?'实验图组需要 1 至 6 张图':'此版式需要 '+max+' 张图')
   if(!max&&figures.length)warnings.push('此版式不显示配图')
@@ -251,17 +262,41 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
   const shape=page.bulletShape??(deck.design?.bullets===false?'none':deck.design?.bulletShape??'circle')
   const diameter=size*(page.bulletSize??deck.design?.bulletSize??38)/100
   const bulletGap=page.bulletGap??deck.design?.bulletGap??18
-  const entries=body.map(line=>cover?{text:line,marker:undefined}:listEntry(line))
+  const references=page.layout==='points'&&body.length>0&&body.every(line=>/^\[\d{1,3}\]\s+\S/.test(line))
+  const entries=body.map(line=>references?{marker:line.split(/\s/)[0],text:line.replace(/^\[\d+\]\s+/,'')}:cover?{text:line,marker:undefined}:listEntry(line))
   const gutter=summary||entries.some(entry=>entry.marker)?Math.max(44,diameter+bulletGap):diameter+bulletGap
-  const indent=cover||header||grouped||max&&body.length===1||(table||max&&!side)&&center||shape==='none'?0:gutter
+  const indent=references?size*(entries.some(entry=>(entry.marker?.length??0)>3)?3:2):cover||header||grouped||max&&body.length===1||(table||max&&!side)&&center||shape==='none'?0:gutter
   if(math&&table&&math.rows.some(row=>row[0]?.text.startsWith('|')&&row.some(part=>part.key)))errors.push('表格内公式请移到正文')
   const flow=math&&mathFlow(math.rows.filter(row=>!table||!row[0]?.text.startsWith('|')),textWidth,size,gap*.75,page.textColor??ink,page.font)
   const lineSize=(i:number)=>defense&&grouped&&body[i].startsWith('### ')?Math.max(size,px(scale.heading)):size
   const linePitch=(i:number)=>lineSize(i)*scale.lineHeight
   if(defense&&body.length&&size*.75<scale.minBody)warnings.push('答辩正文小于 '+scale.minBody+' pt，建议调整图文比例或拆页')
-  const groups=flow?[]:entries.map((entry,i)=>richLines(entry.text.replace(/^### /,''),textWidth-indent-16,lineSize(i),undefined,
+  const groups=flow?[]:entries.map((entry,i)=>{
+    const value=entry.text.replace(/^### /,'')
+    const room=textWidth-indent-16
+    const rows=richLines(value,room,lineSize(i),undefined,
     {font:page.font,latinFont:page.latinFont??deck.design?.latinFont,latinScale:page.latinScale??deck.design?.latinScale,
-      codeFont:page.codeFont??deck.design?.codeFont,bold:body[i].startsWith('### ')}))
+      codeFont:page.codeFont??deck.design?.codeFont,bold:body[i].startsWith('### ')})
+    if(references){
+      const split=value.match(/^(.*)\s+(doi:\S+)$/i)
+      if(split&&rows.length>1)return split.slice(1).flatMap(part=>richLines(part,room,lineSize(i)))
+      return richLines(value,room,lineSize(i))
+    }
+    if(!adaptive)return rows
+    // Use the exporter's conservative width too when the measured font is narrower.
+    const fits=rows.every(r=>units(r.value)*lineSize(i)<=room+16)
+    const safe=fits?rows:richLines(value,room,lineSize(i))
+    const awkward=(lines:typeof safe)=>lines.length>1&&(lines.at(-1)!.value.trim().length<=2||
+      lines.some(row=>/[（(]$/.test(row.value.trimEnd())))
+    if(awkward(safe)){
+      for(const factor of [.95,.9,.85,.8]){
+        const trial=richLines(value,room*factor,lineSize(i))
+        if(trial.length===safe.length&&!awkward(trial))return trial
+      }
+      warnings.push('正文有孤字或行末开括号，建议调整栏宽或缩短文字')
+    }
+    return safe
+  })
   // Center the list as one block, keeping a common bullet and text baseline.
   if(!side&&!flow&&!center&&(split||notes==='block'||defense&&!notes&&!conclusionAlign&&max&&body.length>1&&deck.design?.align===undefined)){
     const used=Math.max(0,...groups.flat().map(row=>units(row.value)*size))+indent
@@ -287,11 +322,13 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
   const bodyStart=items.length
   let cursor=bodyTop
   groups.forEach((group,index)=>{
-    if(indent){
+    const heading=body[index].startsWith('### ')
+    const inset=heading?0:indent
+    if(inset){
       const marker=entries[index].marker??(summary?String(index+1):undefined)
       if(marker){
-        const markerSize=Math.min(size*.72,23)
-        text(marker,textLeft,cursor+(size-markerSize)*.6,42,markerSize,accent,true)
+        const markerSize=references?size:Math.min(size*.72,23)
+        text(marker,textLeft,cursor+(size-markerSize)*.6,references?indent:42,markerSize,references?page.textColor??ink:accent,!references,false,references?'body':undefined)
       }else if(shape!=='none'){
         const h=shape==='dash'?diameter*.25:diameter
         items.push({kind:'rect',shape,x:textLeft+indent-bulletGap-diameter,y:cursor+size*.62-h/2,w:diameter,h,color:accent})
@@ -299,7 +336,7 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
     }
     for(const row of group){
       if(cursor+linePitch(index)<=bottom+1){
-        text(row.value,textLeft+indent,cursor,bodyWidth-indent,lineSize(index),grouped&&body[index].startsWith('### ')?accent:page.textColor??ink,body[index].startsWith('### '),center,body[index].startsWith('### ')?'heading':'body')
+        text(row.value,textLeft+inset,cursor,bodyWidth-inset,lineSize(index),heading?accent:page.textColor??ink,heading,center,heading?'heading':'body')
         const node=items.at(-1)!
         if(node.kind==='text'){node.runs=row.runs;node.font=page.font}
       }
@@ -332,9 +369,13 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
   const standardWidth=(imageWidth-paperStyle.columnGap*(columns-1))/columns,cellHeight=(available-paperStyle.rowGap*(rows-1))/rows
   const captionSize=defense||deck.design?.scale?.caption?px(scale.caption):19
   const captions=figures.map(({frame},index)=>{
-    const cellWidth=split?(index?textWidth:columnWidth):standardWidth
+    const cellWidth=pairSide?imageWidth:split?(index?textWidth:columnWidth):standardWidth
     const value=[frame.caption,frame.source].filter(Boolean).join(' · ')
     const rows=wrap(value,cellWidth-(defense?30:12),captionSize)
+    if(adaptive&&rows.length>1&&frame.caption&&frame.source){
+      const separated=[frame.caption,frame.source].flatMap(v=>wrap(v,cellWidth-12,captionSize))
+      if(separated.length<=rows.length)return separated
+    }
     if(defense&&rows.length===2&&(split||units(rows[1])<units(rows[0])*.5)){
       const parts=value.match(/^(.+?)\s*(（[^（）]+）)$/)
       if(parts&&parts.slice(1).every(s=>units(s)*captionSize<cellWidth-8))return parts.slice(1)
@@ -345,11 +386,11 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
   const captionGap=defense||deck.design?.scale?.captionGap!==undefined?px(scale.captionGap):6
   figures.forEach(({frame,picture},index)=>{
     const cellWidth=pair?(index?textWidth:columnWidth):standardWidth
-    const captionRows=split?captions[index].length:Math.max(...captions.map(group=>group.length))
+    const captionRows=pairSide?captions.flat().length:split?captions[index].length:Math.max(...captions.map(group=>group.length))
     const captionHeight=captionRows*captionPitch
     const area=pair&&index===0?bottom-top:cellHeight
     const imageHeight=area-(split&&!pair?0:captionRows?captionHeight+captionGap:0)
-    if(imageHeight<110||captionRows>3||split&&!pair&&captionHeight>height+figureGap-10){
+    if(imageHeight<110||captionRows>(pairSide?6:3)||split&&!pair&&captionHeight>height+figureGap-10){
       errors.push('图文空间不足，请精简图注、正文或拆页');return
     }
     if(!picture){errors.push('第 '+(index+1)+' 张配图缺失，请补图');return}
@@ -359,9 +400,10 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
     const ratio=picture.ratio*size/sizeY
     const w=Math.min(cellWidth,imageHeight*ratio)*(frame.scale??100)/100,h=w/ratio
     const offsetX=(frame.x??50)/100,offsetY=(frame.y??(split&&(!pair||index===1)?70:50))/100
-    if(defense&&side&&w<cellWidth*.5)warnings.push('图片两侧留白较多，可缩小图宽占比')
+    if(side&&w<cellWidth*.55)warnings.push('图片两侧留白较多，可缩小图宽占比')
+    if(!defense&&w*h<width*(bottom-top)*.065)warnings.push('图 '+(index+1)+' 占比过小，建议改用侧栏或拆页')
     if(Math.min(w,h)<(defense?150:90))warnings.push('图 '+(index+1)+' 显示较小，建议单独展示')
-    items.push({kind:'image',role:'figure',data:picture.data,w,h,x:x+(cellWidth-w)*(size===1?offsetX:.5),y:y+(imageHeight-h)*(sizeY===1?offsetY:.5),
+    items.push({kind:'image',role:'figure',data:picture.data,w,h,x:x+(cellWidth-w)*(adaptive&&!pairSide&&frame.x===undefined&&size===1?(direction==='right' ? .2 : .8):size===1?offsetX:.5),y:y+(imageHeight-h)*(sizeY===1?offsetY:.5),
       crop:size===1&&sizeY===1?undefined:{x:(1-size)*offsetX,y:(1-sizeY)*offsetY,size,sizeY}})
     if(focus&&index===0){
       const zoom=figures[1].frame
@@ -373,7 +415,9 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
         for(const x of [ox,ox+rw-2])items.push({kind:'rect',x,y:oy,w:2,h:rh,color:accent})
       }
     }
-    const captionTop=split&&!pair?bottom-captionHeight-Math.max(0,(height-captionHeight)/2):y+imageHeight+captionGap
-    captions[index].forEach((line,row)=>text(line,x,captionTop+row*captionPitch,split&&!pair?columnWidth:cellWidth,captionSize,paperStyle.captionInk,false,true,'caption'))
+    const captionTop=wide&&frame.y===undefined?y+(imageHeight+h)/2+captionGap:split&&!pair?bottom-captionHeight-Math.max(0,(height-captionHeight)/2):y+imageHeight+captionGap
+    const prior=pairSide&&index===1?captions[0].length:0
+    captions[index].forEach((line,row)=>text(line,pairSide?imageLeft:x,captionTop+(row+prior)*captionPitch,
+      pairSide?imageWidth:split&&!pair?columnWidth:cellWidth,captionSize,paperStyle.captionInk,false,true,'caption'))
   })
 }

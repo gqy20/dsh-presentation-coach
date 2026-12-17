@@ -5,7 +5,7 @@ import {vector,vectorPrefix,sourceOf,type NodeEdit} from './vectors'
 export type Box={x:number;y:number;w:number;h:number}
 export type Adjustment=Partial<Box>&{color?:string;size?:number;bold?:boolean}
 export type Placement={id:string;ref:string}&Box
-export type ElementPatch=Adjustment&{id:string;reset?:boolean;svg?:string;nodeEdit?:NodeEdit;replace?:string;start?:number;end?:number}
+export type ElementPatch=Adjustment&{id?:string;role?:string;ordinal?:number;reset?:boolean;svg?:string;nodeEdit?:NodeEdit;replace?:string;start?:number;end?:number}
 export type Reference={key?:string;number:number;box:Box;elements:ReturnType<typeof describe>[];label:string;shot?:string;excerpt?:string;start?:number;end?:number;node?:number}
 export function bounds({x,y,w,h}:Box){return {x,y,w,h}}
 export function intersects(left:Box,right:Box){
@@ -106,7 +106,17 @@ export function applyElements(original:Page,items:Element[],patches:ElementPatch
     return ref
   }
   const seen=new Set<string>()
-  for(const {id,reset,svg,nodeEdit,replace,start,end,...style} of patches){
+  for(const {id:explicit,role,ordinal,reset,svg,nodeEdit,replace,start,end,...style} of patches){
+    let id=explicit
+    if(role!==undefined){
+      if(explicit!==undefined||typeof role!=='string'||!role.trim())throw Error('请选择 id 或 role 之一')
+      const matches=items.filter(item=>item.role===role)
+      const n=ordinal??1
+      if(!Number.isInteger(n)||n<1||n>matches.length||matches.length>1&&ordinal===undefined)
+        throw Error('该角色匹配 '+matches.length+' 个元素，需按 preview 指定 ordinal（从 1 开始）')
+      id=matches[n-1].id
+    }else if(ordinal!==undefined)throw Error('ordinal 需要 role')
+    if(!id)throw Error('需要 id 或 role')
     validate(style)
     if(id==='new'&&svg){
       checkBox(style as Box)

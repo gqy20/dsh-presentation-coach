@@ -1,3 +1,4 @@
+import {migrateProjects} from '../studio/managed'
 import {useEffect,useState} from 'react'
 import {Button,IconClockOutlineRegular} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {footerOf,footers,pageFonts,paragraphGaps,themes,type Deck} from '../studio/model'
@@ -106,6 +107,23 @@ export function ProjectSettings({draft,edit,openEditor,disabled,folder,branch,re
 }
 
 export function StorageSettings({clearCache,disabled}:ProjectControls){
+  const [root,setRoot]=useState('')
+  const [original,setOriginal]=useState('')
+  const [operation,setOperation]=useState('')
+  useEffect(()=>{void api('project-disk',{action:'settings'}).then(({path})=>{
+    setOriginal(path);setRoot(path)
+  }).catch(()=>setError('无法读取默认目录'))},[])
+  async function manage(migrate:boolean){
+    setBusy(true);setError('');setOperation(migrate?'正在迁移项目':'正在保存目录')
+    try{
+      if(migrate)confirm({text:await migrateProjects()})
+      else{
+        const {path}=await api('project-disk',{action:'configure',path:root.trim()})
+        setOriginal(path);setRoot(path);confirm({text:'已更新默认目录，已有项目位置不变'})
+      }
+    }catch(e){setError(e instanceof Error?e.message:'项目操作失败')}
+    finally{setBusy(false);setOperation('')}
+  }
   const [usage,setUsage]=useState<Awaited<ReturnType<typeof assetUsage>>>()
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
@@ -122,10 +140,15 @@ export function StorageSettings({clearCache,disabled}:ProjectControls){
     finally{setBusy(false)}
   }
   return <section className="coach-def-body">
+    <div className="coach-setting-row"><label htmlFor="coach-default-root">默认项目目录</label>
+      <input id="coach-default-root" style={{flex:1,minWidth:0}} value={root} title={root} disabled={busy||disabled} onChange={e=>setRoot(e.target.value)}/>
+      <Button disabled={disabled||busy||!root.trim()||root===original} onClick={()=>void manage(false)}>保存</Button></div>
+    <div className="coach-setting-row"><span>迁移本机项目<small>仅复制未关联的当前稿，保留本机原稿和版本。</small></span>
+      <Button disabled={disabled||busy||!original||root!==original} onClick={()=>void manage(true)}>迁移到默认目录</Button></div>
     <div className="coach-setting-row">本机项目素材<small>{usage?usage.count+' 份 · 约 '+(usage.bytes/1048576).toFixed(2)+' MiB':'—'}</small></div>
     <div className="coach-setting-row"><span>仅清理插件存储<small>保留源稿目录和所有版本引用的素材。</small></span>
       <Button disabled={disabled||busy} onClick={()=>void clean()}>{clearCache?'清理缓存与未引用素材':'清理未引用素材'}</Button></div>
-    <Feedback progress={busy?'正在清理':''} error={error} dismiss={()=>setError('')} result={notice?.text}/>
+    <Feedback progress={busy?operation||'正在清理':''} error={error} dismiss={()=>setError('')} result={notice?.text}/>
   </section>
 }
 
@@ -142,7 +165,7 @@ const names:Record<string,string>={recorded:'已记录',rejected:'已拒绝','ra
   studio:'制作','tool completed':'操作完成','request failed':'请求失败','creation acknowledged':'项目已创建','export acknowledged':'导出已确认','batch acknowledged':'批改已确认',
   'candidate submitted':'已提交修改','turn linked':'已关联会话','tool rejected':'操作被拒绝','tool failed':'操作失败',
   'context read':'已读取上下文','pre-step skipped':'已跳过预处理','selection image unavailable':'选区图像不可用',focus:'更新关联范围',
-  'export.pptx':'导出 PPT','export.pdf':'导出 PDF','export.both':'联合导出','export.multi':'批量导出',speech:'语音识别',feedback:'运行反馈',question:'现场分析',research:'深入研读',plugin:'插件',route:'请求'}
+  'sync.read':'读取源稿','sync.write':'写入源稿','export.pptx':'导出 PPT','export.pdf':'导出 PDF','export.both':'联合导出','export.multi':'批量导出',speech:'语音识别',feedback:'运行反馈',question:'现场分析',research:'深入研读',plugin:'插件',route:'请求'}
 export function Diagnostics({about}:{about:boolean}){
   const [snapshot,setSnapshot]=useState<Snapshot>()
   const [failed,setFailed]=useState(false)

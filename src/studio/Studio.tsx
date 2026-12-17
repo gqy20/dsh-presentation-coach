@@ -1,4 +1,5 @@
-import {openDirectory,pickRoot,gitHead,type Directory} from './directory'
+import {manageProject,findBinding,markdownKey} from './managed'
+import {portableDeck,authorize,pickJson,openDirectory,pickRoot,gitHead,type Directory} from './directory'
 import {prepareFormulas,useFormulas} from './math-client'
 import {changes,prune} from './project-files'
 import {readClip} from './clips'
@@ -21,7 +22,7 @@ import { ExportMenu,FileMenu,SettingsButton,Icon,Tool,ToolbarMenu } from './Tool
 import {compactDate} from '../workspace/display'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {Quotes,Session} from './Conversation'
-import {stamp,type Report} from '../workspace/storage'
+import {read,save,remove,stamp,type Report} from '../workspace/storage'
 import {Conflict,createProject,projects,getProject} from './library'
 import {
   type Page, type Deck, type Project, type Binding, type Layout,
@@ -94,7 +95,7 @@ function InputFile({label,accept,multiple,directory,onPick,caption}:{label:strin
       if(files.length)onPick(files)
     }}/>
     <button type="button" className="draft-import" aria-label={caption??label}
-      data-tip={caption?undefined:label==='导入'?'导入 Markdown / JSON':label} onClick={()=>input.current?.click()}>
+      data-tip={caption?undefined:label==='导入'?'导入 Markdown / JSON 副本':label} onClick={()=>input.current?.click()}>
       <Icon size={19} name={label==='导入'?'upload':label==='导入课程目录'?'folderIn':'photo'}/>
       {caption}
     </button>
@@ -106,6 +107,14 @@ export function Studio(props:Props){
   const [folderLink,linkFolder]=useState<{id:string;directory:Directory}>()
   const [connection,connect]=useState<{id:string;source:Source}>()
   const [selected,setSelected]=useState<Project>()
+  useEffect(()=>{
+    if(!selected||connection?.id===selected.id)return
+    let closed=false
+    void read<Source>(markdownKey(selected.id)).then(source=>{
+      if(source&&!closed)connect({id:selected.id,source})
+    }).catch(()=>setError('未能恢复 Markdown 关联'))
+    return ()=>{closed=true}
+  },[selected?.id])
   const [courses,chooseCourse]=useState<{files:File[];folders:string[]}>()
   async function importFiles(files:File[],folder?:string){
     const finish=startMetric('import')
@@ -152,6 +161,11 @@ export function Studio(props:Props){
   const blocked=useRef(false)
   async function create(d:Deck,source?:Source,generated=false,directory?:Directory){
     const p=await createProject(d,generated?'会话创建':undefined)
+    if(source)await save(markdownKey(p.id),source).catch(()=>setError('本次关联有效，重开时需重新选择 Markdown'))
+    if(!source&&!directory){
+      try{directory=await manageProject(p)}
+      catch(e){setError('已保存到本机，创建源稿失败 · '+message(e))}
+    }
     linkFolder(directory?{id:p.id,directory}:undefined)
     connect(source?{id:p.id,source}:undefined)
     setSelected(p); setList(await projects())
@@ -190,8 +204,21 @@ export function Studio(props:Props){
   function openProject(id:string){
     void run(async()=>{const item=await getProject(id);linkFolder(undefined);connect(undefined);setSelected(item)})
   }
+  async function openJson(dropped?:FileSystemFileHandle){
+    try{
+      const file=dropped??await pickJson()
+      if(!await authorize(file,true))throw Error('未获得文件写入权限，可使用导入副本')
+      const existing=await findBinding(file)
+      if(existing){
+        const item=await getProject(existing)
+        linkFolder(undefined);connect(undefined);setSelected(item);return
+      }
+      const directory=await openDirectory(file)
+      await create(directory.deck,undefined,false,directory)
+    }catch(e){if(!(e instanceof DOMException&&e.name==='AbortError'))throw e}
+  }
   const imports=<>
-    <InputFile label="导入" caption={selected?undefined:'Markdown / JSON'} accept=".md,.json" multiple onPick={files=>void run(()=>importFiles(files),'导入汇报')}/>
+    <InputFile label="导入" caption={selected?undefined:'导入副本'} accept=".md,.json" multiple onPick={files=>void run(()=>importFiles(files),'导入汇报')}/>
     <InputFile label="导入课程目录" caption={selected?undefined:'导入课程目录'} accept="" directory multiple onPick={files=>importCourse(files)}/>
   </>
   const settings=<SettingsButton disabled={busy} open={props.settingsOpen} onClick={props.openSettings}/>
@@ -210,12 +237,16 @@ export function Studio(props:Props){
       {list.map(item=><button key={item.id} onClick={()=>openProject(item.id)}><span title={item.name}>{item.name||'未命名项目'}</span><small title={new Date(item.date).toLocaleString()}>{compactDate(item.date)}</small></button>)}
     </div>}
     {!selected&&<MultiExport list={list}/>}
+    <button disabled={busy} onClick={()=>void run(()=>openJson(),'打开项目 JSON')}><Icon name="file"/>打开项目 JSON<small>双向同步</small></button>
     <button disabled={busy} onClick={()=>void run(async()=>{
       try{
-        const directory=await openDirectory(await pickRoot())
+        const root=await pickRoot()
+        const recovered=await portableDeck(root)
+        if(recovered){await create(recovered);return}
+        const directory=await openDirectory(root)
         await create(directory.deck,undefined,false,directory)
       }catch(error){if(!(error instanceof DOMException&&error.name==='AbortError'))throw error}
-    },'打开双向同步目录')}><Icon name="file"/>打开源稿目录<small>双向同步</small></button>
+    },'打开双向同步目录')}><Icon name="file"/>打开源稿目录<small>MD 同步 / JSON 恢复副本</small></button>
     <button title="打开为独立项目，制作期间自动读取文件改动" onClick={()=>void run(async()=>{
       try{const source=await chooseSource();await create(source.deck,source)}
       catch(e){if(!(e instanceof DOMException && e.name==='AbortError'))throw e}
@@ -236,6 +267,7 @@ export function Studio(props:Props){
       const files=await Promise.all(handles)
       const valid=files.filter((f):f is FileSystemFileHandle=>f?.kind==='file')
       if(valid.length!==items.length)throw Error('无法关联，请用文件菜单导入 Markdown')
+      if(valid.length===1&&/\.json$/i.test(valid[0].name))return openJson(valid[0])
       const source=await readSource(valid)
       await create(source.deck,source)
     },'关联 Markdown')
@@ -261,7 +293,7 @@ export function Studio(props:Props){
       {courses.folders.map(folder=><button key={folder} onClick={()=>importCourse(courses.files,folder)}>{folder}</button>)}
       <button onClick={()=>chooseCourse(undefined)}>取消</button>
     </div>}
-    {!creation&&(selected?<Editor list={list} key={selected.id} folder={folderLink?.id===selected.id?folderLink.directory:undefined} feedbackProps={feedback} blocked={blocked} source={connection?.id===selected.id?connection.source:undefined} detach={()=>connect(undefined)} {...props} p={selected} busy={busy} run={run} picker={picker}
+    {!creation&&(selected?<Editor list={list} key={selected.id} folder={folderLink?.id===selected.id?folderLink.directory:undefined} feedbackProps={feedback} blocked={blocked} source={connection?.id===selected.id?connection.source:undefined} detach={()=>{connect(undefined);void remove(markdownKey(selected.id)).catch(()=>setError('无法移除关联'))}} {...props} p={selected} busy={busy} run={run} picker={picker}
        onSaved={item=>{
          setSelected(item)
          setList(prev=>prev.map(e=>e.id===item.id?{...e,name:item.draft.name}:e))
@@ -271,7 +303,7 @@ export function Studio(props:Props){
       {!busy&&<>
         {props.settings({disabled:busy})}
         {picker}
-        {dragging&&<div className="draft-drop" role="status">松开以关联 Markdown · 只读同步</div>}
+        {dragging&&<div className="draft-drop" role="status">松开以关联 Markdown 或项目 JSON</div>}
       </>}
     </div>)}
   </div>
@@ -391,7 +423,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
         requestAnimationFrame(()=>binding.anchor.current?.querySelector<SVGSVGElement>('.draft-select')?.focus({preventScroll:true}))}},
     session,report,autoApply,feedbackEnabled,busy,tab,idx,sections,grant,scopeNow,proposal,preview,output,saveNative
   })
-  const {adopt,disconnect,saveAsFolder}=useFolderSync(state,!!(busy||proposal||exporting),followEdit)
+  const {adopt,disconnect,saveAsFolder,bindSource,retry}=useFolderSync(state,!!(busy||proposal||exporting),followEdit)
   function edit(diff:Partial<Deck>){change({...p,draft:{...draft,...diff}})}
   const previewMetric=useRef<ReturnType<typeof startMetric>|undefined>(undefined)
   useEffect(()=>{
@@ -536,12 +568,14 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
           {session&&expanded&&notesHeading}
           <textarea aria-label="讲者备注" value={page.notes} maxLength={16000} rows={4} placeholder="写下这页要讲的话" onChange={e=>update({notes:e.target.value})}/>
         </label>
+  const managed=directory.current?.root.kind==='managed'
+  const sourceDiff=useMemo(()=>incoming&&changes(draft,incoming.deck),[incoming,draft])
   const beforeIndex=proposal?.native?proposal.index:idx
   const before=draft.pages[beforeIndex]
   const after=proposal?.deck.pages[proposal.index]
   return <div ref={binding.anchor} onKeyDown={navigatePages} className={'draft-editor'+(session?' draft-native':'')+(expanded?' expanded':'')}>
     {settings({draft,edit,disabled:busy||pendingSave||!!exporting||!!proposal||!!conflict,
-      clearCache:()=>cache.clear(),folder:folderName,branch,
+      clearCache:()=>cache.clear(),folder:directory.current?.root.kind==='directory'?folderName:undefined,branch,
       readBranch:async()=>showBranch(await gitHead(directory.current!.root))},p.id)}
     {!proposal&&<header className="draft-toolbar">
       {!session&&<Tool icon="left" label="返回演讲" disabled={busy} onClick={()=>void run(async()=>{
@@ -550,7 +584,13 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
       })}/>}
       <FileMenu disabled={busy}>
         <fieldset disabled={pendingSave}>{picker}</fieldset>
-        {!source&&<div className="draft-pop-group">
+        {!source&&!folderName&&<div className="draft-pop-group">
+          <button disabled={pendingSave||!!conflict} onClick={()=>void run(async()=>{
+            await manageProject({...p,revision:queue.base})
+            window.dispatchEvent(new CustomEvent('coach-source-linked',{detail:p.id}))
+          },'迁移当前项目')}><Icon name="save"/>迁移当前项目到默认目录</button>
+          <button disabled={pendingSave} onClick={()=>void run(()=>bindSource(true),'关联项目 JSON')}><Icon name="link"/>关联项目 JSON <small>双向同步</small></button>
+          <button disabled={pendingSave} onClick={()=>void run(()=>bindSource(false),'关联源稿目录')}><Icon name="link"/>关联当前项目到目录</button>
           <button disabled={pendingSave} title="选择空目录" onClick={()=>void run(saveAsFolder,'保存源稿目录')}><Icon name="save"/>另存为源稿目录 <small>双向同步</small></button>
         </div>}
       </FileMenu>
@@ -929,15 +969,16 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
         retry={!conflict&&saveError&&saveStatus==='未保存'?()=>void run(()=>flush(p),'重试保存'):undefined}/>
     </div>
     {folderName&&<div className="draft-source" aria-label="源稿目录" data-attention={!!(incoming||syncError)}>
-      <span role="status" title={[folderName,branch].filter(Boolean).join(' · ')}><Icon name={incoming||syncError?'warning':'reflow'} size={14}/>{incoming?(directory.current?.deck!==draft?'本地和目录都有修改':'目录中有页面被删除'):syncError?'仅本机保存 · '+syncError:pendingSave?'同步中':'双向同步'}</span>
+      <span role="status" title={sourceDiff?.details.join('；')||[folderName,branch].filter(Boolean).join(' · ')}><Icon name={incoming||syncError?'warning':'reflow'} size={14}/>{incoming?(!directory.current?'源稿与当前项目不同':directory.current.deck!==draft?'本地和源稿都有修改':'源稿删除了页面'):syncError?'仅本机保存 · '+syncError:pendingSave?'同步中':managed?'已同步':'双向同步'}{sourceDiff&&' · '+sourceDiff.summary}</span>
+      {managed&&!incoming&&<button title={folderName} onClick={()=>void run(async()=>{await navigator.clipboard.writeText(folderName)},'复制项目路径')}>复制路径</button>}
       {incoming?<button disabled={busy||pendingSave||!!proposal} onClick={()=>void run(async()=>{
-        const latest=await openDirectory(incoming.root,incoming)
+        const latest=await openDirectory(incoming.root,incoming,true)
         if(latest!==incoming||current.current!==p){reviewDirectory(latest);throw Error('内容再次变化，请核对后确认')}
         adopt(latest)
-      })} title="将本地稿存为版本，再采用目录内容">采用目录</button>:syncError&&<button disabled={busy||pendingSave} onClick={()=>void syncDraft(draft)}>重试</button>}
-      <button disabled={busy||pendingSave} onClick={disconnect} title="保留本地稿，停止目录同步">{incoming?'保留本地并断开':'断开'}</button>
+      })} title="将本地稿存为版本，再采用源稿内容">采用源稿</button>:syncError&&<button disabled={busy||pendingSave} onClick={()=>void run(retry)}>重试</button>}
+      <button disabled={busy||pendingSave} onClick={disconnect} title="保留本地稿，停止源稿同步">{incoming?'保留本地并断开':'断开'}</button>
     </div>}
-    {source&&<LinkedSource source={source} draft={draft} blocked={busy||!!proposal||pendingSave||current.current!==p}
+    {source&&<LinkedSource source={source} remember={value=>void save(markdownKey(p.id),value).catch(()=>state.fail('无法更新 Markdown 关联'))} draft={draft} blocked={busy||!!proposal||pendingSave||current.current!==p}
       detach={detach} apply={(next,manual,followId)=>{
         const prior=manual?checkpoint(current.current,'外部更新前'):current.current
         change({...prior,draft:next})
