@@ -880,6 +880,7 @@ test('学术目录按章并排显示问题，普通目录保留原文',()=>{
   const sheet=layout(deck,0)
   assert.deepEqual(sheet.errors,[])
   const get=v=>sheet.items.find(n=>n.value===v)
+  assert.ok(!sheet.items.some(n=>n.kind==='rect'&&n.w>900&&n.h<3))
   const a=get('2 方法与结果'),b=get('如何验证？')
   assert.ok(a.x+a.w<b.x&&Math.abs(a.y+a.h/2-b.y-b.h/2)<1)
   assert.ok(layout(deck,1).items.some(n=>n.value==='研究背景'))
@@ -895,4 +896,14 @@ test('学术文献列表独立编号，续行对齐作者，普通要点仍有�
   assert.ok(!sheet.items.some(x=>x.shape==='circle'))
   deck.pages[0].body='第一项\n第二项'
   assert.ok(createPlanner()(deck).sheets[0].items.some(x=>x.shape==='circle'))
+})
+
+test('参考文献利用西文字宽，期刊与孤行年份一起换行',()=>{
+  const body='[1] Gómez-Ramos, I., Sánchez-Villegas, R., Mohan, A. V., et al. Chromosomal inversions accelerate genetic evolution and drive ecological speciation across an island gradient. *PNAS* **123**, e2604805123 (2026).'
+  const deck=createDeck({theme:'academic',pages:[{title:'参考文献',layout:'points',body,textSize:19}]})
+  const sheet=layout(deck,0)
+  assert.deepEqual(sheet.errors,[])
+  const lines=sheet.items.filter(item=>item.role==='body'&&item.value!=='[1]')
+  assert.ok(lines[0].value.length>85)
+  assert.match(lines.at(-1).value,/PNAS 123, e2604805123 \(2026\)\./)
 })

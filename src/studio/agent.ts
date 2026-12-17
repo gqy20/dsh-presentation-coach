@@ -61,10 +61,10 @@ function sameGrant(previous:Selection,current:Selection){
     previous.snapshots?.map(row=>row.number).join()===current.snapshots?.map(row=>row.number).join()
 }
 function editable(data:unknown):Editable {
-  const {layout,title,notes,body,latinFont,latinScale,codeFont,bulletShape,bulletGap,bulletSize,figureLabel,table,font,textSize,textColor,effect,link,paragraphGap}=checkedPage(data,blank())
+  const {hidden,layout,title,notes,body,latinFont,latinScale,codeFont,bulletShape,bulletGap,bulletSize,figureLabel,table,font,textSize,textColor,effect,link,paragraphGap}=checkedPage(data,blank())
   const seconds=(data as Page).seconds
   if(!Number.isInteger(seconds)||seconds<1||seconds>3600)throw new CoachError('INVALID_DURATION','预计秒数无效',{field:'seconds',allowed:[1,3600]})
-  return {layout,title:heading(title).title,body,notes,seconds,
+  return {...(hidden!==undefined&&{hidden}),layout,title:heading(title).title,body,notes,seconds,
     ...(latinFont&&{latinFont}),...(latinScale&&{latinScale}),...(codeFont&&{codeFont}),
     ...(bulletShape&&{bulletShape}),...(bulletGap&&{bulletGap}),...(bulletSize&&{bulletSize}),
     ...(figureLabel&&{figureLabel}),...(table&&{table}),...(font&&{font}),...(textSize&&{textSize}),...(textColor&&{textColor}),...(link&&{link}),

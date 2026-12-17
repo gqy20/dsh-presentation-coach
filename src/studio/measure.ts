@@ -21,13 +21,23 @@ export function measure(text:string,size:number,face:string,bold:boolean,italic=
 }
 
 
-export type Face=FontOptions&{font?:string;bold?:boolean}
+// Times Roman advance widths (em) for headless bibliography layout.
+function romanWidth(text:string){
+  let width=0
+  for(const c of text.normalize('NFD').replace(/\p{M}/gu,'')){
+    width+=/[ .,]/.test(c)?.25:/[iljtfr:;]/.test(c)?.31:/[()\[\]-]/.test(c)?.333:
+      /[acez]/.test(c)?.444:/[s]/.test(c)?.389:/[mwMW]/.test(c)?.82:
+      /[A-Z]/.test(c)?.69:/[a-z0-9–]/.test(c)?.5:units(c)
+  }
+  return width
+}
+export type Face=FontOptions&{bibliography?:boolean;font?:string;bold?:boolean}
 export function spanWidth(runs:Run[],size:number,face:Face){
   return runs.reduce((sum,r)=>sum+measure(r.text,r.size??size,r.font??face.font??typography.font,!!face.bold||r.bold,r.italic),0)
 }
 // Retain the conservative export estimate when canvas is absent or narrower.
 export function lineWidth(runs:Run[],size:number,face:Face){
-  if(typeof document==='undefined')return (value:string,_start:number)=>units(value)*size
+  if(!face.bibliography&&typeof document==='undefined')return (value:string,_start:number)=>units(value)*size
   const parts=mixedRuns('',runs,size,face)
   return (value:string,start:number)=>{
     let i=0
@@ -37,6 +47,10 @@ export function lineWidth(runs:Run[],size:number,face:Face){
       if(text)slice.push({...part,text})
       i+=part.text.length
       if(i>=start+value.length)break
+    }
+    if(face.bibliography){
+      const estimate=slice.reduce((sum,r)=>sum+(r.size??size)*(r.font==='Times New Roman'?romanWidth(r.text)*(r.bold?1.05:1):units(r.text)),0)
+      return 1.025*Math.max(estimate,typeof document==='undefined'?0:spanWidth(slice,size,face))
     }
     return Math.max(units(value)*size,spanWidth(slice,size,face))
   }

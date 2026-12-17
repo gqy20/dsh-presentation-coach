@@ -41,6 +41,7 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
   pptx.theme={headFontFace:fontFace,bodyFontFace:fontFace}
   for(const [i,page] of deck.pages.entries()){
     const slide=pptx.addSlide()
+    if(page.hidden)slide.hidden=true
     for(const node of sheets[i].items){
       const box={x:node.x/96,y:node.y/96,w:node.w/96,h:node.h/96}
       if(node.kind==='rect'){
@@ -213,7 +214,11 @@ export async function compile(job:Job){
     buffer=await base.generateAsync({type:'arraybuffer',compression:'DEFLATE'})
   }else buffer=previous&&!changed?await previous.arrayBuffer():await renderPptx(deck,sheets)
   let pdfSource:ArrayBuffer|undefined
-  if(job.pdf&&deck.pages.some(page=>page.clip)){
+  if(job.pdf&&deck.pages.some(page=>page.hidden)){
+    const pages=deck.pages.filter(page=>!page.hidden).map(page=>({...page,clip:undefined}))
+    if(!pages.length)throw Error('请至少显示一页再导出 PDF')
+    pdfSource=await renderPptx({...deck,pages},sheets.filter((_,i)=>!deck.pages[i].hidden),false)
+  }else if(job.pdf&&deck.pages.some(page=>page.clip)){
     pdfSource=await renderPptx({...deck,pages:deck.pages.map(page=>({...page,clip:undefined}))},sheets,false)
   }else if(job.pdf){
     const zip=await JSZip.loadAsync(buffer)

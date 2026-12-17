@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { IconSettingsOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 const glyph = {
+  shown:'M2 12Q12 -3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  hidden:'M3 3l18 18M3 10l-1 2q5 8 13 7M9 5q8-1 13 7l-2 3',
   expand:'M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5',
   shrink:'M9 4v5H4m16 0h-5V4M4 15h5v5m6 0v-5h5',
   close:'M6 6l12 12M6 18 18 6',

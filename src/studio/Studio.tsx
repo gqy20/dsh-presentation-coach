@@ -549,7 +549,9 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
     if(audit.errors.length)throw Error('第 '+(idx+1)+' 页 · '+audit.errors[0])
     const next=checkpoint(p,'进入试讲')
     if(next!==p||pendingSave){current.current=next;set(next);await flush(next)}
-    await onRehearse(next.draft,bind(next))
+    const pages=next.draft.pages.filter(page=>!page.hidden)
+    if(!pages.length)throw Error('请至少显示一页再试讲')
+    await onRehearse({...next.draft,pages},{...bind(next),pages:pages.map(page=>page.id)})
   }
   function history(back:boolean){
     const from=back?undo:redo, target=from[0]
@@ -756,6 +758,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
             <span className="draft-layout"><Icon name="slide"/>{page.layout==='course'&&page.course?courseKinds[page.course.kind]:layouts[page.layout]}</span>}
           {(!session||!expanded)&&notesHeading}
           <div className="draft-actions" role="group" aria-label="页面操作">
+            <Tool label={page.hidden?'取消隐藏页':'隐藏此页'} icon={page.hidden?'hidden':'shown'} disabled={!page.hidden&&draft.pages.filter(item=>!item.hidden).length===1} onClick={()=>update({hidden:!page.hidden})}/>
             <Tool label="上移" icon="up" disabled={idx===0} onClick={()=>move(-1)}/>
             <Tool label="下移" icon="lower" disabled={idx===draft.pages.length-1} onClick={()=>move(1)}/>
             <Tool label="复制" icon="copy" disabled={draft.pages.length>=maxPages} onClick={()=>insert(true)}/>

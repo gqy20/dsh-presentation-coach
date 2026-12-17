@@ -1,3 +1,4 @@
+import {lineWidth} from './measure'
 import {drawDiagram} from './diagram'
 import {px,scaleOf} from './type-scale'
 import {citation} from './citations'
@@ -72,10 +73,10 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
   const {value:source,runs}=citation(deck.design??{},raw,page.figureLabel)
   const sourceSize=runs?14/.75:18
   const reserve=source?Math.min(runs?460:360,Math.ceil(units(source)*sourceSize)+36):0
-  const title=defense&&!cover&&kind!=='paper-header'?defenseTitle(deck,page,section):academicTitle(page.title,cover,deck.design?.numbering&&!cover&&kind!=='paper-header'&&page.title.trim()?section:'',defense&&deck.design?.brand?.logo?260:reserve,defense?accent:ink)
+  const title=defense&&!cover&&kind!=='paper-header'?defenseTitle(deck,page,section):academicTitle(page.title,cover,(deck.design?.numbering??!!page.section)&&!cover&&kind!=='paper-header'&&!/^(参考文献|致谢|目录|references|thanks)$/i.test(page.title.trim())&&page.title.trim()?section:'',defense&&deck.design?.brand?.logo?260:reserve,defense?accent:ink)
   if(title.overflow)errors.push('标题过长，请精简')
-  function text(value:string,x:number,y:number,w:number,size:number,color:string,bold=false,center=false,role?:string){
-    if(units(value)*size>w)errors.push('单行文字过长，请分行或精简')
+  function text(value:string,x:number,y:number,w:number,size:number,color:string,bold=false,center=false,role?:string,measuredWidth?:number){
+    if((measuredWidth??units(value)*size)>w)errors.push('单行文字过长，请分行或精简')
     items.push({kind:'text',role,value,x,y,w,h:size*1.32,size,color,bold,align:center?'center':undefined})
   }
   let top=title.height?46+title.height:26
@@ -271,16 +272,22 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
   const lineSize=(i:number)=>defense&&grouped&&body[i].startsWith('### ')?Math.max(size,px(scale.heading)):size
   const linePitch=(i:number)=>lineSize(i)*scale.lineHeight
   if(defense&&body.length&&size*.75<scale.minBody)warnings.push('答辩正文小于 '+scale.minBody+' pt，建议调整图文比例或拆页')
+  const face={font:page.font,latinFont:page.latinFont??deck.design?.latinFont,latinScale:page.latinScale??deck.design?.latinScale,
+    codeFont:page.codeFont??deck.design?.codeFont,bibliography:references}
   const groups=flow?[]:entries.map((entry,i)=>{
     const value=entry.text.replace(/^### /,'')
     const room=textWidth-indent-16
-    const rows=richLines(value,room,lineSize(i),undefined,
-    {font:page.font,latinFont:page.latinFont??deck.design?.latinFont,latinScale:page.latinScale??deck.design?.latinScale,
-      codeFont:page.codeFont??deck.design?.codeFont,bold:body[i].startsWith('### ')})
+    const rows=richLines(value,room,lineSize(i),undefined,{...face,bold:body[i].startsWith('### ')})
     if(references){
       const split=value.match(/^(.*)\s+(doi:\S+)$/i)
-      if(split&&rows.length>1)return split.slice(1).flatMap(part=>richLines(part,room,lineSize(i)))
-      return richLines(value,room,lineSize(i))
+      if(split&&rows.length>1)return split.slice(1).flatMap(part=>richLines(part,room,lineSize(i),undefined,face))
+      // Move the publication details together when a year or page range would be stranded.
+      const journal=value.match(/^(.+?\.)\s+(\*[^*]+\*\s+\*\*[^*]+\*\*.*)$/)
+      if(journal&&rows.length>1&&rows.at(-1)!.value.length<24){
+        const balanced=journal.slice(1).flatMap(part=>richLines(part,room,lineSize(i),undefined,face))
+        if(balanced.length===rows.length)return balanced
+      }
+      return rows
     }
     if(!adaptive)return rows
     // Use the exporter's conservative width too when the measured font is narrower.
@@ -336,7 +343,8 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
     }
     for(const row of group){
       if(cursor+linePitch(index)<=bottom+1){
-        text(row.value,textLeft+inset,cursor,bodyWidth-inset,lineSize(index),heading?accent:page.textColor??ink,heading,center,heading?'heading':'body')
+        text(row.value,textLeft+inset,cursor,bodyWidth-inset,lineSize(index),heading?accent:page.textColor??ink,heading,center,heading?'heading':'body',
+          references?lineWidth(row.runs??[{text:row.value,bold:false}],size,face)(row.value,0):undefined)
         const node=items.at(-1)!
         if(node.kind==='text'){node.runs=row.runs;node.font=page.font}
       }

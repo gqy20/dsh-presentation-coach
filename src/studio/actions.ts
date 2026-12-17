@@ -155,6 +155,7 @@ export class ExportCache{
     const hit=this.last?.deck===deck
     const entry:Entry=hit?this.last!:{deck,sheets}
     const needPdf=format!=='pptx'&&!entry.pdf
+    if(needPdf&&deck.pages.every(p=>p.hidden))throw Error('请至少显示一页再导出 PDF')
     const desktop=needPdf&&location.protocol==='dsh-app:'
     const name=filename(deck)
     stats.cacheHit=!!(hit&&!needPdf&&(format==='pdf'||entry.pptx))
@@ -194,7 +195,7 @@ export class ExportCache{
       if(!entry.pdf){
         const pdfPath='/dsh-presentation-coach/workspace/pdf-export.js'
         const engine:typeof import('./pdf-export')=await import(pdfPath)
-        entry.pdf=new File([await engine.renderImagePdf(sheets)],name+'.pdf',{type:'application/pdf'})
+        entry.pdf=new File([await engine.renderImagePdf(sheets.filter((_,i)=>!deck.pages[i].hidden))],name+'.pdf',{type:'application/pdf'})
         entry.imageOnly=true
       }
       stats.pdfMs=performance.now()-start

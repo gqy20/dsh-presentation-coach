@@ -8,7 +8,7 @@ import { classify, courseDraft, courseMetadata, paperKinds, type Course } from '
 export const layouts = { cover:'封面', points:'要点', compare:'对照', figure:'图文', course:'课程' }
 export const themes = { jade:'松石', indigo:'靛蓝', academic:'学术' }
 export const pageFonts=['Microsoft YaHei','思源黑体 CN','Noto Serif SC','Arial','Georgia','Times New Roman','Consolas']
-export const styleKeys=['figureNotes','headerTracking','headerMode','latinFont','latinScale','codeFont','bulletShape','bulletSize','bulletGap','figureLabel','table','font','textSize','textColor','effect','link'] as const
+export const styleKeys=['hidden','figureNotes','headerTracking','headerMode','latinFont','latinScale','codeFont','bulletShape','bulletSize','bulletGap','figureLabel','table','font','textSize','textColor','effect','link'] as const
 export function validLink(value:string){
   try{const url=new URL(value);return /^https?:$/.test(url.protocol)&&!url.username&&!url.password&&url.href.length<=1500
     &&!/[\s"'<>]/.test(value)}catch{return false}
@@ -29,6 +29,7 @@ export type Page = {
   bulletShape?:import('./design').BulletStyle['bulletShape'];bulletSize?:number;bulletGap?:number
   figureLabel?:string
   table?:import('./design').TableOptions
+  hidden?:boolean
   paragraphGap?:number
   font?:string;textSize?:number;textColor?:string;effect?:'fade'|'appear';link?:string
   section?:string; chapter?:true; group?:string
@@ -199,6 +200,7 @@ export function checkedPage(input:unknown, base:Page):Page {
     if(t[key]==null)delete page[key]
     else Object.assign(page,{[key]:t[key]})
   }
+  if(page.hidden!==undefined&&typeof page.hidden!=='boolean')throw Error('隐藏状态必须为布尔值')
   if(page.figureNotes!==undefined&&!['right','block','left','center'].includes(page.figureNotes))throw Error('未知图下说明布局')
   if(page.headerTracking!==undefined&&(!Number.isInteger(page.headerTracking)||page.headerTracking<0||page.headerTracking>6))throw Error('页眉字距应为 0–6 磅')
   if(page.headerMode!==undefined&&(typeof page.headerMode!=='string'||!Object.hasOwn(pageHeaders,page.headerMode)))throw Error('未知答辩页眉样式')

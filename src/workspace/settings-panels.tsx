@@ -72,7 +72,7 @@ export function ProjectSettings({draft,edit,openEditor,disabled,folder,branch,re
         {Object.entries(citationFormats).map(([key,name])=><option key={key} value={key}>{name}</option>)}
       </select></label>
       {design.topSource&&design.citationFormat==='custom'&&<CitationTemplate design={design} change={change}/>}
-      <label className="coach-setting-row">标题节号<select value={design.numbering?'on':'off'} onChange={e=>change({numbering:e.target.value==='on'})}><option value="on">标题左侧</option><option value="off">隐藏</option></select></label>
+      <label className="coach-setting-row">标题节号<select value={(design.numbering??draft.pages.some(p=>!!p.section))?'on':'off'} onChange={e=>change({numbering:e.target.value==='on'})}><option value="on">标题左侧</option><option value="off">隐藏</option></select></label>
       <label className="coach-setting-row">大图解读<select value={design.direction??'top'} onChange={e=>change({direction:e.target.value as Design['direction']})}>
         {Object.entries(directions).map(([key,name])=><option key={key} value={key}>{name}</option>)}
       </select></label>

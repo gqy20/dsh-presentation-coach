@@ -124,7 +124,6 @@ export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],er
       const start=374-height*entries.length/2
       entries.forEach((entry,i)=>{
         const y=start+i*height
-        if(i)rect(box(margin,y,width,1.5),wash)
         stack([headline(entry![1],38,accent)],box(margin,y,320,height-4))
         stack([{value:entry![2],size:30,color:ink}],box(margin+342,y,width-342,height-4))
       })

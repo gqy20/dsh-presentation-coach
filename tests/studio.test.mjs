@@ -561,3 +561,15 @@ test('断线后可补登记，其他窗口已接管时不抢回引用',()=>{
   assert.equal(bridge.focus({...base,target,resume:true}).linked,false)
   assert.equal(bridge.focus(other).linked,true)
 })
+
+test('备用页保留片号，Markdown 与 PPTX 保留隐藏状态',async()=>{
+  const draft=model.empty()
+  draft.pages=[model.blank('正文'),{...model.blank('备用页'),hidden:true}]
+  for(const p of draft.pages)p.body='讲稿要点'
+  const restored=model.parseMarkdown(model.markdown(draft))
+  assert.equal(restored.pages[1].hidden,true)
+  assert.equal(restored.pages[1].id,draft.pages[1].id)
+  const zip=ZipArchive.open(await renderPptx(draft))
+  assert.match(await zip.text('ppt/slides/slide2.xml'),/show="0"/)
+  assert.doesNotMatch(await zip.text('ppt/slides/slide1.xml'),/show="0"/)
+})
