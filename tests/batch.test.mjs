@@ -907,3 +907,16 @@ test('参考文献利用西文字宽，期刊与孤行年份一起换行',()=>{
   assert.ok(lines[0].value.length>85)
   assert.match(lines.at(-1).value,/PNAS 123, e2604805123 \(2026\)\./)
 })
+
+test('学术纯文字页整体内收，保留分组缩进和参考文献左边界',()=>{
+  const deck=createDeck({theme:'academic',pages:[
+    {title:'问题',layout:'points',body:'### 理论预期\n- 第一条\n- 第二条'},
+    {title:'文献',layout:'points',body:'[1] Example'}
+  ]})
+  const a=layout(deck,0),b=layout(deck,1)
+  const x=(sheet,value)=>sheet.items.find(item=>item.value===value).x
+  assert.deepEqual(a.errors,[])
+  assert.ok(x(a,'理论预期')>x(b,'[1]'))
+  assert.ok(x(a,'第一条')>x(a,'理论预期'))
+  assert.equal(x(a,'第一条'),x(a,'第二条'))
+})

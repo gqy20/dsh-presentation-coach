@@ -274,9 +274,9 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
   if(defense&&body.length&&size*.75<scale.minBody)warnings.push('答辩正文小于 '+scale.minBody+' pt，建议调整图文比例或拆页')
   const face={font:page.font,latinFont:page.latinFont??deck.design?.latinFont,latinScale:page.latinScale??deck.design?.latinScale,
     codeFont:page.codeFont??deck.design?.codeFont,bibliography:references}
-  const groups=flow?[]:entries.map((entry,i)=>{
+  const wrapGroups=(margin:number)=>flow?[]:entries.map((entry,i)=>{
     const value=entry.text.replace(/^### /,'')
-    const room=textWidth-indent-16
+    const room=textWidth-indent-16-2*margin
     const rows=richLines(value,room,lineSize(i),undefined,{...face,bold:body[i].startsWith('### ')})
     if(references){
       const split=value.match(/^(.*)\s+(doi:\S+)$/i)
@@ -304,12 +304,27 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
     }
     return safe
   })
+  let groups=wrapGroups(0)
+  let margin=0
+  // Inset plain academic lists only while each paragraph keeps its line count.
+  if(page.layout==='points'&&!defense&&!references&&!flow&&!side&&!max&&!table&&!page.vectors?.length&&!page.clip&&
+    !center&&!conclusionAlign&&deck.design?.align===undefined&&body.length){
+    for(const fraction of [.06,.03]){
+      const candidate=Math.round(textWidth*fraction)
+      const trial=wrapGroups(candidate)
+      if(trial.some((rows,i)=>rows.length>groups[i].length))continue
+      groups=trial
+      margin=candidate
+      textLeft+=margin
+      break
+    }
+  }
   // Center the list as one block, keeping a common bullet and text baseline.
   if(!side&&!flow&&!center&&(split||notes==='block'||defense&&!notes&&!conclusionAlign&&max&&body.length>1&&deck.design?.align===undefined)){
     const used=Math.max(0,...groups.flat().map(row=>units(row.value)*size))+indent
     textLeft+=Math.max(0,(textWidth-used)/2)
   }
-  const bodyWidth=textWidth-(textLeft-columnStart)
+  const bodyWidth=textWidth-(textLeft-columnStart)-margin
   const after=(i:number)=>i===body.length-1?0:grouped?(body[i+1].startsWith('### ')?Math.max(24,gap):4):gap
   const height=flow?.height??groups.reduce((sum,group,i)=>sum+group.length*linePitch(i)+after(i),0)
   const start=cover?Math.max(30,(bottom-top-height)/2):24
