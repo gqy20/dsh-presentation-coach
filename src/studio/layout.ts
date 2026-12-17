@@ -183,7 +183,7 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
   }
   if(footer==='ruled'||footer==='source')label(page+' / '+String(deck.pages.length).padStart(2,'0'),1118,656,98,19,color,true)
   const footerEnd=items.length
-  compose(deck,index,items,errors,warnings)
+  const adjustments=compose(deck,index,items,errors)
   if(academic||deck.theme==='academic'&&p.layout!=='course'){
     const options={latinFont:p.latinFont??deck.design?.latinFont,latinScale:p.latinScale??deck.design?.latinScale,codeFont:p.codeFont??deck.design?.codeFont}
     for(const item of items)if(item.kind==='text'){
@@ -199,7 +199,12 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
     if(blank>.35)warnings.push('正文下方连续留白约 '+Math.round(blank*100)+'%，可增加段距、放大图文或调整布局')
   }
   const findings=inspectLayout(index+1,items,deck.design?.scale??(defense?{}:undefined))
-  return {items,findings,problems,...(math?.pending?{mathPending:true}:{}),errors:[...new Set(errors)],warnings}
+  if(p.adjustments&&findings.some(item=>item.code==='TEXT_INTERSECTION')){
+    const original=layout({...deck,pages:deck.pages.map((s,i)=>i===index?{...s,adjustments:undefined}:s)},index,section)
+    const existing=new Set(original.findings.filter(item=>item.code==='TEXT_INTERSECTION').map(item=>item.element))
+    if(findings.some(item=>item.code==='TEXT_INTERSECTION'&&!existing.has(item.element)))warnings.push('文字重叠，请调整位置或字号')
+  }
+  return {items,adjustments,findings,problems,...(math?.pending?{mathPending:true}:{}),errors:[...new Set(errors)],warnings}
 }
 export type Sheet=ReturnType<typeof layout>
 

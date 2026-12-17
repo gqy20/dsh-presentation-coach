@@ -30,6 +30,7 @@ import {
   heading,continuation,checkpoint,changePage,markdown,maxPages
 } from './model'
 import { layout, draftPlanner } from './layout'
+import {reconcile,repairs} from './reconcile'
 import { PageOutline } from './PageOutline'
 import { Preview } from './Preview'
 import { downloadSource,newDraft, readProject, courseFolders, attachImages, download, picture } from './actions'
@@ -393,8 +394,10 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
   async function formatAll(){
     await prepareFormulas(draft)
     if(current.current.draft!==draft)return
-    const finish=startMetric('layout',p.id,draft)
-    const all=planner(draft,idx,true)
+    const cleaned=reconcile(draft,{...draft,pages:draft.pages.map(s=>s.adjustments?{...s}:s)})
+    if(reportRepair(cleaned))change({...checkpoint(p,'重排前'),draft:cleaned})
+    const finish=startMetric('layout',p.id,cleaned)
+    const all=planner(cleaned,idx,true)
     finish(!all.errors.length)
     refresh(n=>n+1)
     setConfirmation({text:all.errors.length?'全稿检查 · '+all.errors.length+' 处待调整':'已重排 '+draft.pages.length+' 页'})
@@ -429,7 +432,16 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
     session,report,autoApply,feedbackEnabled,busy,tab,idx,sections,grant,scopeNow,proposal,preview,output,saveNative
   })
   const {adopt,disconnect,saveAsFolder,bindSource,retry}=useFolderSync(state,!!(busy||proposal||exporting),followEdit)
-  function edit(diff:Partial<Deck>){change({...p,draft:{...draft,...diff}})}
+  function reportRepair(deck:Deck){
+    const stats=repairs.get(deck)
+    if(stats)startMetric('layout.repair',p.id,deck)(true,stats)
+    return stats
+  }
+  function edit(diff:Partial<Deck>){
+    const next='pages' in diff&&repairs.has(diff as Deck)?diff as Deck:reconcile(draft,{...draft,...diff})
+    const base=reportRepair(next)?checkpoint(p,'布局更新前'):p
+    change({...base,draft:next})
+  }
   const previewMetric=useRef<ReturnType<typeof startMetric>|undefined>(undefined)
   useEffect(()=>{
     const finish=previewMetric.current
@@ -510,12 +522,13 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
   }
   function propose(changes:Page[],reason:string,detail?:string){
     if(draft.pages.length+changes.length-1>maxPages)throw Error('拆分后超过 100 页上限')
-    preview({deck:changePage(draft,page,changes),reason,detail,index:idx,count:changes.length})
+    preview({deck:reconcile(draft,changePage(draft,page,changes),new Set([page.id])),reason,detail,index:idx,count:changes.length})
   }
   function accept(result:Proposal,automatic=false){
     if(result.native){void saveNative(result,automatic).catch(()=>{});return}
     const before=checkpoint(p,'修改前')
     const after=checkpoint({...before,draft:result.deck},result.reason)
+    reportRepair(result.deck)
     change(after)
     preview(undefined)
     go(result.deck.pages[result.index].id)
@@ -537,6 +550,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
         if(error instanceof Error&&error.name==='QuotaExceededError')throw new CoachError('STORAGE_FULL','本机空间不足，请清理存储',{next:'stop'})
         throw new CoachError('SAVE_FAILED','写入失败，请核对项目版本和本地存储',{next:'check_status'})
       }
+      reportRepair(next.draft)
       persisted.current=next;current.current=next;set(next);onSaved(next)
       if(directory.current)await syncDraft(next.draft)
       remember(previous=>[draft,...previous].slice(0,50));forward([])

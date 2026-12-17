@@ -201,7 +201,7 @@ export async function compile(job:Job){
   let buffer:ArrayBuffer
   if(previous&&changed?.length){
     // Preserve page numbers and relationship ids. Only media-stable edits qualify.
-    const subset=sheets.map((sheet,i)=>changed.includes(i)?sheet:{items:[],findings:[],warnings:[],errors:[],problems:new Map()})
+    const subset=sheets.map((sheet,i)=>changed.includes(i)?sheet:{adjustments:sheet.adjustments,items:[],findings:[],warnings:[],errors:[],problems:new Map()})
     const partial={...deck,pages:deck.pages.map((p,i)=>changed.includes(i)?p:{...p,link:undefined,effect:undefined,notes:''})}
     const delta=await JSZip.loadAsync(await renderPptx(partial,subset))
     const base=await JSZip.loadAsync(await previous.arrayBuffer())

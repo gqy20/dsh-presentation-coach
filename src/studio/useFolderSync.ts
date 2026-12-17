@@ -3,7 +3,7 @@ import {bindingKey,rememberSource,syncReason,type SavedSource} from './source-bi
 import {startMetric} from './performance'
 import {useState,useEffect,useRef} from 'react'
 import {authorize,pickJson,openDirectory,pickRoot,saveDirectory,type Directory} from './directory'
-import {checkpoint,sameAssets,type Deck} from './model'
+import {checkpoint,parseMarkdown,sameAssets,type Deck} from './model'
 import {sameDeck} from '../workspace/formats'
 import {lastSourceEdit} from './source'
 import {message,type DraftState} from './useProjectDraft'
@@ -80,10 +80,15 @@ export function useFolderSync(state:DraftState,paused:boolean,followEdit:(next:D
       return old&&JSON.stringify(old)===JSON.stringify(page)?old:page
     })
     next={...next,deck:{...next.deck,pages,assets}}
+    const base=directory.current
+    // Compare two serialized Markdown revisions first. Export rewrites image
+    // references and may reorder fields without a user edit on those pages.
+    const sourcePage=base?.root===next.root&&base.root.kind==='directory'&&base.text!==next.text
+      ?lastSourceEdit(parseMarkdown(base.text),parseMarkdown(next.text)):undefined
     directory.current=next
     syncFail('');reviewDirectory(undefined)
     change(checkpoint({...before,draft:next.deck},'同步源稿'))
-    followEdit(next.deck,lastSourceEdit(previous,next.deck))
+    followEdit(next.deck,sourcePage??lastSourceEdit(previous,next.deck))
   }
   useEffect(()=>{
     if(!folderName||paused||pendingSave||conflict||incoming)return

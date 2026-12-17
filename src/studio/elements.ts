@@ -43,8 +43,9 @@ function hash(text:string){
   for(let index=0;index<text.length;index++)code=Math.imul(code^text.charCodeAt(index),16777619)
   return (code>>>0).toString(36)
 }
-export function compose(deck:Deck,index:number,items:Element[],errors:string[],warnings:string[]){
-  const page=deck.pages[index],counts=new Map<string,number>()
+export function compose(deck:Deck,index:number,items:Element[],errors:string[]){
+  const page=deck.pages[index],counts=new Map<string,number>(),legacyCounts=new Map<string,number>()
+  const aliases=new Map<string,string>(),invalid:string[]=[]
   for(const placement of page.vectors??[]){
     const data=deck.assets?.[placement.ref]?.data
     if(!data?.startsWith(vectorPrefix)){errors.push('缺少矢量图：'+placement.ref);continue}
@@ -66,13 +67,20 @@ export function compose(deck:Deck,index:number,items:Element[],errors:string[],w
     const semantic=item.kind==='text'?item.origin?item.origin.field+':'+item.origin.offset:item.value:
       item.kind==='image'?item.tex??'picture-'+(page.course?.images.findIndex(image=>image.ref===item.asset)??0):
       item.kind==='rect'?String(item.w)+'x'+item.h:item.kind
-    const identity=item.kind+'-'+hash(semantic)
+    const legacy=item.kind+'-'+hash(semantic)
+    const occurrence=legacyCounts.get(legacy)??0
+    legacyCounts.set(legacy,occurrence+1)
+    const anchor=item.kind==='text'&&item.origin?.field==='body'
+      ?'body-value:'+item.value:item.kind==='text'&&!item.origin&&item.role?'role:'+item.role+':'+item.value:semantic
+    const identity=item.kind+'-'+hash(anchor)
     const ordinal=counts.get(identity)??0
     counts.set(identity,ordinal+1)
     item.id??=identity+'-'+ordinal
-    const style=page.adjustments?.[item.id]
+    const old=legacy+'-'+occurrence
+    if(old!==item.id&&!item.id.startsWith('vector-'))aliases.set(old,item.id)
+    const style=page.adjustments?.[item.id]??(aliases.has(old)?page.adjustments?.[old]:undefined)
     if(!style)continue
-    try{checkBox({...bounds(item),...style})}catch{warnings.push('元素偏移已失效，请还原布局');continue}
+    try{checkBox({...bounds(item),...style})}catch{invalid.push(item.id);continue}
     if(item.kind==='table'&&(style.w||style.h)){
       item.widths=item.widths.map(value=>value*(style.w??item.w)/item.w)
       item.heights=item.heights.map(value=>value*(style.h??item.h)/item.h)
@@ -84,7 +92,8 @@ export function compose(deck:Deck,index:number,items:Element[],errors:string[],w
       if(units(item.value)*item.size>item.w+item.size||item.y+item.h>721||item.h<item.size)errors.push('调整后文字超出版面')
     }
   }
-  if(Object.keys(page.adjustments??{}).some(id=>!items.some(item=>item.id===id)))warnings.push('原元素已变化，部分手动布局未应用')
+  const stale=Object.keys(page.adjustments??{}).filter(id=>!aliases.has(id)&&!items.some(item=>item.id===id))
+  return {aliases,invalid,stale}
 }
 export function describe(item:Element){
   const base={id:item.id!,kind:item.kind,...bounds(item)}
@@ -124,6 +133,9 @@ export function applyElements(original:Page,items:Element[],patches:ElementPatch
       continue
     }
     const item=items.find(value=>value.id===id)
+    if(!item&&reset===true&&Object.hasOwn(page.adjustments,id)&&!seen.has(id)){
+      seen.add(id);delete page.adjustments[id];continue
+    }
     if(!item||seen.has(id)||typeof id!=='string'||!id)throw Error('元素已变化或重复，请重新引用')
     seen.add(id)
     if(reset!==undefined&&typeof reset!=='boolean')throw Error('还原参数无效')

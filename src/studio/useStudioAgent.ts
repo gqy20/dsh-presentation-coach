@@ -8,6 +8,7 @@ import {picture,type OutputFormat} from './actions'
 import {clipData} from './clips'
 import {styleReport,imageReport} from './quality'
 import {layout} from './layout'
+import {reconcile} from './reconcile'
 import {measured} from './performance'
 import {feedback,suggestions} from './rehearsal'
 import {uid,footerOf,sectionPattern,themes,footers,continuation,checkedPage,changePage,type Deck} from './model'
@@ -71,7 +72,11 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
           const png=await previewSheet(sheet).catch(()=>undefined)
           if(!live.current||current.current!==p||scopeNow.current!==grant)throw Error('预览授权已改变')
           const tables=sheet.items.flatMap(t=>t.kind==='table'?[{widthPercent:Math.round(t.w/12.8),columnsPx:t.widths.map(Math.round),rowsPt:t.heights.map(h=>Math.round(h*.75)),fontPt:t.cells[0][0].size*.75,score:t.score}]:[])
-          return JSON.stringify({png,boxes,checked,figures:imageReport(sheet.items),findings:sheet.findings.slice(0,12),...(tables.length&&{tables}),errors:sheet.errors,warnings:sheet.warnings})
+          const {aliases,stale,invalid}=sheet.adjustments
+          const saved=candidate.pages[answer.previewPage-1].adjustments
+          const manual=answer.compact?undefined:{ids:sheet.items.slice(0,60).map(item=>item.id),
+            ...(saved&&{styles:Object.entries(saved).map(([id,s])=>[aliases.get(id)??id,s])}),stale,invalid}
+          return JSON.stringify({png,boxes,manual,checked,figures:imageReport(sheet.items),findings:sheet.findings.slice(0,12),...(tables.length&&{tables}),errors:sheet.errors,warnings:sheet.warnings})
         }
         if(answer.format){
           if(access.scope!=='all')throw Error('需要整份项目授权')
@@ -114,7 +119,7 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
         const base=i?{...continuation(original),source:original.source}:original
         return {...checkedPage(next,base),seconds:next.seconds}
       })
-      const result={deck:changePage(draft,original,pages),index:answer.index,count:pages.length,
+      const result={deck:reconcile(draft,changePage(draft,original,pages),new Set([original.id])),index:answer.index,count:pages.length,
         reason:answer.reason,native:true,followId:pages.at(-1)!.id,traceId:answer.traceId}
       if(original.layout==='course'){
         const audit=layout(result.deck,answer.index)

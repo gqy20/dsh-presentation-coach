@@ -23,7 +23,7 @@ export function inspectLayout(page:number,items:Element[],policy?:Scale){
     if(node.requestedPt&&size<node.requestedPt)add('AUTO_SHRINK','增加文本区域或精简',size,node.requestedPt)
     if(policy&&node.role==='body'&&size<scale.minBody)add('BODY_SMALL','增加正文空间',size,scale.minBody)
     if(policy&&node.role==='caption'&&size<scale.minCaption)add('CAPTION_SMALL','增加图注空间',size,scale.minCaption)
-    if(!node.role&&node.origin?.field!=='body')continue
+    if(!node.role&&!node.origin)continue
     const w=spanWidth(node.runs??[{text:node.value,bold:node.bold}],node.size,node)
     if(typeof document!=='undefined'&&w>node.w+2)add('TEXT_WIDE','增加文本框宽度',pt(w),pt(node.w))
     // A centered conclusion may share empty box space with the page number.

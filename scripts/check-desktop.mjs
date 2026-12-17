@@ -3,7 +3,7 @@ import {resolve,join} from 'node:path'
 import {createServer} from 'node:http'
 import {once} from 'node:events'
 import assert from 'node:assert/strict'
-import {mkdir,mkdtemp,writeFile,readdir} from 'node:fs/promises'
+import {mkdir,mkdtemp,writeFile,readdir,readFile} from 'node:fs/promises'
 import {execFileSync} from 'node:child_process'
 import JSZip from 'jszip'
 
@@ -241,6 +241,32 @@ try{
   await ui.locator('.draft-tabs').getByText('编辑',{exact:true}).click()
   await ui.getByLabel('收起编辑',{exact:true}).click()
   await online()
+  {
+    // Exercise the rendered SVG, not just the layout model.
+    const canvas=ui.locator('.draft-paper svg.draft-canvas:visible').first()
+    const paragraph=canvas.locator('text').filter({hasText:'测试正文'}).first()
+    const box=await paragraph.boundingBox()
+    await page.mouse.click(box.x+5,box.y+5)
+    const sizeInput=ui.getByLabel('元素字号')
+    await sizeInput.fill('31')
+    await sizeInput.press('Enter')
+    await page.waitForFunction(()=>Array.from(document.querySelectorAll('.draft-paper svg text')).some(t=>t.textContent.includes('测试正文')&&parseFloat(getComputedStyle(t).fontSize)===31),null,{timeout:5000})
+    await online()
+    await send('插入首段',[['read',[1]],['batch',{updates:[{number:1,body:'新增段落\n测试正文'}]}]])
+    const added=canvas.locator('text').filter({hasText:'新增段落'}).first()
+    await added.waitFor({timeout:12000})
+    const fontSize=locator=>locator.evaluate(t=>parseFloat(getComputedStyle(t).fontSize))
+    assert.equal(await fontSize(paragraph),31)
+    assert.notEqual(await fontSize(added),31)
+    assert.ok((await paragraph.boundingBox()).y>(await added.boundingBox()).y)
+    await canvas.screenshot({path:resolve('.build-tmp/repair-insert.png')})
+    await online()
+    await send('移除旧段',[['read',[1]],['batch',{updates:[{number:1,body:'新增段落'}]}]])
+    await paragraph.waitFor({state:'hidden',timeout:12000})
+    assert.doesNotMatch(await ui.innerText(),/部分手动布局未应用/)
+    console.log('布局迁移 OK · 新段默认字号，原段保留 31，删除无残留提示')
+    await online()
+  }
   const updates=Array.from({length:8},(_,index)=>({number:index+5,title:'批改'+(index+5)}))
   await send('修改第五至十二页',[['outline'],['read',{pages:[5,12],fields:['title']}],['batch',{updates,theme:'indigo',footer:'none'}]])
   await ui.locator('.draft-paper svg.draft-canvas:visible').filter({hasText:'批改12'}).first().waitFor()
@@ -385,17 +411,16 @@ try{
   await controls.getByLabel('取消选区').click()
   await online()
   assert.equal(await ui.getByLabel('主题',{exact:true}).inputValue(),'academic')
-  await page.evaluate(()=>{
-    const orig=HTMLAnchorElement.prototype.click
-    HTMLAnchorElement.prototype.click=function(){
-      if(this.download.endsWith('.pptx')){window.testDownload=this.href;return}
-      orig.call(this)
-    }
-  })
   await send('导出为PPT',[['export','pptx']])
-  await page.waitForFunction(()=>window.testDownload,null,{timeout:30000})
-  const bytes=await page.evaluate(async()=>Array.from(new Uint8Array(await (await fetch(window.testDownload)).arrayBuffer())))
-  const zip=await JSZip.loadAsync(Uint8Array.from(bytes))
+  const managed=join(home,'talk-lab','projects')
+  let zip
+  for(let attempt=0;attempt<120&&!zip;attempt++){
+    const files=await readdir(managed,{recursive:true})
+    const pptx=files.find(file=>file.split(/[\\/]/).includes('dist')&&file.endsWith('.pptx'))
+    if(pptx)zip=await JSZip.loadAsync(await readFile(join(managed,pptx))).catch(()=>undefined)
+    if(!zip)await page.waitForTimeout(250)
+  }
+  assert.ok(zip,'托管目录未生成可读的 PPTX')
   assert.equal(zip.file(/^ppt\/media\/math\d+\.svg$/).length,3)
   assert.equal(zip.file(/^ppt\/slides\/slide\d+\.xml$/).length,20)
   for(let n=1;n<=20;n++){
@@ -413,6 +438,9 @@ try{
     window.testRoot=await root.getDirectoryHandle('coach-'+crypto.randomUUID(),{create:true})
     window.showDirectoryPicker=async()=>window.testRoot
   })
+  console.log('托管项目导出 OK · 20 页 PPTX、标题、裁切及公式')
+  await ui.getByLabel('源稿目录').getByRole('button',{name:'断开',exact:true}).click()
+  await ui.getByLabel('源稿目录').waitFor({state:'hidden'})
   await ui.getByRole('button',{name:'文件',exact:true}).click()
   await ui.getByText('另存为源稿目录',{exact:false}).first().click()
   const syncBar=ui.getByLabel('源稿目录')
@@ -446,7 +474,7 @@ try{
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'本地改名')
     input.dispatchEvent(new Event('input',{bubbles:true}))
   })
-  const adopt=syncBar.getByRole('button',{name:'采用目录',exact:true})
+  const adopt=syncBar.getByRole('button',{name:'采用源稿',exact:true})
   await adopt.waitFor()
   assert.ok(!(await syncBar.innerText()).includes('coach-'))
   if(process.env.COACH_TOOLBAR_PREVIEW)await syncBar.screenshot({path:resolve('.build-tmp/sync-preview.png')})
@@ -465,7 +493,7 @@ try{
   await online()
   await preferences.click()
   await category('存储与同步')
-  await settings.getByText('清理缓存与未引用素材',{exact:true}).click()
+  await settings.getByText('清理缓存和闲置素材',{exact:true}).click()
   await settings.getByText(/已清空导出缓存/).first().waitFor()
   await category('试讲材料')
   await settings.getByLabel('参考文献',{exact:true}).setInputFiles({name:'资料.txt',mimeType:'text/plain',buffer:Buffer.from('本地参考材料')})
@@ -618,15 +646,15 @@ try{
   const org=settings.getByLabel('封面机构')
   await org.fill('示例学院')
   await org.blur()
-  await settings.getByLabel('课程 Logo').setInputFiles({name:'logo.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40" viewBox="0 0 80 40"><rect width="80" height="40" fill="#008080"/></svg>')})
-  await settings.getByRole('button',{name:'替换',exact:true}).first().waitFor({timeout:5000})
+  await settings.getByLabel('课程 Logo',{exact:true}).setInputFiles({name:'logo.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40" viewBox="0 0 80 40"><rect width="80" height="40" fill="#008080"/></svg>')})
+  await settings.getByRole('button',{name:'替换课程 Logo',exact:true}).first().waitFor({timeout:5000})
   await settings.getByLabel('个人模板名称').fill('示例课程')
   await settings.getByRole('button',{name:'另存为模板'}).click()
   await settings.getByText('已保存到本机',{exact:true}).waitFor({timeout:5000})
-  await settings.getByRole('button',{name:'移除',exact:true}).first().click()
+  await settings.getByRole('button',{name:'移除课程 Logo',exact:true}).first().click()
   await switchTemplate('示例课程')
   assert.equal(await org.inputValue(),'示例学院')
-  await settings.getByRole('button',{name:'替换',exact:true}).first().waitFor({timeout:5000})
+  await settings.getByRole('button',{name:'替换课程 Logo',exact:true}).first().waitFor({timeout:5000})
   await switchTemplate('学位论文答辩')
   const presenter=settings.getByLabel('答辩人',{exact:true})
   await presenter.fill('讲者甲')

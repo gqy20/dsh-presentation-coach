@@ -38,7 +38,7 @@ tool:
       create 示例 {"name":"报告","pages":[{"layout":"cover","title":"主题"},{"layout":"compare","title":"发现","body":"左：结果一\n右：结果二","notes":"讲稿","seconds":60}]}，也可用 {"markdown":"...","script":"..."}。最多 100 页，seconds 为 1–3600 整数。回执 total 为页数，notes 为有讲稿的页数。
       按用户要求从工作区相对目录生成时，create 传 {"directory":"courses/principles"} 自动导入 slides.md、script.md 和素材。也可传 directory 加 pages，每页可设 image:"assets/示意图.png"。不传本机绝对路径。
     elements: >-
-      context 的 references 是用户选区，只读参考，不扩大授权。坐标基于 1280×720。优先用 elements:[{"role":"figure","ordinal":1,"x":90}]，ordinal 为该角色在 preview boxes 中的序号，从1开始。勿复用旧 ID。精确修改用 batch {"updates":[{"number":2,"elements":[{"id":"引用里的id","x":90,"size":32,"color":"146C54"}]}]}，同页不混用其他字段。可设 x/y/w/h、size、bold、color、reset:true，唯一原文用 replace 和可选 start/end（相对 text 的 UTF-16 下标）。
+      context 的 references 是用户选区，只读参考，不扩大授权。坐标基于 1280×720。优先用 elements:[{"role":"figure","ordinal":1,"x":90}]，ordinal 为该角色在 preview boxes 中的序号，从1开始。完整预览 manual.ids 与 boxes 同序，styles 为手动调整，stale 和 invalid 可按 id 用 reset:true 清除，再按新 ID 调整。勿复用旧 ID。精确修改用 batch {"updates":[{"number":2,"elements":[{"id":"引用里的id","x":90,"size":32,"color":"146C54"}]}]}，同页不混用其他字段。可设 x/y/w/h、size、bold、color、reset:true，唯一原文用 replace 和可选 start/end（相对 text 的 UTF-16 下标）。
       新图用 elements 项 {"id":"new","x":100,"y":180,"w":400,"h":300,"svg":"静态 SVG 源码"}，替换用原 id 和 svg，局部用 nodeEdit:{node:选区节点序号,text,fill,stroke,size,dx,dy}。create 的 pages 可直接用 svg。用 viewBox、内联属性，不用外链、脚本、style 标签或嵌图。
     edit: >-
       edit 传“标题改为 新标题”等指令，propose 传一到两页的完整数组。字段为 title、body、notes、layout、seconds。

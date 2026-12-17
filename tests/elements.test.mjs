@@ -105,3 +105,55 @@ test('多选按真实边界对齐，混合字号按基线，整组居中保留�
   assert.throws(()=>alignElements([a,{...b,kind:'image'}],'baseline'),/文字/)
   assert.deepEqual(alignElements([a,{...b,y:a.y}],'top'),[])
 })
+
+const update=(deck,fields)=>applyBatch(deck,{updates:[{number:1,...fields}]},access).deck
+const entry=(deck,value)=>layout(deck,0).items.find(item=>item.value===value)
+test('插入正文保留样式，位置跟随重排，改写迁移，删除不污染相邻段落',()=>{
+  const base=update(make(),{body:'第一段\n第二段'})
+  const {id}=entry(base,'第二段')
+  const styled=patch(base,{id,color:'aa0000',bold:true,x:200})
+  const more=update(styled,{body:'前言\n第一段\n第二段'})
+  assert.equal(entry(more,'第二段').id,id)
+  assert.equal(entry(more,'第二段').color,'aa0000')
+  assert.notEqual(entry(more,'第二段').x,200)
+  const replaced=update(more,{body:'前言\n第一段\n新内容'})
+  assert.equal(entry(replaced,'新内容').bold,true)
+  const removed=update(styled,{body:'第一段'})
+  assert.equal(removed.pages[0].adjustments,undefined)
+  assert.equal(entry(styled,'第二段').x,200)
+})
+test('版式切换保留标题强调并重算位置，失效记录可定向清除',()=>{
+  const deck=make(),{id}=lookup(deck)
+  const edited=patch(deck,{id,color:'aa0000',x:200})
+  const cover=update(edited,{layout:'cover'})
+  assert.equal(lookup(cover).color,'aa0000')
+  assert.equal(cover.pages[0].adjustments[id].x,undefined)
+  edited.pages[0].adjustments['text-lost']={x:78}
+  const sheet=layout(edited,0)
+  assert.deepEqual(sheet.adjustments.stale,['text-lost'])
+  assert.ok(!sheet.warnings.some(s=>s.includes('手动布局')))
+  assert.deepEqual(patch(edited,{id:'text-lost',reset:true}).pages[0].adjustments,{[id]:{color:'aa0000',x:200}})
+})
+test('旧位置编号在插段前迁移，重复文本不猜测归属',()=>{
+  const deck=make()
+  let code=2166136261
+  for(const ch of 'body:0')code=Math.imul(code^ch.charCodeAt(0),16777619)
+  const key='text-'+(code>>>0).toString(36)+'-0'
+  deck.pages[0].adjustments={[key]:{color:'aa0000'}}
+  assert.equal(entry(deck,'新的观点').color,'aa0000')
+  const more=update(deck,{body:'新段\n新的观点'})
+  assert.equal(entry(more,'新的观点').color,'aa0000')
+  assert.notEqual(entry(more,'新段').color,'aa0000')
+  assert.equal(update(more,{body:'新的观点\n新的观点'}).pages[0].adjustments,undefined)
+})
+
+test('仅提醒实际重叠，越界坐标清理时保留有效样式',()=>{
+  const deck=update(make(),{body:'甲段\n乙段'})
+  const a=entry(deck,'甲段'),b=entry(deck,'乙段')
+  const moved=patch(deck,{id:b.id,y:a.y})
+  assert.ok(layout(moved,0).warnings.some(message=>message.includes('重叠')))
+  deck.pages[0].adjustments={[a.id]:{x:1250,color:'ff0000'}}
+  const result=update(deck,{notes:'讲稿'})
+  assert.equal(entry(result,'甲段').color,'ff0000')
+  assert.equal(entry(result,'甲段').x,a.x)
+})

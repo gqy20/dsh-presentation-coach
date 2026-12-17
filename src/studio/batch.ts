@@ -6,6 +6,7 @@ import {styleKeys,blank, checkedPage, footers, parseSource, heading, maxPages, n
   themes, type Deck, type Page} from './model'
 import {classify, courseKinds, courseMetadata, paperKinds, type Course, type Reference} from './course'
 import {layout} from './layout'
+import {reconcile} from './reconcile'
 import {CoachError,pageIssue,validation,type Detail} from '../issues'
 
 export type Scope='page'|'selected'|'all'
@@ -228,7 +229,9 @@ export function applyBatch(deck:Deck,input:Batch,access:Access,imported?:Deck['a
     try{
       const original=deck.pages[number-1]
       if(elements!==undefined){
-        const updated=applyElements(original,layout(deck,number-1).items,elements,assets!)
+        const sheet=layout(deck,number-1)
+        const adjustments=Object.fromEntries(Object.entries(original.adjustments??{}).map(([id,value])=>[sheet.adjustments.aliases.get(id)??id,value]))
+        const updated=applyElements({...original,adjustments},sheet.items,elements,assets!)
         pages[number-1]=checkedPage(updated,updated)
         changed.add(original.id);followId=original.id
         continue
@@ -296,7 +299,7 @@ export function applyBatch(deck:Deck,input:Batch,access:Access,imported?:Deck['a
     for(const ref of [brand.logo,brand.background])if(ref&&!preset.assets?.[ref])throw Error('缺少品牌图片，请提供工作区目录或项目素材')
     options.design.brand=brand
   }
-  const next=prune({...preset,...options})
+  const next=reconcile(deck,prune({...preset,...options}),access.scope==='all'?undefined:changed)
   if(Object.values(next.assets??{}).reduce((sum,pic)=>sum+pic.data.length,0)>35e6)throw Error('素材合计过大')
   const indices=result.flatMap((page,index)=>changed.has(page.id)?[index]:[])
   checkDeck(next,access.scope==='all'?undefined:indices)

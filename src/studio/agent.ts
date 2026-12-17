@@ -364,8 +364,8 @@ export class SlideBridge {
           const reply=await this.commands.request(t.sessionId,{kind:'batch',token:t.token},exec.signal,traceId)
           if(this.resolve(session,ref)!==t)throw this.invalid(session,ref)
           if(auditPages){t.read=true;return reply}
-          const {png,boxes,tables,figures,findings,errors,warnings,checked}=JSON.parse(reply)
-          const data={number,checked,canvas:[1280,720],boxes,tables,figures,findings,errors,warnings}
+          const {png,boxes,manual,tables,figures,findings,errors,warnings,checked}=JSON.parse(reply)
+          const data={number,checked,canvas:[1280,720],boxes,manual,tables,figures,findings,errors,warnings}
           t.read=true
           try{
             const route=(exec.agent as Agent&{model?:{current:()=>{provider:string;model:string}|undefined}}).model?.current()
