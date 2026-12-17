@@ -56,4 +56,6 @@ node scripts/bench-studio.mjs <启动日志> <报告.json> <示例项目.json> <
 
 首次发布前，包维护者需在 npm 的 Trusted publishing 授权 `gqy20/dsh-presentation-coach` 仓库的 `release.yml` 执行 `npm publish`。
 
-发布时更新 package.json 的版本号，为同一次提交打上对应的 `vX.Y.Z` 标签。GitHub Actions 校验标签、构建测试、检查安装包，将同一份 `.tgz` 发布到 npm 和 GitHub Release，并附上 `SHA256SUMS`。发布后核对 npm 分发标签、GitHub 正文与两端包的 SHA-256。
+发布时更新 package.json 的版本号，为同一次提交打上对应的版本标签。检查通过后，两个发布任务使用同一份试装过的 tgz。主任务发布到 npm 和 GitHub Release，附上 SHA256SUMS。独立任务发布到 GitHub Packages，两个注册表沿用相同的分发标签。
+
+GitHub Packages 任务使用仓库自带的 GITHUB_TOKEN，只有该任务获得 packages 写权限。首次发布后核对包的仓库关联及公开可见性。若已手动补发，在包设置的 Manage Actions access 中确认本仓库有写权限。重跑时遇到同版本，只有 SHA-512 一致才跳过，校验失败应先核对原包。仅重跑失败任务即可，无须重新打标签。

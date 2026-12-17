@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### 新增
+
+- 后续版本同时发布到 GitHub Packages，保留 npm 和 GitHub Release 下载渠道。
+
 ## [0.4.2] - 2026-12-17
 
 ### 项目与同步

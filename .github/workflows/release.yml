@@ -96,3 +96,60 @@ jobs:
           flags=()
           if [ "$channel" != latest ]; then flags+=(--prerelease --latest=false); fi
           gh release create "$GITHUB_REF_NAME" *.tgz SHA256SUMS "${flags[@]}" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md
+  github-packages:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: check
+    runs-on: ubuntu-latest
+    concurrency: packages-${{ github.ref }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+          registry-url: https://npm.pkg.github.com
+          scope: '@gqy20'
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-assets
+          path: release-assets
+      - name: Publish verified archive to GitHub Packages
+        working-directory: release-assets
+        shell: bash
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sha256sum -c SHA256SUMS
+          channel=$(node ../scripts/release-channel.mjs "$GITHUB_REF_NAME")
+          archive=( *.tgz )
+          test "${#archive[@]}" -eq 1
+          node ../scripts/release-notes.mjs "$GITHUB_REF_NAME" > "$RUNNER_TEMP/expected-notes.md"
+          cmp "$RUNNER_TEMP/expected-notes.md" RELEASE_NOTES.md
+          name=$(node -p "require('../package.json').name")
+          version=${GITHUB_REF_NAME#v}
+          registry=https://npm.pkg.github.com
+          metadata="$RUNNER_TEMP/github-package.json"
+          status=$(curl --silent --show-error --retry 3 --output "$metadata" --write-out '%{http_code}' \
+            -H "Authorization: Bearer $NODE_AUTH_TOKEN" "$registry/${name/\//%2f}")
+          case "$status" in
+            200)
+              jq -e '.versions | type == "object"' "$metadata" >/dev/null
+              if jq -e --arg v "$version" '.versions | has($v)' "$metadata" >/dev/null; then
+                expected="sha512-$(openssl dgst -sha512 -binary "${archive[0]}" | openssl base64 -A)"
+                actual=$(jq -r --arg v "$version" '.versions[$v].dist.integrity' "$metadata")
+                if [[ "$actual" != "$expected" ]]; then
+                  echo "::error::Cannot verify integrity of existing $name@$version"
+                  exit 1
+                fi
+                echo "Verified existing $name@$version"
+                exit 0
+              fi ;;
+            404) ;;
+            *) echo "::error::GitHub Packages returned HTTP $status"; exit 1 ;;
+          esac
+          npm publish "./${archive[0]}" --ignore-scripts --tag "$channel" --registry="$registry"
