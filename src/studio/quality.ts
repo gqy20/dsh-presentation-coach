@@ -13,6 +13,12 @@ export function inspectLayout(page:number,items:Element[],policy?:Scale){
       findings.push({page,element:node.id??String(index),code,level,actual,limit,fix})
     }
     if(node.x< -1||node.y< -1||node.x+node.w>1281||node.y+node.h>721)add('OUTSIDE_PAGE','调整元素位置或尺寸')
+    if(node.kind==='table'){
+      const clipped=node.cells.some((row,i)=>row.some((cell,j)=>
+        cell.lines.length*cell.size*1.4>node.heights[i]+2||
+        cell.lines.some((value,k)=>spanWidth(cell.runs?.[k]??[{text:value,bold:cell.bold}],cell.size,{font:node.font,bold:cell.bold})>node.widths[j]-2*(node.paddingX??10)+2)))
+      if(clipped)add('TABLE_CLIP','检查单元格宽度与行高',undefined,undefined,'suggestion')
+    }
     if(node.kind==='table'&&policy){
       const size=pt(Math.min(...node.cells.flat().map(c=>c.size)))
       if(size<scale.minTable)add('TABLE_SMALL','调整列宽或拆表',size,scale.minTable)

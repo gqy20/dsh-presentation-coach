@@ -43,7 +43,7 @@ export function useStudioExport(state:DraftState,planner:ReturnType<typeof draft
         if(base.deck!==draft&&!sameDeck(base.deck,draft)||await openDirectory(base.root,base)!==base)throw new CoachError('DIRECTORY_CONFLICT','源稿尚未同步，请先处理目录冲突',{next:'stop'})
         const paths=await outputFiles(base,files)
         finish(true,stats)
-        setConfirmation({text:label+' 已写入 dist/'})
+        setConfirmation({text:label+(paths[0]?.startsWith('dist/')?' 已写入 dist/':' 已导出到本机目录')})
         return JSON.stringify({state:'written',base:'源稿目录',paths})
       }
       for(const file of files)download(draft,file,'.'+file.name.split('.').pop())

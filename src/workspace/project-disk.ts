@@ -1,6 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto'
 import {watch,type FSWatcher} from 'node:fs'
-import {lstat,mkdir,readFile,readdir,rename,rm,writeFile,realpath} from 'node:fs/promises'
+import {link,lstat,mkdir,readFile,readdir,rename,rm,writeFile,realpath} from 'node:fs/promises'
 import {homedir} from 'node:os'
 import {join,isAbsolute} from 'node:path'
 
@@ -21,6 +21,13 @@ async function atomic(path:string,data:string,verify?:()=>Promise<void>){
     await rename(temp,path)
   }finally{await rm(temp,{force:true})}
 }
+async function publish(path:string,bytes:Buffer|string){
+  const temp=path+'.'+randomUUID()+'.tmp'
+  try{
+    await writeFile(temp,bytes,{flag:'wx',mode:0o600})
+    await link(temp,path)
+  }finally{await rm(temp,{force:true})}
+}
 type Picture={data:string}
 function pictures(deck:{pages:{picture?:Picture}[];assets?:Record<string,Picture>}){
   if(!Array.isArray(deck?.pages)||!deck.pages.length||deck.pages.length>100)throw Error('项目格式无效')
@@ -38,7 +45,7 @@ async function serialize(dir:string,text:string,id:string){
     const bytes=Buffer.from(pic.data.slice(match[0].length),'base64')
     const name=digest(bytes)+'.'+formats[match[1]]
     const file=join(assets,name)
-    try{await writeFile(file,bytes,{flag:'wx'})}
+    try{await publish(file,bytes)}
     catch(e){
       if((e as NodeJS.ErrnoException).code!=='EEXIST')throw e
       await checked(file)
@@ -78,7 +85,18 @@ async function snapshot(dir:string,id:string){
   }
   return {text:JSON.stringify(deck),stamp:hash.digest('hex')}
 }
-type Request={action:string;id:string;path:string;text:string;stamp:string;format:string;data:string}
+type Request={localOnly?:boolean;previous?:string;action:string;id:string;path:string;text:string;stamp:string;format:string;data:string}
+export async function artifactRoot(home:string,dir:string,id:string){
+  const flag=join(home,'talk-lab','project-links','local-artifacts')
+  try{await checked(flag)}catch(e){if(missing(e))return dir;throw e}
+  const root=join(home,'talk-lab','local-artifacts')
+  await mkdir(root,{recursive:true})
+  await checked(root,true)
+  const folder=join(root,id)
+  await mkdir(folder,{recursive:true})
+  await checked(folder,true)
+  return folder
+}
 export function projectDisk(home=process.env.DSH_HOME||join(homedir(),'.dsh')){
   const state=join(home,'talk-lab','project-links')
   const config=join(state,'default.txt')
@@ -114,10 +132,20 @@ export function projectDisk(home=process.env.DSH_HOME||join(homedir(),'.dsh')){
     }
     return results
   }
-  async function run({action,id,path,text,stamp,format,data}:Request){
+  async function run({action,id,path,text,stamp,format,data,localOnly,previous}:Request){
     await mkdir(state,{recursive:true})
     if(action==='discover')return {projects:await discover()}
-    if(action==='settings')return {path:await location()}
+    const flag=join(state,'local-artifacts')
+    if(action==='artifacts'){
+      if(localOnly===true)await atomic(flag,'1')
+      else if(localOnly===false)await rm(flag,{force:true})
+      else throw Error('无效的存储设置')
+    }
+    if(action==='settings'||action==='artifacts'){
+      const result={path:await location()}
+      try{await checked(flag);return {...result,localOnly:true,output:join(home,'talk-lab','local-artifacts')}}
+      catch(e){if(!missing(e))throw e;return result}
+    }
     if(action==='configure'){
       if(typeof path!=='string'||!isAbsolute(path)||/^[/\\]{2}/.test(path))throw Error('请选择本机已有目录的绝对路径')
       await checked(path,true)
@@ -138,11 +166,26 @@ export function projectDisk(home=process.env.DSH_HOME||join(homedir(),'.dsh')){
       const title=String(JSON.parse(text).name??'').replace(/[^\p{L}\d_ -]/gu,'').trim().slice(0,50)||'未命名'
       const dir=join(root,title+'-'+id.slice(0,8))
       await mkdir(dir)
-      for(const folder of ['assets','.history','dist'])await mkdir(join(dir,folder))
-      await writeFile(join(dir,source),await serialize(dir,text,id),{flag:'wx'})
+      await mkdir(join(dir,'assets'))
+      const output=await artifactRoot(home,dir,id)
+      for(const folder of ['.history','dist'])await mkdir(join(output,folder),{recursive:true})
+      await publish(join(dir,source),await serialize(dir,text,id))
       const result=await snapshot(dir,id)
       await writeFile(link,dir,{flag:'wx',mode:0o600})
       return {path:dir,stamp:result.stamp}
+    }
+    if(action==='rebind'){
+      const matches=(await discover()).filter(item=>item.id===id)
+      if(matches.length!==1||matches[0].path!==path)throw Error('目录已变化或有重复项目，请重新扫描')
+      const current=await snapshot(path,id)
+      if(!previous||previous===path)throw Error('请重新确认原目录')
+      if(await readFile(link,'utf8')!==previous)throw Error('目录已变化，请重新扫描')
+      try{await lstat(previous);throw Error('原目录仍存在，请先核对并移走旧副本')}catch(e){if(!missing(e))throw e}
+      await atomic(link,path,async()=>{
+        if(await readFile(link,'utf8')!==previous||(await snapshot(path,id)).stamp!==current.stamp)throw Error('目录已变化，请重新扫描')
+      })
+      drop(id)
+      return {path,stamp:current.stamp}
     }
     if(action==='adopt'){
       const candidates=(await discover()).filter(item=>item.id===id)
@@ -185,13 +228,15 @@ export function projectDisk(home=process.env.DSH_HOME||join(homedir(),'.dsh')){
       if(!['pdf','pptx'].includes(format)||typeof data!=='string')throw Error('导出格式无效')
       const bytes=Buffer.from(data,'base64')
       if(!bytes.subarray(0,format==='pdf'?5:2).equals(Buffer.from(format==='pdf'?'%PDF-':'PK')))throw Error('导出内容无效')
-      await mkdir(join(dir,'dist'),{recursive:true})
-      await checked(join(dir,'dist'),true)
+      const output=await artifactRoot(home,dir,id)
+      await mkdir(join(output,'dist'),{recursive:true})
+      await checked(join(output,'dist'),true)
       const file='dist/'+randomUUID()+'.'+format
-      await writeFile(join(dir,file),bytes,{flag:'wx'})
-      return {file}
+      await writeFile(join(output,file),bytes,{flag:'wx'})
+      return {file:output===dir?file:join(output,file)}
     }
     if(action!=='write')throw Error('不支持的项目操作')
+    await discover()
     if((await location())===join(dir,'..')&&duplicates.has(id))
       throw Error('存在同 ID 的项目副本，已暂停写入')
     const raw=await serialize(dir,text,id)
@@ -199,7 +244,7 @@ export function projectDisk(home=process.env.DSH_HOME||join(homedir(),'.dsh')){
       await verify()
       return {text:before.text,stamp}
     }
-    const history=join(dir,'.history')
+    const history=join(await artifactRoot(home,dir,id),'.history')
     await mkdir(history,{recursive:true})
     await checked(history,true)
     const name=Date.now()+'-'+randomUUID()+'.json'

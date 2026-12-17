@@ -1,3 +1,4 @@
+import {spanWidth} from './measure'
 import {units,type Element} from './geometry'
 import type {Part} from './formula'
 import theme from './theme.json'
@@ -44,7 +45,7 @@ export function mathFlow(rows:Part[][],width:number,size:number,spacing:number|u
       if(!used&&text.startsWith('### '))bold=true
       for(const token of text.replace(/^### /,'').match(/\*\*|[A-Za-z0-9]+|./gu)??[]){
         if(token==='**'){bold=!bold;continue}
-        const wide=units(token)*size
+        const wide=Math.max(units(token)*size,spanWidth([{text:token,bold}],size,{font}))
         if(used+wide>width)flush()
         if(!used&&!token.trim())continue
         if(wide>width)errors.push('单行文字过长，请分行或精简')

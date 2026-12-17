@@ -31,7 +31,7 @@ import { parseBackup, type Deck } from '../studio/model'
 import { layout } from '../studio/layout'
 import { Preview } from '../studio/Preview'
 import { parseDeck, type DeckModel } from '../pptx/deck'
-import { SlideCanvas } from '../client/components/SlideCanvas'
+import { SlideCanvas } from '../shared/components/SlideCanvas'
 
 type OfficeDeck = { model: DeckModel; numPages: number; destroy: () => void }
 type DraftSlides={draft:Deck;numPages:number;destroy:()=>void}

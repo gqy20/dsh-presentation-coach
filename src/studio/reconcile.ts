@@ -12,6 +12,16 @@ const text=(item:Element)=>item.kind==='text'?item.value:undefined
 // new text fragment remain in the same field and role.
 function target(item:Element,old:Element[],next:Element[],changed:boolean){
   const same=next.find(node=>node.id===item.id)
+  if(item.kind==='image'&&same?.asset===item.asset){
+    const previous=old.filter(n=>n.kind==='image'),current=next.filter(n=>n.kind==='image')
+    if(previous.length===current.length&&previous.every((n,i)=>current[i].asset===n.asset))return same
+  }
+  if(item.kind==='image'&&item.asset&&!item.id?.startsWith('vector-')){
+    const group=(items:Element[])=>items.filter(node=>node.kind==='image'&&node.asset===item.asset)
+    if(group(next).length)return group(old).length===1?unique(group(next)):undefined
+    if(same?.kind==='image'&&same.asset&&old.some(node=>node.asset===same.asset))return
+    if(old.filter(node=>node.kind==='image').length!==next.filter(node=>node.kind==='image').length)return
+  }
   if(item.kind!=='text'||!changed)return same
   const peers=(items:Element[])=>items.filter(node=>node.kind==='text'&&node.role===item.role&&node.origin?.field===item.origin?.field)
   const before=peers(old),after=peers(next)

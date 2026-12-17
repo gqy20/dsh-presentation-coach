@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {build} from 'esbuild'
-import {mkdtemp,rm,readFile,writeFile,readdir,mkdir} from 'node:fs/promises'
+import {rename,mkdtemp,rm,readFile,writeFile,readdir,mkdir} from 'node:fs/promises'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {randomUUID} from 'node:crypto'
@@ -117,4 +117,20 @@ test('two hosts discover the same project, preserve slide IDs and stop on confli
   await mkdir(copy)
   await writeFile(join(copy,'slides.studio.json'),saved)
   await assert.rejects(other.run({action:'adopt',id}),/副本/)
+})
+
+test('移动目录须确认旧路径，本机历史和导出不进入同步目录',async t=>{
+  const {run,id,text}=await setup(t)
+  const {output}=await run('artifacts',{localOnly:true})
+  const {path,stamp}=await run('create')
+  const moved=path+'-moved'
+  await rename(path,moved)
+  await assert.rejects(run('rebind',{path:moved,previous:'stale'}),/变化/)
+  await run('rebind',{path:moved,previous:path})
+  assert.equal((await run('locate')).path,moved)
+  const {file}=await run('export',{stamp,format:'pdf',data:Buffer.from('%PDF-test').toString('base64')})
+  assert.ok(file.startsWith(join(output,id,'dist')))
+  await run('write',{stamp,text:text.replace('测试','更新')})
+  assert.equal((await readdir(join(output,id,'.history'))).length,1)
+  assert.deepEqual((await readdir(moved)).sort(),['assets','slides.studio.json'])
 })

@@ -11,7 +11,7 @@ async function setup(t,missingParent=false){
   const home=await mkdtemp(join(tmpdir(),'coach-dav-'))
   t.after(()=>rm(home,{force:true,recursive:true}))
   const remote=new Map(),calls=[]
-  let rev=0,rejectPut=false,rate=false
+  let rev=0,rejectPut=false,rate=false,offline=false
   const request=async(url,{method,headers,body,redirect})=>{
     assert.ok(url.startsWith('https://dav.jianguoyun.com/dav/'))
     assert.equal(redirect,'error')
@@ -24,6 +24,7 @@ async function setup(t,missingParent=false){
     if(method==='MKCOL')return new Response('',{status:201})
     if(method==='GET')return remote.has(url)?new Response(remote.get(url),{headers:{etag:'"'+rev+'"'}}):new Response('',{status:404})
     if(url.endsWith('coach-v1.json')){
+      if(offline)throw Error('offline')
       if(rejectPut)return new Response('',{status:412})
       if(rev)assert.equal(headers['If-Match'],'"'+rev+'"')
       else assert.equal(headers['If-None-Match'],'*')
@@ -41,7 +42,7 @@ async function setup(t,missingParent=false){
     const connect={root,account:'a@test.com',password:'secret',folder:'课件',personal:true}
     return {root,run,connect,sync:(preferences)=>run({root,action:'sync',preferences})}
   }
-  return {device,remote,calls,conflict:()=>{rejectPut=true},rate:()=>{rate=true}}
+  return {device,remote,calls,offline:value=>{offline=value},conflict:()=>{rejectPut=true},rate:()=>{rate=true}}
 }
 test('DAV test never saves a password or sends files, disconnect forgets credentials',async t=>{
   const {device,calls,rate}=await setup(t)
@@ -84,7 +85,9 @@ test('two DAV clients deduplicate media, filter files and retain both sides of c
   const other=join(b.root,'PPT-'+id,'slides.studio.json')
   assert.equal(JSON.parse(await readFile(other)).name,'A')
   assert.equal(await readFile(join(b.root,'PPT-'+id,'assets',image),'utf8'),'img')
-  await b.sync(pref)
+  await rm(join(b.root,'PPT-'+id,'assets',image))
+  assert.equal((await b.sync(pref)).summary.downloaded,1)
+  assert.equal(await readFile(join(b.root,'PPT-'+id,'assets',image),'utf8'),'img')
   await writeFile(other,JSON.stringify({...deck,name:'B'}))
   await b.sync(pref)
   await a.sync(pref)
@@ -95,6 +98,24 @@ test('two DAV clients deduplicate media, filter files and retain both sides of c
   await b.sync(pref)
   assert.deepEqual((await a.sync(pref)).conflicts,['project/'+id])
   assert.equal(JSON.parse(await readFile(path)).name,'A2')
+  const compare={action:'sync',root:a.root,compare:'project/'+id}
+  const preview=await a.run(compare)
+  assert.equal(preview.comparison.local.name,'A2')
+  assert.equal(preview.comparison.remote.name,'B2')
+  const accept={...compare,accept:preview.comparison.token}
+  await writeFile(path,JSON.stringify({...deck,name:'A3'}))
+  await assert.rejects(a.run(accept),/已变化/)
+  assert.equal(JSON.parse(await readFile(path)).name,'A3')
+  const result=await a.run({...compare,accept:(await a.run(compare)).comparison.token})
+  assert.deepEqual(result.conflicts,[])
+  assert.equal(JSON.parse(await readFile(path)).name,'B2')
+  const copy=(await readdir(a.root)).find(n=>n.startsWith('PPT-'))
+  const fork=JSON.parse(await readFile(join(a.root,copy,'slides.studio.json')))
+  assert.notEqual(fork.projectId,id)
+  assert.equal(fork.pages[0].id,'one')
+  assert.match(fork.name,/A3/)
+  assert.equal(await readFile(join(a.root,copy,'assets',image),'utf8'),'img')
+  assert.deepEqual((await a.sync(pref)).conflicts,[])
   conflict()
   await writeFile(other,JSON.stringify({...deck,name:'B3'}))
   await assert.rejects(b.sync(pref),/双方内容/)
@@ -140,4 +161,46 @@ test('Nutstore 409 on missing parent checks folder first and persists a redacted
   assert.equal(failure.http,429)
   assert.equal(failure.stage,'index-read')
   assert.ok(failure.retryAt>Date.now())
+})
+
+test('按需下载先读索引，下载后继续更新，不将远端新项目当作本机删除',async t=>{
+  const {device,calls}=await setup(t)
+  const a=await device('one'),b=await device('two')
+  await a.run({...a.connect,action:'connect'})
+  await b.run({...b.connect,action:'connect',selective:true})
+  const id=randomUUID(),dir=join(a.root,'deck'),key='project/'+id
+  const deck={name:'A',theme:'academic',projectId:id,pages:[{id:'one',seconds:60,title:'Title',layout:'points',notes:'',source:'',body:'text'}]}
+  await mkdir(dir)
+  await writeFile(join(dir,'slides.studio.json'),JSON.stringify(deck))
+  await a.sync()
+  calls.length=0
+  assert.deepEqual((await b.sync()).available,[key])
+  assert.deepEqual(calls,['GET'])
+  assert.deepEqual((await b.run({action:'sync',root:b.root,pull:key})).available,[])
+  await writeFile(join(dir,'slides.studio.json'),JSON.stringify({...deck,name:'changed'}))
+  await a.sync()
+  assert.equal((await b.sync()).summary.downloaded,1)
+  assert.equal(JSON.parse(await readFile(join(b.root,'PPT-'+id,'slides.studio.json'))).name,'changed')
+})
+
+test('索引提交前断网，重试复用已上传对象，不把未提交版本下发到其他设备',async t=>{
+  const {device,offline}=await setup(t)
+  const a=await device('a'),b=await device('b')
+  for(const d of [a,b])await d.run({...d.connect,action:'connect'})
+  const projectId=randomUUID(),dir=join(a.root,'talk')
+  await mkdir(dir)
+  const deck={name:'old',theme:'academic',projectId,pages:[{id:'one',seconds:60,title:'Title',layout:'points',notes:'',source:'',body:'text'}]}
+  await writeFile(join(dir,'slides.studio.json'),JSON.stringify(deck))
+  await a.sync()
+  offline(true)
+  await writeFile(join(dir,'slides.studio.json'),JSON.stringify({...deck,name:'new'}))
+  await assert.rejects(a.sync(),/网络/)
+  assert.equal((await a.run({action:'status'})).failure.stage,'index-write')
+  await b.sync()
+  const copy=join(b.root,'PPT-'+projectId,'slides.studio.json')
+  assert.equal(JSON.parse(await readFile(copy)).name,'old')
+  offline(false)
+  assert.equal((await a.sync()).summary.uploaded,0)
+  await b.sync()
+  assert.equal(JSON.parse(await readFile(copy)).name,'new')
 })

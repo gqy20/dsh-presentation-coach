@@ -1,8 +1,9 @@
+import {artifactRoot} from './project-disk'
 import {parseBackup} from '../studio/model'
 import {createHash,randomUUID} from 'node:crypto'
 import {join} from 'node:path'
 import {homedir} from 'node:os'
-import {mkdir,readFile,readdir,lstat,rename,writeFile,rm} from 'node:fs/promises'
+import {link,mkdir,readFile,readdir,lstat,rename,writeFile,rm} from 'node:fs/promises'
 
 const base='https://dav.jianguoyun.com/dav/'
 const ref='PRESENTATION_COACH_JIANGUOYUN'
@@ -12,11 +13,11 @@ const hash=/^[a-f0-9]{64}$/
 const limit=256*1024*1024
 const missing=(e:unknown)=>(e as NodeJS.ErrnoException).code==='ENOENT'
 type Credentials={resolve(key:string):Promise<{value:string}|undefined>;set(key:string,value:string):Promise<void>;unset(key:string):Promise<void>}
-type Config={account:string;password:string;folder:string;root:string;personal:boolean;auto:boolean}
-type Input={action:string;account?:string;password?:string;folder?:string;root?:string;personal?:boolean;auto?:boolean;preferences?:string}
+type Config={selective?:boolean;account:string;password:string;folder:string;root:string;personal:boolean;auto:boolean}
+type Input={action:string;selective?:boolean;pull?:string;compare?:string;accept?:string;account?:string;password?:string;folder?:string;root?:string;personal?:boolean;auto?:boolean;preferences?:string}
 type Failure={at:number;traceId:string;stage:string;code:string;http?:number;retryAt?:number}
 type Log=(message:string,fields:Record<string,unknown>)=>void
-type State={summary?:{traceId:string;uploaded:number;downloaded:number;reused:number;durationMs:number};failure?:Failure;staged?:Record<string,number>;heads:Record<string,string>;last?:number;upload:number;download:number;size:number;conflicts:string[]}
+type State={available?:string[];summary?:{traceId:string;uploaded:number;downloaded:number;reused:number;durationMs:number};failure?:Failure;staged?:Record<string,number>;heads:Record<string,string>;last?:number;upload:number;download:number;size:number;conflicts:string[]}
 type Index={version:1;heads:Record<string,string>;objects:Record<string,number>}
 const empty=():State=>({heads:{},upload:0,download:0,size:0,conflicts:[]})
 const projectKey=(s:string)=>s.startsWith('project/')&&uuid.test(s.slice(8))
@@ -31,6 +32,13 @@ async function file(path:string,max=limit){
   const st=await lstat(path)
   if(!st.isFile()||st.nlink!==1||st.size>max)throw Error('文件过大或不是普通文件')
   return readFile(path)
+}
+async function publish(path:string,data:Buffer){
+  const tmp=path+'.'+randomUUID()+'.tmp'
+  try{
+    await writeFile(tmp,data,{flag:'wx',mode:0o600})
+    await link(tmp,path)
+  }finally{await rm(tmp,{force:true})}
 }
 async function atomic(path:string,data:Buffer,check?:()=>Promise<void>){
   const tmp=path+'.'+randomUUID()+'.tmp'
@@ -103,8 +111,9 @@ export function cloudSync(credentials:Credentials,location:()=>Promise<string>,s
       await credentials.unset(ref)
       return {connected:false}
     }
+    if(input.compare!==undefined&&input.pull!==undefined)throw Error('请分别执行下载与冲突处理')
     const config:Config=input.action==='connect'||input.action==='test'
-      ?{root,account:input.account?.trim()??'',password:input.password??'',folder:input.folder?.trim()??'',personal:!!input.personal,auto:!!input.auto}
+      ?{root,selective:input.selective===true,account:input.account?.trim()??'',password:input.password??'',folder:input.folder?.trim()??'',personal:!!input.personal,auto:!!input.auto}
       :old??{root,account:'',password:'',folder:'',auto:false,personal:false}
     const {account,password,folder}=config
     const path=join(storage,sha(JSON.stringify([root,account,folder]))+'.json')
@@ -113,14 +122,14 @@ export function cloudSync(credentials:Credentials,location:()=>Promise<string>,s
     retryAt=Math.max(retryAt,state.failure?.retryAt??0)
     const checkpoint=async()=>atomic(path,Buffer.from(JSON.stringify(state)))
     const status=()=>({connected:!!old&&old.root===root,account,folder,auto:config.auto,personal:config.personal,
-      summary:state.summary,failure:state.failure,last:state.last,upload:state.upload,download:state.download,size:state.size,conflicts:state.conflicts,retryAt})
+      available:state.available??[],selective:!!config.selective,summary:state.summary,failure:state.failure,last:state.last,upload:state.upload,download:state.download,size:state.size,conflicts:state.conflicts,retryAt})
     if(input.action==='status')return old&&old.root!==root?
       {connected:false,account:'',folder:'',auto:false,personal:false,...empty(),busy}: {...status(),busy}
     if(busy)throw Error('正在同步，请稍后再试')
     if(input.action==='options'&&old&&old.root===root&&input.root===root){
-      const next={...old,auto:input.auto===true,personal:input.personal===true}
+      const next={...old,selective:input.selective??old.selective,auto:input.auto===true,personal:input.personal===true}
       try{await credentials.set(ref,JSON.stringify(next))}catch{throw Error('无法保存同步设置')}
-      return {...status(),auto:next.auto,personal:next.personal}
+      return {...status(),selective:!!next.selective,auto:next.auto,personal:next.personal}
     }
     if(!['sync','test','connect'].includes(input.action)||config.root!==root||input.root!==root)throw Error('本机目录已改变，请重新连接')
     if(!/^[^\s:@]+@[^\s:@]+$/.test(account)||!password||password.length>512)throw Error('请填写坚果云邮箱和应用密码')
@@ -205,6 +214,7 @@ export function cloudSync(credentials:Credentials,location:()=>Promise<string>,s
       if(first&&Object.keys(state.heads).length)throw Error('找不到原来的云端索引，已暂停同步')
       if(!first&&(!etag||etag.startsWith('W/')))throw Error('云端缺少版本标记，已暂停同步')
       const idx:Index=first?{version:1,heads:{},objects:{}}:indexOf(await download(head,16*1024*1024))
+      if(input.compare!==undefined&&(typeof input.compare!=='string'||!projectKey(input.compare)||first))throw Error(conflict)
       if(first){
         for(const endpoint of [url,url+'objects/']){
           const res=await dav('MKCOL',endpoint)
@@ -216,7 +226,10 @@ export function cloudSync(credentials:Credentials,location:()=>Promise<string>,s
       if(await location()!==root)throw Error('本机目录已改变，请重新连接')
       const local=new Map<string,{path:string;bytes:Buffer}>()
       const dirs=new Map<string,string>()
-      state.conflicts=[]
+      if(input.accept!==undefined&&(!input.compare||typeof input.accept!=='string'))throw Error('请先对比项目')
+      const focus=input.compare
+      if(focus!==undefined&&(!projectKey(focus)||!state.conflicts.includes(focus)))throw Error('请重新检查冲突')
+      if(!focus)state.conflicts=[]
       for(const entry of await readdir(root,{withFileTypes:true})){
         if(!entry.isDirectory()||entry.name==='rehearsals')continue
         const dir=await directory(join(root,entry.name)),path=join(dir,'slides.studio.json')
@@ -229,6 +242,7 @@ export function cloudSync(credentials:Credentials,location:()=>Promise<string>,s
         dirs.set(id,dir)
         local.set('project/'+id,{path,bytes})
       }
+      if(focus&&(!local.has(focus)||!idx.heads[focus]))throw Error('本机或云端原稿缺失，请先恢复文件')
       const archive=opts.enabled?await directory(join(root,'rehearsals'),true):''
       const kinds=opts.enabled?['reports','reviews',...(opts.audio?['tracks']:[])]:[]
       for(const kind of kinds){
@@ -240,6 +254,8 @@ export function cloudSync(credentials:Credentials,location:()=>Promise<string>,s
         }
       }
       if(config.personal&&input.preferences&&(input.preferences!=='{}'||state.heads.preferences))local.set('preferences',{path:'',bytes:Buffer.from(input.preferences)})
+      if(input.pull!==undefined&&(!config.selective||typeof input.pull!=='string'||!projectKey(input.pull)||!idx.heads[input.pull]||local.has(input.pull)))throw Error('项目状态已变化，请刷新')
+      if(!focus)state.available=[]
       const next={...state.heads}
       let changed=false,preferences:string|undefined
       async function upload(bytes:Buffer){
@@ -262,18 +278,50 @@ export function cloudSync(credentials:Credentials,location:()=>Promise<string>,s
         return data
       }
       for(const key of new Set([...Object.keys(idx.heads),...local.keys()])){
+        if(focus&&focus!==key)continue
         const project=projectKey(key),personal=key==='preferences'
         const [kind,id]=key.split('/')
         if(personal?!config.personal||input.preferences===undefined:!project&&!kinds.includes(kind))continue
         const here=local.get(key),remote=idx.heads[key],prior=state.heads[key]
         const current=here&&sha(here.bytes)
-        if(current===remote){if(current)next[key]=current;continue}
+        if(project&&!here&&!prior&&config.selective&&key!==input.pull){
+          state.available!.push(key)
+          continue
+        }
+        if(current===remote){
+          if(focus)throw Error('两端已一致，请重新同步')
+          if(current&&here){
+            next[key]=current
+            // A synced manifest can outlive an attachment after an interrupted
+            // filesystem sync. Repair missing blobs without replacing edits.
+            const ensure=async(dir:string,name:string,digest:string)=>{
+              try{
+                const stat=await lstat(join(dir,name))
+                if(!stat.isFile()||stat.nlink!==1||stat.size!==idx.objects[digest])throw Error('本机素材不完整，请保留副本后检查')
+              }catch(e){
+                if(!missing(e))throw e
+                await publish(join(dir,name),await fetchObject(digest))
+              }
+            }
+            if(project){
+              const names=projectFiles(here.bytes,id)
+              if(names.size){
+                const assets=await directory(join(dirs.get(id)!,'assets'),true)
+                for(const name of names)await ensure(assets,name,name.slice(0,64))
+              }
+            }else if(!personal){
+              const blob=attachment(key,here.bytes)
+              if(blob)await ensure(await directory(join(archive,blob.kind),true),blob.id+'.bin',blob.id)
+            }
+          }
+          continue
+        }
         if(personal&&current&&!remote&&input.preferences==='{}')continue
-        if((current&&remote&&(!project&&!personal||current!==prior&&remote!==prior))||
-           (!remote&&prior)||(!current&&prior&&project)){
+        if(!focus&&((current&&remote&&(!project&&!personal||current!==prior&&remote!==prior))||
+           (!remote&&prior)||(!current&&prior&&project))){
           state.conflicts.push(key);continue
         }
-        const push=!!here&&(!remote||remote===prior)
+        const push=!focus&&!!here&&(!remote||remote===prior)
         const data=push?here!.bytes:await fetchObject(remote,project?40*1024*1024:16*1024*1024)
         async function transfer(dir:string,name:string,digest:string){
           const path=join(dir,name)
@@ -283,7 +331,7 @@ export function cloudSync(credentials:Credentials,location:()=>Promise<string>,s
             if(push)await upload(content)
           }catch(e){
             if(!missing(e)||push)throw e
-            await writeFile(path,await fetchObject(digest),{flag:'wx',mode:0o600})
+            await publish(path,await fetchObject(digest))
           }
         }
         if(project){
@@ -292,16 +340,48 @@ export function cloudSync(credentials:Credentials,location:()=>Promise<string>,s
             const deck=JSON.parse(data.toString())
             if(typeof deck.name!=='string'||!Array.isArray(deck.pages)||deck.pages.some((page:unknown)=>!page||typeof page!=='object'))throw Error('云端课件格式错误')
           }
+          if(focus&&here&&current){
+            const mine=JSON.parse(here.bytes.toString()),theirs=JSON.parse(data.toString())
+            projectFiles(data,id)
+            const token=sha(JSON.stringify([key,current,remote,etag]))
+            projectFiles(here.bytes,id)
+            const view=(d:typeof mine)=>({name:String(d.name).slice(0,160),pages:d.pages.map((p:{id:string;title:string},i:number)=>({
+              id:String(p.id).slice(0,80),title:String(p.title).slice(0,160),number:i+1,digest:sha(JSON.stringify(p))
+            }))})
+            const settings=(d:typeof mine)=>{const {pages,assets,...rest}=d;return sha(JSON.stringify(rest))}
+            if(!input.accept)return {comparison:{token,local:view(mine),remote:view(theirs),settings:settings(mine)!==settings(theirs),assets:JSON.stringify(mine.assets)!==JSON.stringify(theirs.assets)}}
+            if(input.accept!==token)throw Error('对比后原稿已变化，请重新对比')
+          }
           const assets=await directory(join(dir,'assets'),true)
           for(const name of projectFiles(data,id))await transfer(assets,name,name.slice(0,64))
+          await validateProject(data,assets)
           if(!push){
-            await validateProject(data,assets)
             const path=join(dir,'slides.studio.json')
             if(here){
-              const history=await directory(join(dir,'.history'),true)
+              if(focus){
+                const latest=await dav('GET',indexURL)
+                await latest.body?.cancel()
+                if(latest.status!==200||latest.headers.get('etag')!==etag)throw Error(conflict)
+                // Publish an independent editable copy before touching the linked draft.
+                const copyId=randomUUID(),copy=await directory(join(root,'PPT-'+copyId),true)
+                const dest=await directory(join(copy,'assets'),true)
+                for(const name of projectFiles(here.bytes,id)){
+                  const bytes=await file(join(assets,name))
+                  if(sha(bytes)!==name.slice(0,64))throw Error('本机素材不完整，已保留原稿')
+                  await writeFile(join(dest,name),bytes,{flag:'wx'})
+                }
+                const localDeck=JSON.parse(here.bytes.toString())
+                localDeck.projectId=copyId
+                localDeck.name=String(localDeck.name).slice(0,60)+'（本机副本）'
+                const bytes=Buffer.from(JSON.stringify(localDeck))
+                await validateProject(bytes,dest)
+                if(sha(await file(path))!==current)throw Error(conflict)
+                await atomic(join(copy,'slides.studio.json'),bytes)
+              }
+              const history=await directory(join(await artifactRoot(home,dir,id),'.history'),true)
               await writeFile(join(history,Date.now()+'-'+randomUUID()+'.json'),here.bytes,{flag:'wx'})
               await atomic(path,data,async()=>{if(sha(await file(path))!==current)throw Error(conflict)})
-            }else await writeFile(path,data,{flag:'wx'})
+            }else await publish(path,data)
           }
         }else if(personal){
           if(!push){
@@ -311,7 +391,7 @@ export function cloudSync(credentials:Credentials,location:()=>Promise<string>,s
         }else{
           const object=attachment(key,data)
           if(object)await transfer(await directory(join(archive,object.kind),true),object.id+'.bin',object.id)
-          if(!push)await writeFile(join(archive,kind,id+'.json'),data,{flag:'wx',mode:0o600})
+          if(!push)await publish(join(archive,kind,id+'.json'),data)
         }
         if(push){
           idx.heads[key]=await upload(data)
@@ -326,10 +406,11 @@ export function cloudSync(credentials:Credentials,location:()=>Promise<string>,s
         const result=await dav('PUT',indexURL,payload,first?{'If-None-Match':'*'}:{'If-Match':etag!})
         if(!result.ok)throw Error(conflict)
       }
-      delete state.staged
+      if(focus)state.conflicts=state.conflicts.filter(key=>key!==focus)
+      else delete state.staged
       state.heads=next
       state.size=Object.values(idx.objects).reduce((n,size)=>n+size,0)
-      state.last=Date.now()
+      if(!focus)state.last=Date.now()
       state.summary={traceId,uploaded,downloaded,reused,durationMs:Date.now()-started}
       delete state.failure
       stage='sync'

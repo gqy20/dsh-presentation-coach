@@ -99,8 +99,12 @@ try{
    if(await coach.reportAudio(id))throw Error('audio disabled')
    await coach.configure(folder,true,true)
    await coach.syncRecords()
+   if(await coach.read(id+':audio'))throw Error('unexpected duplicate audio blob')
    const f=await coach.reportAudio(id)
    if(!f||f.size>=192044||!f.type.includes('ogg'))throw Error('audio')
+   await coach.configure(folder,true,false)
+   if(await coach.reportAudio(id))throw Error('disabled shared audio remained readable')
+   await coach.configure(folder,true,true)
    await coach.decision(id,'one',true)
    return {...stats,bytes:f.size}
  },{folder,id})

@@ -67,6 +67,15 @@ async function fetchFile(shared:boolean,f:Attachment){
   if(await digest(bytes)!==f.hash)throw Error('材料哈希不一致')
   return new File([bytes],f.name,{type:f.type})
 }
+export async function archivedAudio(id:string){
+  const link=await read<{shared:boolean;file:Attachment}>(id+':audio-link')
+  if(!link||link.file.kind!=='audio')return
+  if(link.shared){
+    const opts=await settings()
+    if(!opts.enabled||!opts.audio)return
+  }
+  return fetchFile(link.shared,link.file)
+}
 async function restore(shared:boolean,id:string,audio:boolean){
   if(!uuid.test(id))throw Error('场次 ID 无效')
   let r=await read<Report>(id)
@@ -87,7 +96,9 @@ async function restore(shared:boolean,id:string,audio:boolean){
   if(audio&&!r.interrupted&&!await hasKey(id+':audio')&&(await api(route('has',shared,'tracks',id))).found){
     const track=await get<{file:Attachment;id:string;version:number}>(shared,'tracks',id)
     if(track.id!==id||track.version!==1||track.file.kind!=='audio')throw Error('音轨记录不匹配')
-    await save(id+':audio',await fetchFile(shared,track.file))
+    if(!/^[a-f0-9]{64}$/.test(track.file.hash))throw Error('音轨哈希无效')
+    if(!(await api(route('has',shared,'audio',track.file.hash))).found)throw Error('音频尚未到达')
+    await save(id+':audio-link',{shared,file:track.file})
   }
 }
 async function applyDecision(event:Decision){

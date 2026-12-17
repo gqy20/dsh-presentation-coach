@@ -14,7 +14,7 @@ if(office&&process.platform!=='win32')throw Error('需要 Windows 与 PowerPoint
 await mkdir('.build-tmp',{recursive:true})
 const output=await mkdtemp(resolve('.build-tmp','layout-'))
 console.log('Layout reports',output)
-const client=await build({stdin:{contents:"export * from './src/studio/layout';export * from './src/studio/quality'",resolveDir:process.cwd()},bundle:true,write:false,platform:'browser',format:'iife',globalName:'audit'})
+const client=await build({stdin:{contents:"export * from './src/studio/layout';export * from './src/studio/quality';export * from './src/studio/pdf-export';export * from './src/studio/Preview';export {createElement} from 'react';export {renderToStaticMarkup} from 'react-dom/server.browser'",resolveDir:process.cwd()},bundle:true,write:false,platform:'browser',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},format:'iife',globalName:'audit'})
 
 const bundle=await build({entryPoints:['src/studio/templates.ts'],bundle:true,write:false,platform:'node',format:'esm'})
 const {personalTemplate,usePreset,changeBrand}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
@@ -74,6 +74,21 @@ for(const [name,count,tables] of examples){
     const lines=sheets.map(s=>s.items.filter(i=>i.kind==='text').map(i=>i.value))
     return {summary,pages,errors,lines}
   },deck)
+  if(office){
+    const targets={paper:[4,5,7,8,9],lesson7:[8,13,17],'proposal-defense':[17,18,23,25,43]}[name]
+    const pdf=await page.evaluate(async({deck,targets})=>{
+      const sheets=targets.map(n=>audit.layout(deck,n-1))
+      const pdf=new Uint8Array(await audit.renderImagePdf(sheets))
+      let data=''
+      for(let i=0;i<pdf.length;i+=8192)data+=String.fromCharCode(...pdf.subarray(i,i+8192))
+      document.body.style.margin='0'
+      document.body.innerHTML=targets.map((n,i)=>audit.renderToStaticMarkup(audit.createElement(audit.Preview,{deck,index:n-1,sheet:sheets[i]}))).join('')
+      await document.fonts.ready
+      return btoa(data)
+    },{deck,targets})
+    await writeFile(resolve(output,name+'-sample.pdf'),Buffer.from(pdf,'base64'))
+    for(const [i,n] of targets.entries())await page.locator('svg.draft-canvas').nth(i).screenshot({path:resolve(output,name+'-preview-'+n+'.png')})
+  }
   const {lines,...diagnostics}=report
   const differences=sheets.flatMap((s,i)=>JSON.stringify(lines[i])===JSON.stringify(s.items.filter(t=>t.kind==='text').map(t=>t.value))?[]:[i+1])
   console.log(name,'browser vs Node text differences',differences)

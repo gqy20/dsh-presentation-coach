@@ -156,7 +156,16 @@ export function useProjectDraft(initial:Project,folder:Directory|undefined,onSav
     if(!deck.pages.some(s=>s.id===id))select(deck.pages[0].id)
     await flush(merged)
   }
-  return {p,set,current,persisted,live,id,select,queue,confirmation,setConfirmation,applied,undo,remember,redo,forward,
+  function history(back:boolean){
+    const draft=p.draft,idx=Math.max(0,draft.pages.findIndex(page=>page.id===id))
+    const from=back?undo:redo, target=from[0]
+    if(!target)return
+    if(back){remember(from.slice(1));forward([draft,...redo])}
+    else{forward(from.slice(1));remember([draft,...undo])}
+    change({...p,draft:target},false)
+    if(!target.pages.some(t=>t.id===id))select(target.pages[Math.min(idx,target.pages.length-1)].id)
+  }
+  return {history,p,set,current,persisted,live,id,select,queue,confirmation,setConfirmation,applied,undo,remember,redo,forward,
     saveStatus,saveError,pendingSave,fail,conflict,choices,pick,settle,change,flush,
     directory,folderName,showFolder,branch,showBranch,incoming,reviewDirectory,syncDraft,syncError,syncFail}
 }

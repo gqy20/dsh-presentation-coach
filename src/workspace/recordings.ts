@@ -56,7 +56,9 @@ export async function reportAudio(id:string){
   const audio=await read<Blob>(id+':audio')
   if(audio)return audio
   const parts=await pcm(id)
-  return parts.length?wav(parts):undefined
+  if(parts.length)return wav(parts)
+  if(!await read(id+':audio-link'))return
+  return (await import('./archive')).archivedAudio(id)
 }
 export function recorder(id:string,warn:(e:unknown)=>void){
   let queue=Promise.resolve(),tail:Blob[]=[],bytes=0,index=0

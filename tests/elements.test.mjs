@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {build} from 'esbuild'
-const {outputFiles}=await build({stdin:{contents:['elements','selection','layout','model','project-files','batch','vectors','agent'].map(name=>"export * from './src/studio/"+name+"'").join('\n'),resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',write:false})
-const {changes,vector,sourceOf,createDeck,layout,applyBatch,describe,projectFiles,parseBackup,parseMarkdown,markdown,pick,alignElements,distribute,snap,SlideBridge}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
+const {outputFiles}=await build({stdin:{contents:['figure-trim','elements','selection','layout','model','project-files','batch','vectors','agent'].map(name=>"export * from './src/studio/"+name+"'").join('\n'),resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',write:false})
+const {marginFrame,changes,vector,sourceOf,createDeck,layout,applyBatch,describe,projectFiles,parseBackup,parseMarkdown,markdown,pick,alignElements,distribute,snap,SlideBridge}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
 const svg='<svg viewBox="0 0 300 100"><text x="20" y="50">示意文字</text></svg>'
 const make=()=>createDeck({name:'测试',pages:[{title:'第一标题',body:'新的观点'},{title:'二',body:'其他'}]})
 test('版本摘要区分全稿设置与页变更，增删页不误报后续页重排',()=>{
@@ -156,4 +156,15 @@ test('仅提醒实际重叠，越界坐标清理时保留有效样式',()=>{
   const result=update(deck,{notes:'讲稿'})
   assert.equal(entry(result,'甲段').color,'ff0000')
   assert.equal(entry(result,'甲段').x,a.x)
+})
+
+test('智能去白边保留边缘标注，整幅图或全白图不裁',()=>{
+  const rgba=new Uint8ClampedArray(100*100*4).fill(255)
+  assert.equal(marginFrame(rgba,100,100),undefined)
+  for(const [x,y] of [[7,32],[82,71]])rgba[(100*y+x)*4]=5
+  const frame=marginFrame(rgba,100,100)
+  assert.ok(frame.zoom>100&&frame.zoomY>100)
+  const start=(1-100/frame.zoom)*frame.x/100
+  assert.ok(start<.07&&start+100/frame.zoom>.83)
+  rgba.fill(0);assert.equal(marginFrame(rgba,100,100),undefined)
 })

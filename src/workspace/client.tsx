@@ -1,3 +1,4 @@
+import {usePlayback} from './usePlayback'
 import {useCloudSync} from './CloudPanel'
 import {archive,settings as archiveSettings,syncRecords,decision} from './archive'
 import {discoverProjects} from '../studio/managed'
@@ -11,7 +12,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { api, listen } from './transport'
-import { read, save, speechAt, stamp, type Line, type Report } from './storage'
+import { read, save, stamp, type Line, type Report } from './storage'
 import { checkReport, reportFormat } from './formats'
 import { Slide, draftSlides, openPdf, openSavedDeck, type SlideDocument } from './slides'
 import { Feedback, useSessionWork } from './progress'
@@ -212,15 +213,10 @@ export function App({session}:{session?:import('../studio/Conversation').Session
   const player = useRef<HTMLAudioElement>(null), currentPage = useRef(1), started = useRef(0)
   const report = useRef<Report | undefined>(undefined), stop = useRef<(() => Promise<void>) | undefined>(undefined), deckFile = useRef<File | undefined>(undefined)
   const liveRecording = useRef<(() => Promise<Blob>) | undefined>(undefined)
-  const previewUrl = useRef<string | undefined>(undefined)
-  const [playing, setPlaying] = useState(false)
-  const [playback,setPlayback]=useState<Line>()
-  const following=useRef(false)
-  useEffect(()=>{setFocusedMode(false);following.current=false;setPlayback(undefined)},[pdf])
-  useEffect(() => () => {
-    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current)
-    previewUrl.current = undefined
-  }, [audioUrl])
+  const {playing,setPlaying,playback,setPlayback,following,syncReplay,replay}=usePlayback({
+    player,started,liveRecording,audioUrl,pdf,lines,busy,pane:!!pane,flip,warn
+  })
+  useEffect(()=>setFocusedMode(false),[pdf])
   const researching = useRef(new Set<string>())
   const pending = useRef<Promise<void>>(Promise.resolve())
   const [canStop, setCanStop] = useState(false)
@@ -243,7 +239,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
   const locked = busy || jobs > 0 || loading
   const operation=loading?'正在准备课件':readingMaterial?'正在读取文献':''
   useSessionWork(session,'talk',operation||(busy?'试讲录音中':jobs?'正在分析发言与核查引文':''))
-  const warn = (e: unknown) => setError(e instanceof Error ? e.message : String(e))
+  function warn(e:unknown){setError(e instanceof Error?e.message:String(e))}
   useCloudSync(locked||pane==='settings',setError)
   useEffect(()=>{
     const refreshRules=()=>{void read<string>('followup-rule').then(value=>setRules(value??defaultRule)).catch(warn)}
@@ -486,29 +482,6 @@ export function App({session}:{session?:import('../studio/Conversation').Session
   const pdfInput = useRef<HTMLInputElement>(null)
   const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => { alive.current = false; void stop.current?.() } }, [])
-  function syncReplay(ms:number){
-    if(!following.current||busy||started.current||pane||!playing)return
-    const active=speechAt(lines,ms)
-    setPlayback(active)
-    if(active)flip(active.page,true)
-  }
-  async function replay(line: Line) {
-    const audio = player.current
-    if (!audio) return
-    if (!audioUrl && liveRecording.current) {
-      let url:string
-      try { url = URL.createObjectURL(await liveRecording.current()) } catch(e){warn(e);return}
-      if (previewUrl.current) URL.revokeObjectURL(previewUrl.current)
-      previewUrl.current = url
-      audio.src = url
-    }
-    following.current=!busy&&!started.current
-    if(following.current){setPlayback(line);flip(line.page,true)}
-    audio.currentTime = line.begin / 1000
-    void audio.play().catch(err => {
-      if (err.name !== 'AbortError'){following.current=false;setPlayback(undefined);warn(err)}
-    })
-  }
   const selectDeck = (file?: File) => {
     if (!file) return
     void openTask(async () => {

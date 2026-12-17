@@ -60,12 +60,14 @@ export async function migrateProjects(){
 export async function discoverProjects(){
   const {projects:found}=await api('project-disk',{action:'discover'}) as {projects:{id:string;path:string}[]}
   const known=new Set((await projects()).map(p=>p.id))
+  const moved:{id:string;path:string;previous:string}[]=[]
   let added=0,blocked=0
-  for(const {id} of found){
+  for(const [id,path] of new Map(found.map(item=>[item.id,item.path]))){
     if(found.filter(p=>p.id===id).length!==1){blocked++;continue}
     if(known.has(id)){
       const binding=await read<SavedSource>(bindingKey(id))
-      if(binding?.root.kind!=='managed'||binding.root.name!==found.find(p=>p.id===id)?.path)blocked++
+      if(binding?.root.kind==='managed'&&binding.root.name!==path)moved.push({id,path,previous:binding.root.name})
+      if(binding?.root.kind!=='managed'||binding.root.name!==path)blocked++
       continue
     }
     try{
@@ -77,7 +79,14 @@ export async function discoverProjects(){
     }catch{blocked++}
   }
   if(added)window.dispatchEvent(new Event('coach-projects-discovered'))
-  return {added,blocked}
+  return {added,blocked,moved}
+}
+export async function rebindProject(item:{id:string;path:string;previous:string}){
+  const binding=await read<SavedSource>(bindingKey(item.id))
+  if(binding?.root.kind!=='managed'||binding.root.name!==item.previous)throw Error('关联已变化，请重新扫描')
+  await api('project-disk',{action:'rebind',...item})
+  await rememberSource(item.id,{kind:'managed',name:item.path,id:item.id},-1)
+  window.dispatchEvent(new Event('coach-projects-discovered'))
 }
 
 export const markdownKey=(id:string)=>'studio:markdown:'+id

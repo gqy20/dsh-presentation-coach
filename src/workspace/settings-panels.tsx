@@ -1,7 +1,7 @@
 import {CloudPanel,stages} from './CloudPanel'
 import {Icon} from '../studio/Tools'
 import {pickDirectory} from './directory-picker'
-import {migrateProjects,unlinkedCount} from '../studio/managed'
+import {discoverProjects,migrateProjects,rebindProject,unlinkedCount} from '../studio/managed'
 import {useEffect,useState} from 'react'
 import {Button,IconClockOutlineRegular} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {footerOf,footers,pageFonts,paragraphGaps,themes,type Deck} from '../studio/model'
@@ -13,7 +13,6 @@ import {renderer} from '../studio/renderer'
 import {homepage} from '../../package.json'
 import {configure,settings as archiveSettings,syncRecords} from './archive'
 import {cleanRecordingObjects,recordingUsage} from './recordings'
-import {discoverProjects} from '../studio/managed'
 import {assetUsage,cleanAssets,read} from './storage'
 import {api} from './transport'
 import {Feedback,useConfirmation} from './progress'
@@ -127,6 +126,8 @@ export function StorageSettings({clearCache,disabled}:ProjectControls){
       if(!(e instanceof DOMException&&e.name==='AbortError'))setError('无法打开文件夹，请手动输入路径')
     }finally{setBusy(false);setOperation('')}
   }
+  const [output,setOutput]=useState('')
+  const [moved,setMoved]=useState<Awaited<ReturnType<typeof discoverProjects>>['moved']>([])
   const [original,setOriginal]=useState('')
   const [operation,setOperation]=useState('')
   const [scope,setScope]=useState('off')
@@ -144,6 +145,7 @@ export function StorageSettings({clearCache,disabled}:ProjectControls){
     try{
       if(action==='scan'||action==='migrate'){
         const projects=await discoverProjects()
+        setMoved(projects.moved)
         const stats=await syncRecords(action==='migrate')
         measure()
         confirm({text:'新增 '+projects.added+' 个项目、'+stats.added+' 场试讲，待检查 '+(stats.failed+projects.blocked)+' 项'})
@@ -155,8 +157,8 @@ export function StorageSettings({clearCache,disabled}:ProjectControls){
     }catch(e){setError(e instanceof Error?e.message:'试讲归档失败')}
     finally{setOperation('');setBusy(false)}
   }
-  useEffect(()=>{void api('project-disk',{action:'settings'}).then(({path})=>{
-    setOriginal(path);setRoot(path)
+  useEffect(()=>{void api('project-disk',{action:'settings'}).then(({path,output})=>{
+    setOutput(output??'');setOriginal(path);setRoot(path)
   }).catch(()=>setError('无法读取默认目录'))},[])
   async function manage(migrate:boolean){
     setBusy(true);setError('');setOperation(migrate?'正在迁移项目':'正在保存目录')
@@ -207,6 +209,19 @@ export function StorageSettings({clearCache,disabled}:ProjectControls){
     </div>
     {unlinked>0&&<div className="storage-line"><span>未关联项目 · {unlinked}</span>
       <button type="button" disabled={unavailable} title="复制到项目目录并保留原稿" onClick={()=>void manage(true)}>复制到此目录</button></div>}
+    {moved.map(item=><div key={item.id} className="storage-line"><span>原目录 {item.previous}<br/>新目录 {item.path}</span>
+      <button disabled={unavailable} onClick={async()=>{
+        setBusy(true)
+        try{await rebindProject(item);setMoved(list=>list.filter(row=>row.id!==item.id));confirm({text:'请重新打开项目核对源稿'})}
+        catch(e){setError(e instanceof Error?e.message:'关联失败')}finally{setBusy(false)}
+      }}>确认换目录</button></div>)}
+    <label className="draft-preference" title={output||'仅影响新生成的文件，已有文件保留原位'}>历史与导出仅存本机
+      <input type="checkbox" role="switch" disabled={unavailable} checked={!!output} onChange={async event=>{
+        setBusy(true)
+        try{const result=await api('project-disk',{action:'artifacts',localOnly:event.target.checked});setOutput(result.output??'')}
+        catch{setError('无法保存存储设置')}finally{setBusy(false)}
+      }}/></label>
+    {output&&<small>{output}</small>}
     <CloudPanel root={original} disabled={unavailable} scope={scope}/>
     <div className="storage-line">
       <strong>试讲同步</strong>

@@ -30,6 +30,7 @@ import {
   heading,continuation,checkpoint,changePage,markdown,maxPages
 } from './model'
 import { layout, draftPlanner } from './layout'
+import {trimFigure} from './figure-trim'
 import {reconcile,repairs} from './reconcile'
 import { PageOutline } from './PageOutline'
 import { Preview } from './Preview'
@@ -325,7 +326,7 @@ type EditorProps=Props & {
 function Editor({list,folder,source,detach,session,autoApply,settings,settingsOpen,openSettings,feedbackEnabled,p:initial,initial:position,report,revisionLine,clearRevision,link,onClose,onRehearse,busy,picker,onSaved,run,blocked,feedbackProps}:EditorProps){
   const bodyId=useId()
   const state=useProjectDraft(initial,folder,onSaved,link,position)
-  const {p,set,current,persisted,id,select,queue,confirmation,setConfirmation,applied,undo,remember,redo,forward,
+  const {p,set,current,persisted,id,select,queue,confirmation,setConfirmation,applied,history,undo,remember,redo,forward,
     saveStatus,saveError,pendingSave,fail,conflict,choices,pick,settle,change,flush,
     directory,folderName,branch,showBranch,incoming,reviewDirectory,syncDraft,syncError}=state
   const fields=useRef<HTMLDivElement>(null)
@@ -571,14 +572,6 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
     const pages=next.draft.pages.filter(page=>!page.hidden)
     if(!pages.length)throw Error('请至少显示一页再试讲')
     await onRehearse({...next.draft,pages},{...bind(next),pages:pages.map(page=>page.id)})
-  }
-  function history(back:boolean){
-    const from=back?undo:redo, target=from[0]
-    if(!target)return
-    if(back){remember(from.slice(1));forward([draft,...redo])}
-    else{forward(from.slice(1));remember([draft,...undo])}
-    change({...p,draft:target},false)
-    if(!target.pages.some(t=>t.id===id))go(target.pages[Math.min(idx,target.pages.length-1)].id)
   }
   const notesHeading=<span className="draft-notes-head">讲稿
     <small title="预计时长 / 计划时长" data-over={noteSeconds(page)>page.seconds}>
@@ -858,6 +851,12 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
                   {draft.assets?.[image.ref]&&<img src={draft.assets[image.ref].data} alt={'图 '+(index+1)}/>}
                   <InputFile label={'替换图 '+(index+1)} accept="image/png,image/jpeg,image/svg+xml" onPick={files=>void run(()=>addFigures(files,index))}/>
                   {index>0&&<button onClick={()=>{const next=figures.slice();next.splice(index,1);next.splice(index-1,0,image);setFigures(next)}}>前移</button>}
+                  {page.course?.kind.startsWith('figure-')&&draft.assets?.[image.ref]&&<button title="按可见内容裁剪，保留原图" onClick={event=>{
+                    const img=event.currentTarget.parentElement?.querySelector('img')
+                    const frame=img&&trimFigure(img)
+                    if(frame)modify(frame)
+                    else setConfirmation({text:'没有可裁剪的白边'})
+                  }}>去白边</button>}
                   <button onClick={()=>modify({x:50,y:50,scale:100,zoom:undefined,zoomY:undefined})}>重置</button>
                   <button onClick={()=>setFigures(figures.filter((_,at)=>at!==index))}>移除</button>
                 </div>
