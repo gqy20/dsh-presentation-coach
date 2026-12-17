@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os'
 import {randomUUID,createHash} from 'node:crypto'
 const out=await build({entryPoints:['src/workspace/cloud.ts'],platform:'node',bundle:true,write:false,format:'esm'})
 const {cloudSync}=await import('data:text/javascript;base64,'+Buffer.from(out.outputFiles[0].contents).toString('base64'))
-async function setup(t){
+async function setup(t,missingParent=false){
   const home=await mkdtemp(join(tmpdir(),'coach-dav-'))
   t.after(()=>rm(home,{force:true,recursive:true}))
   const remote=new Map(),calls=[]
@@ -18,6 +18,8 @@ async function setup(t){
     calls.push(method)
     if(rate)return new Response('',{status:429})
     if(headers.Authorization!=='Basic '+Buffer.from('a@test.com:secret').toString('base64'))return new Response('',{status:401})
+    if(missingParent&&!rev&&method==='GET')return new Response('',{status:409})
+    if(missingParent&&!rev&&method==='PROPFIND'&&!url.endsWith('/dav/'))return new Response('',{status:404})
     if(method==='PROPFIND')return new Response('',{status:207})
     if(method==='MKCOL')return new Response('',{status:201})
     if(method==='GET')return remote.has(url)?new Response(remote.get(url),{headers:{etag:'"'+rev+'"'}}):new Response('',{status:404})
@@ -119,4 +121,23 @@ test('DAV shares portable reports and decisions, skips recordings and rejects co
   assert.deepEqual(JSON.parse(await readFile(join(b.root,'rehearsals','reports',id+'.json'))),report)
   assert.deepEqual(await readdir(join(b.root,'rehearsals','reviews')),[event+'.json'])
   assert.ok([...remote.values()].every(b=>!b.toString().includes('private audio')))
+})
+
+test('Nutstore 409 on missing parent checks folder first and persists a redacted trace on failure',async t=>{
+  const {device,calls,rate}=await setup(t,true)
+  const a=await device('a')
+  await a.run({...a.connect,action:'connect'})
+  calls.length=0
+  const events=[]
+  const result=await a.run({action:'sync',root:a.root,preferences:'{"rules":"private"}'},(message,data)=>events.push({message,...data}))
+  assert.deepEqual(calls.slice(0,4),['GET','PROPFIND','MKCOL','MKCOL'])
+  assert.equal(result.summary.uploaded,1)
+  assert.ok(events.every(e=>e.traceId===result.summary.traceId))
+  assert.doesNotMatch(JSON.stringify(events),/secret|private|a@test|Authorization/)
+  rate()
+  await assert.rejects(a.sync(),/繁忙/)
+  const {failure}=await a.run({action:'status'})
+  assert.equal(failure.http,429)
+  assert.equal(failure.stage,'index-read')
+  assert.ok(failure.retryAt>Date.now())
 })

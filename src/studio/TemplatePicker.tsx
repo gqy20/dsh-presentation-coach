@@ -1,4 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
+import {Icon} from './Tools'
 import {createDeck} from './batch'
 import {empty,type Deck} from './model'
 import {headerModes,defenseFields,type Defense} from './design'
@@ -59,7 +60,7 @@ export function TemplateSettings({draft,edit}:{draft:Deck;edit?:(diff:Partial<De
   const updateDefense=(patch:Defense)=>edit?.({design:{...design,defense:{...defense,...patch}}})
   const label=templates.find(t=>t.id===design.template)?.name??(design.template?'个人模板':'未选择')
   return <>
-    <div className="coach-setting-row"><span>设计模板</span><button type="button" aria-label="切换模板" onClick={()=>show(true)}>{label} · 切换</button></div>
+    <div className="coach-setting-row"><span>设计模板</span><button type="button" aria-label="切换模板" title="切换模板" onClick={()=>show(true)}>{label} <Icon name="edit" size={15}/></button></div>
     {open&&<TemplatePicker draft={draft} close={()=>show(false)} apply={deck=>{edit?.(deck);show(false);status('')}}/>}
     {defense&&<>
       {Object.entries(defenseFields).map(([key,label])=>{
@@ -78,8 +79,10 @@ export function TemplateSettings({draft,edit}:{draft:Deck;edit?:(diff:Partial<De
       {(['logo','background'] as const).map(role=>{
         const title=role==='logo'?(defense?'学校 Logo':'课程 Logo'):(defense?'答辩装饰图':'封面与章节背景')
         return <div className="coach-setting-row" key={role}><span>{title}</span>
-          {brand[role]&&<button type="button" onClick={()=>{const next={...brand};delete next[role];edit?.(changeBrand(draft,next))}}>移除</button>}
-          <button type="button" onClick={e=>(e.currentTarget.nextElementSibling as HTMLInputElement).click()}>{brand[role]?'替换':'添加'}</button>
+          <div className="coach-image-tools">
+          {brand[role]&&<button type="button" aria-label={'移除'+title} title={'移除'+title} onClick={()=>{const next={...brand};delete next[role];edit?.(changeBrand(draft,next))}}><Icon name="trash"/></button>}
+          <button type="button" aria-label={(brand[role]?'替换':'添加')+title} title={(brand[role]?'替换':'添加')+title}
+            onClick={e=>(e.currentTarget.nextElementSibling as HTMLInputElement).click()}><Icon name={brand[role]?'reflow':'add'} size={18}/></button>
           <input hidden type="file" accept="image/png,image/jpeg,image/svg+xml" aria-label={title} onChange={async e=>{
             const file=e.target.files?.[0];e.target.value=''
             if(!file)return
@@ -89,19 +92,20 @@ export function TemplateSettings({draft,edit}:{draft:Deck;edit?:(diff:Partial<De
               edit?.(changeBrand(draft,{...brand,[role]:ref},{[ref]:pic}));status('')
             }catch(err){status((err as Error).message)}
           }}/>
+          </div>
         </div>
       })}
     </>}
-    <label>设计规则<textarea aria-label="项目设计规则" rows={4} maxLength={1800} value={rules}
-      placeholder="用于当前项目的版式、用字与强调偏好" onChange={e=>write(e.target.value)} onBlur={()=>{if(rules!==(design.designRules??''))edit?.({design:{...design,designRules:rules}})}}/></label>
-    <div className="coach-setting-row"><input aria-label="个人模板名称" placeholder="个人模板名称" maxLength={36} value={name} onChange={e=>{setName(e.target.value);status('')}}/>
+    <label className="coach-design-rules">设计规则<textarea aria-label="项目设计规则" rows={2} maxLength={1800} value={rules}
+      placeholder="例如：标题左对齐，结论加粗" onChange={e=>write(e.target.value)} onBlur={()=>{if(rules!==(design.designRules??''))edit?.({design:{...design,designRules:rules}})}}/></label>
+    <div className="coach-setting-row coach-save-template"><input aria-label="个人模板名称" placeholder="个人模板名称" maxLength={36} value={name} onChange={e=>{setName(e.target.value);status('')}}/>
       <button type="button" disabled={!name.trim()} onClick={()=>{
         try{
           const saved=personalTemplate(draft,name),list=readPersonal()
           if([...templates,...list].some(t=>t.name===saved.name))throw Error('模板名已存在')
           storePersonal([...list,saved]);setName('');status('已保存到本机')
         }catch(e){status((e as Error).message)}
-      }}>另存为模板</button></div>
+      }}><Icon name="save" size={15}/>另存为模板</button></div>
     {message&&<small role="status">{message}</small>}
   </>
 }

@@ -8,6 +8,7 @@
  */
 import { createHash } from 'node:crypto'
 import { appendFile, mkdir, readdir, rename, rm, stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { redactSecrets } from './redact.mjs'
 
@@ -51,7 +52,7 @@ function sanitize(value, threshold, depth = 0) {
 }
 
 export function createLogger({
-  home = () => process.env.DSH_HOME,
+  home = () => process.env.DSH_HOME || join(homedir(), '.dsh'),
   level = process.env.COACH_LOG_LEVEL ?? 'info',
   maxBytes = MAX_BYTES,
   retentionDays = 7,
@@ -150,7 +151,6 @@ export function createLogger({
   }
 
   function write(levelName, category, message, fields) {
-    if (!home()) return
     if (LEVELS[levelName] < threshold) return
     scheduleSweep()
     const at = now()
@@ -164,6 +164,11 @@ export function createLogger({
     recent.unshift({
       at: entry.at, level: entry.level, category: entry.category,
       operation: performance ? entry.operation : undefined,
+      ...(category==='sync'&&{
+        stage:typeof entry.stage==='string'&&/^[a-z-]{1,32}$/.test(entry.stage)?entry.stage:undefined,
+        method:['GET','PUT','PROPFIND','MKCOL'].includes(entry.method)?entry.method:undefined,
+        ...Object.fromEntries(['http','uploaded','downloaded','reused','conflicts','retryAt','bytes'].filter(k=>Number.isFinite(entry[k])).map(k=>[k,entry[k]]))
+      }),
       action: ['recorded','rejected','rate limited','started','stopped','completed','failed','ready','finished','forbidden',
         'creation acknowledged','export acknowledged','batch acknowledged','candidate submitted','turn linked','tool rejected',
         'tool failed','tool completed','request failed','context read','pre-step skipped','selection image unavailable','focus'].includes(entry.message) ? entry.message : undefined,
@@ -174,7 +179,8 @@ export function createLogger({
       code: typeof entry.code==='string' && /^[A-Z][A-Z0-9_]{1,47}$/.test(entry.code) ? entry.code : undefined,
       page: Number.isInteger(entry.page) ? entry.page : undefined,
     })
-    if (recent.length > 40) recent.pop()
+    if (recent.length > 120) recent.pop()
+    if (!home()) return
     const line = JSON.stringify(entry) + '\n'
     const bytes = Buffer.byteLength(line)
     queue = queue

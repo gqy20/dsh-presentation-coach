@@ -1,5 +1,7 @@
-import {CloudPanel} from './CloudPanel'
-import {migrateProjects} from '../studio/managed'
+import {CloudPanel,stages} from './CloudPanel'
+import {Icon} from '../studio/Tools'
+import {pickDirectory} from './directory-picker'
+import {migrateProjects,unlinkedCount} from '../studio/managed'
 import {useEffect,useState} from 'react'
 import {Button,IconClockOutlineRegular} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {footerOf,footers,pageFonts,paragraphGaps,themes,type Deck} from '../studio/model'
@@ -12,7 +14,7 @@ import {homepage} from '../../package.json'
 import {configure,settings as archiveSettings,syncRecords} from './archive'
 import {cleanRecordingObjects,recordingUsage} from './recordings'
 import {discoverProjects} from '../studio/managed'
-import {assetUsage,cleanAssets} from './storage'
+import {assetUsage,cleanAssets,read} from './storage'
 import {api} from './transport'
 import {Feedback,useConfirmation} from './progress'
 import {promptMeta} from './definitions'
@@ -50,6 +52,7 @@ export function ProjectSettings({draft,edit,openEditor,disabled,folder,branch,re
     <div className="coach-setting-row"><strong>{draft.name}</strong><small>{draft.pages.length} 页</small></div>
     <fieldset disabled={!edit||disabled}>
       <TemplateSettings draft={draft} edit={edit}/>
+      <h4>主题与排版</h4>
       <label className="coach-setting-row">主题<select value={draft.theme} onChange={event=>edit?.({theme:event.target.value as Deck['theme']})}>
         {Object.entries(themes).map(([id,name])=><option key={id} value={id}>{name}</option>)}
       </select></label>
@@ -112,11 +115,26 @@ export function ProjectSettings({draft,edit,openEditor,disabled,folder,branch,re
 
 export function StorageSettings({clearCache,disabled}:ProjectControls){
   const [root,setRoot]=useState('')
+  const [unlinked,count]=useState(0)
+  const [hasRecords,setHasRecords]=useState(false)
+  useEffect(()=>{void unlinkedCount().then(count).catch(()=>setError('无法读取本机项目'))},[])
+  async function browse(){
+    setBusy(true);setError('');setOperation('选择项目目录')
+    try{
+      const path=await pickDirectory()
+      if(path)setRoot(path)
+    }catch(e){
+      if(!(e instanceof DOMException&&e.name==='AbortError'))setError('无法打开文件夹，请手动输入路径')
+    }finally{setBusy(false);setOperation('')}
+  }
   const [original,setOriginal]=useState('')
   const [operation,setOperation]=useState('')
   const [scope,setScope]=useState('off')
   const [recordings,setRecordings]=useState<Awaited<ReturnType<typeof recordingUsage>>>()
-  function measure(){void recordingUsage().then(setRecordings).catch(()=>setError('无法统计录音'))}
+  function measure(){
+    void recordingUsage().then(setRecordings).catch(()=>setError('无法统计录音'))
+    void read<unknown[]>('reports').then(rows=>setHasRecords(!!rows?.length)).catch(()=>setError('无法读取试讲记录'))
+  }
   useEffect(()=>{
     measure()
     void archiveSettings().then(s=>setScope(s.enabled?s.audio?'audio':'text':'off')).catch(()=>setError('无法读取试讲配置'))
@@ -143,10 +161,10 @@ export function StorageSettings({clearCache,disabled}:ProjectControls){
   async function manage(migrate:boolean){
     setBusy(true);setError('');setOperation(migrate?'正在迁移项目':'正在保存目录')
     try{
-      if(migrate)confirm({text:await migrateProjects()})
+      if(migrate){confirm({text:await migrateProjects()});count(await unlinkedCount())}
       else{
         const {path}=await api('project-disk',{action:'configure',path:root.trim()})
-        setOriginal(path);setRoot(path);confirm({text:'已更新默认目录，已有项目位置不变'})
+        setOriginal(path);setRoot(path);confirm({text:'已保存，现有项目位置不变'})
       }
     }catch(e){setError(e instanceof Error?e.message:'项目操作失败')}
     finally{setBusy(false);setOperation('')}
@@ -167,35 +185,57 @@ export function StorageSettings({clearCache,disabled}:ProjectControls){
     }catch(error){setError(error instanceof Error?error.message:'清理失败')}
     finally{setBusy(false)}
   }
-  return <section className="coach-def-body">
-    <div className="coach-setting-row"><label htmlFor="coach-default-root">默认项目目录</label>
-      <input id="coach-default-root" style={{flex:1,minWidth:0}} value={root} title={root} disabled={busy||disabled} onChange={e=>setRoot(e.target.value)}/>
-      <Button disabled={disabled||busy||!root.trim()||root===original} onClick={()=>void manage(false)}>保存</Button></div>
-    <div className="coach-setting-row"><span>本机项目<small>仅复制未关联的稿件，保留原稿。</small></span>
-      <Button disabled={disabled||busy||!original||root!==original} onClick={()=>void manage(true)}>复制到这里</Button></div>
-    <CloudPanel root={original} disabled={disabled||busy||!original||root!==original} scope={scope}/>
-    <div className="coach-setting-row"><span>试讲同步<small>含课件、讲稿、发言和追问。共享录音需 FFmpeg。</small></span>
-      <select aria-label="试讲同步" disabled={busy||disabled||!original||root!==original} value={scope} onChange={e=>void records(e.target.value)}>
-        <option value="off">仅本机</option><option value="text">复盘记录</option><option value="audio">复盘记录与录音</option>
-      </select></div>
-    <div className="coach-setting-row"><span>历史试讲<small>保留原记录，按上方设置处理所有已结束的试讲。</small></span>
-      <Button disabled={busy||disabled||!original||root!==original} onClick={()=>void records('scan')}>扫描目录</Button>
-      <Button disabled={busy||disabled||!original||root!==original} onClick={()=>void records('migrate')}>{scope==='off'?'本机归档':'归档并共享'}</Button></div>
-    {recordings&&<div className="coach-setting-row">试讲占用<small>材料 {(recordings.files/1048576).toFixed(1)} · 录音 {(recordings.audio/1048576).toFixed(1)} MiB{recordings.partial>0&&' · 未合并 '+(recordings.partial/1048576).toFixed(1)+' MiB'}</small></div>}
-    <div className="coach-setting-row">项目素材<small>{usage?usage.count+' 份 · 约 '+(usage.bytes/1048576).toFixed(2)+' MiB':'—'}</small></div>
-    <div className="coach-setting-row"><span>释放空间<small>保留原稿、历史版本和试讲材料。</small></span>
-      <Button disabled={disabled||busy} onClick={()=>void clean()}>{clearCache?'清理缓存与未引用素材':'清理未引用素材'}</Button></div>
+  const locked=busy||disabled
+  const changed=root!==original
+  const unavailable=locked||!original||changed
+  const sizes=[['项目素材',usage?.bytes??0],['试讲材料',recordings?.files??0],['录音',recordings?.audio??0],['未合并',recordings?.partial??0]] as const
+  const total=sizes.reduce((sum,[,bytes])=>sum+bytes,0)
+  const size=(bytes:number)=>bytes<104858?Math.ceil(bytes/1024)+' KiB':(bytes/1048576).toFixed(1)+' MiB'
+  return <section className="coach-def-body coach-storage">
+    <div className="storage-head">
+      <label htmlFor="coach-default-root">项目目录</label>
+      <button type="button" disabled={unavailable} title="扫描项目与试讲记录" aria-label="扫描目录" onClick={()=>void records('scan')}><Icon name="reflow"/></button>
+    </div>
+    <div className="storage-path">
+      <input id="coach-default-root" value={root} title={root} placeholder="输入本机路径" disabled={locked}
+        onKeyDown={e=>{if(e.nativeEvent.isComposing)return
+          if(e.key==='Enter'&&changed&&root.trim()){e.preventDefault();void manage(false)}
+          if(e.key==='Escape'&&changed){e.stopPropagation();setRoot(original)}
+        }} onChange={e=>setRoot(e.target.value)}/>
+      <button type="button" disabled={locked} aria-label="选择文件夹" title="选择文件夹" onClick={()=>void browse()}><Icon name="file" size={19}/></button>
+      {changed&&<button type="button" disabled={locked||!root.trim()} aria-label="保存项目目录" title="保存项目目录" onClick={()=>void manage(false)}><Icon name="save" size={18}/></button>}
+    </div>
+    {unlinked>0&&<div className="storage-line"><span>未关联项目 · {unlinked}</span>
+      <button type="button" disabled={unavailable} title="复制到项目目录并保留原稿" onClick={()=>void manage(true)}>复制到此目录</button></div>}
+    <CloudPanel root={original} disabled={unavailable} scope={scope}/>
+    <div className="storage-line">
+      <strong>试讲同步</strong>
+      <div role="group" aria-label="试讲同步" className="storage-modes">
+        {([['off','仅本机'],['text','复盘记录'],['audio','含录音']] as const).map(([id,label])=>
+          <button type="button" key={id} disabled={unavailable} aria-pressed={scope===id} title={id==='audio'?'复盘记录和录音，压缩需要 FFmpeg':id==='text'?'含课件、讲稿、发言和追问':label}
+            onClick={()=>void records(id)}>{label}</button>)}
+      </div>
+    </div>
+    {hasRecords&&<div className="storage-line"><span>历史试讲</span>
+      <button type="button" disabled={unavailable} title="保留本机原记录" onClick={()=>void records('migrate')}>{scope==='off'?'全部归档':'归档并共享全部'}</button></div>}
+    <div className="storage-head"><strong>{total?'本机占用约 '+size(total):'本机存储'}</strong>
+      <button type="button" disabled={locked} title="保留原稿、历史版本与试讲材料" onClick={()=>void clean()}>{clearCache?'清理缓存和闲置素材':'清理闲置素材'}</button></div>
+    {usage&&recordings&&total>0&&<div className="storage-usage">
+      {total>0&&<div className="storage-meter" aria-hidden="true">{sizes.map(([label,bytes])=><i key={label} style={{flex:bytes}}/>)}</div>}
+      <div>{sizes.map(([label,bytes])=><small hidden={!bytes} key={label}>{label} {size(bytes)}</small>)}</div>
+    </div>}
     <Feedback progress={busy?operation||'正在清理':''} error={error} dismiss={()=>setError('')} result={notice?.text}/>
   </section>
 }
 
-type EventRow={at:string;level:string;category:string;action?:string;operation?:string;durationMs?:number;success?:boolean;requestId?:string;traceId?:string;code?:string;page?:number}
+type EventRow={stage?:string;http?:number;uploaded?:number;downloaded?:number;reused?:number;conflicts?:number;at:string;level:string;category:string;action?:string;operation?:string;durationMs?:number;success?:boolean;requestId?:string;traceId?:string;code?:string;page?:number}
 type Snapshot={level:string;events:EventRow[];metrics:EventRow[];platform:string;arch?:string;node:string}
 const platforms:Record<string,string>={win32:'Windows',darwin:'macOS',linux:'Linux'}
 const levels:Record<string,string>={info:'信息',warn:'警告',error:'错误',debug:'调试'}
 const views={
   perf:['性能记录','暂无性能记录'],
   host:['运行日志','暂无运行日志'],
+  sync:['云端同步','本次运行暂无同步记录'],
   feedback:['反馈记录','近期暂无反馈'],
 } as const
 const names:Record<string,string>={recorded:'已记录',rejected:'已拒绝','rate limited':'已限流',started:'启动',stopped:'停止',completed:'完成',failed:'失败',ready:'就绪',finished:'结束',forbidden:'禁止访问',import:'导入',preview:'预览',save:'保存',batch:'批量修改',layout:'排版',formula:'公式',
@@ -209,6 +249,7 @@ export function Diagnostics({about}:{about:boolean}){
   const [refresh,reload]=useState(0)
   const [loading,setLoading]=useState(true)
   const [filter,setFilter]=useState<keyof typeof views>('perf')
+  const [trace,findTrace]=useState('')
   const metrics=filter==='perf'
   const [copyState,setCopyState]=useState('')
   useEffect(()=>{
@@ -223,7 +264,7 @@ export function Diagnostics({about}:{about:boolean}){
     api('diagnostics').then(data=>{if(active)setSnapshot(data)}).catch(()=>{if(active)setFailed(true)}).finally(()=>{if(active)setLoading(false)})
     return ()=>{active=false}
   },[refresh])
-  const rows=metrics?snapshot?.metrics:filter==='feedback'?snapshot?.events.filter(row=>row.category==='feedback'):snapshot?.events
+  const rows=metrics?snapshot?.metrics:filter==='sync'?snapshot?.events.filter(r=>r.category==='sync'&&(!trace||r.traceId?.startsWith(trace.trim().toLowerCase()))):filter==='feedback'?snapshot?.events.filter(row=>row.category==='feedback'):snapshot?.events
   async function copyDiagnostics(){
     try{
       await navigator.clipboard.writeText(JSON.stringify({pluginVersion:renderer.version,build:renderer.build,promptVersion:promptMeta.version,
@@ -247,18 +288,21 @@ export function Diagnostics({about}:{about:boolean}){
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 5v6h-6M20 11a8 8 0 1 0-1.6 6"/></svg>
         </button>
       </div>
+      {filter==='sync'&&<label className="coach-setting-row">同步 ID<input placeholder="输入开头几位" value={trace} onChange={e=>findTrace(e.target.value)}/></label>}
       {!failed&&<div className="coach-log-content" aria-busy={loading}>
         {rows?.length?<>
           <div className="coach-log-meta" role="status" title={snapshot&&`日志级别：${levels[snapshot.level]??snapshot.level}`}>本次运行 · 最近 {rows.length} 条<button type="button" disabled={loading} onClick={copyDiagnostics}>{copyState||'复制诊断'}</button></div>
           <ul>{rows.map((row,index)=>{
-            const operation=row.operation??row.category
+            const operation=row.stage?stages[row.stage]??row.stage:row.operation??row.category
             const status=row.success===undefined?row.level:row.success?'success':'error'
             const action=row.action&&names[row.action]
             const result=row.success===undefined?(row.level==='info'?'':levels[row.level]??row.level):row.success?'成功':'失败'
-            const showAction=action&&action!==result&&!(row.success===true&&row.action==='completed')
+            const showAction=row.action!=='finished'&&action&&action!==result&&!(row.success===true&&row.action==='completed')
             return <li key={index} title={[row.traceId,row.requestId!==row.traceId&&row.requestId].filter(Boolean).join(' · ')}>
               <time dateTime={row.at}>{new Date(row.at).toLocaleTimeString('zh-CN',{hour12:false})}</time>
-              <span>{showAction&&operation==='studio'?action:<>{names[operation]??operation}{showAction&&' · '+action}</>}{row.code&&<small> · {row.page&&`第 ${row.page} 页 · `}{row.code}</small>}</span>
+              <span>{showAction&&operation==='studio'?action:<>{names[operation]??operation}{showAction&&' · '+action}</>}{row.http&&!row.code&&' · '+row.http}
+                {row.stage&&<small> · {row.traceId?.slice(0,8)}{row.uploaded!==undefined&&' · 上传 '+row.uploaded+' 下载 '+row.downloaded+' 复用 '+row.reused}{!!row.conflicts&&' · 冲突 '+row.conflicts}</small>}
+                {row.code&&<small> · {row.page&&`第 ${row.page} 页 · `}{row.code}</small>}</span>
               <span className="coach-log-duration">{row.durationMs!==undefined&&(row.durationMs>=1000?(row.durationMs/1000).toFixed(2)+' s':Math.round(row.durationMs)+' ms')}</span>
               <span data-status={result?status:undefined}>{result}</span>
             </li>

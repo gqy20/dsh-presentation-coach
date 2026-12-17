@@ -1,6 +1,6 @@
 # 日志与排障
 
-「设置 → 日志与诊断」展示本次宿主运行中最近 40 条性能记录和 40 条运行日志。反馈记录从运行日志筛选，点击刷新更新，悬停记录可查看请求 ID（如有）。摘要不含原始消息、文稿、路径和错误堆栈；历史追溯仍使用下方文件和命令。
+「设置 → 日志与诊断」展示本次宿主运行中最近 120 条性能记录和 120 条运行日志。反馈记录从运行日志筛选，点击刷新更新，悬停记录可查看请求 ID（如有）。摘要不含原始消息、文稿、路径和错误堆栈；历史追溯仍使用下方文件和命令。
 
 插件将排障、性能、过程记录和反馈分开保存。
 
@@ -15,7 +15,7 @@
 
 ## 开启与级别
 
-默认级别为 `info`，写入 `<DSH_HOME>/talk-lab/logs/`。`DSH_HOME` 未设置时不写文件，也不创建目录。
+默认级别为 `info`，写入 `<DSH_HOME>/talk-lab/logs/`。`DSH_HOME` 未设置时使用用户主目录下的 .dsh。
 
 ```text
 COACH_LOG_LEVEL=debug   # 最详细，含错误堆栈和路由完成事件
@@ -114,7 +114,7 @@ pnpm run logs:show -- --home <DSH_HOME> --since 2026-12-14T00:00:00.000Z --json
 pnpm run logs:tail -- --home <DSH_HOME> --category speech --follow
 ```
 
-- `--home` 指定宿主目录；不传时使用 `DSH_HOME`，再回退到当前目录。
+- `--home` 指定宿主目录；不传时使用 `DSH_HOME`，再回退到用户主目录下的 .dsh。
 - `--level` 最低级别，`--category` 按分类子串过滤，`--since` 按 ISO 时间过滤。
 - `--last` 限制输出行数，默认 100；会跨天、跨轮转文件取最近的匹配行。
 - `--full` 不截断长字段；`--json` 原样输出 JSONL，便于 `jq` 处理。
@@ -124,7 +124,7 @@ pnpm run logs:tail -- --home <DSH_HOME> --category speech --follow
 
 | 现象 | 先看什么 |
 |---|---|
-| 没有日志文件 | 确认 `DSH_HOME` 已设置；默认 `info`，可临时用 `debug` |
+| 没有日志文件 | 检查默认目录和写权限；默认 `info`，可临时用 `debug` |
 | 录音一直未就绪 | `category=speech` 的 `started`、`ready`、`failed`；核对千问 Key 与额度 |
 | 追问为空或研读失败 | `category=question` / `research` 的 `completed` 或 `route` 错误；核对 DSH 默认模型 |
 | 导入课件失败 | `category=import` 与 `route`；确认 Windows 桌面版 PowerPoint 可用 |
@@ -138,3 +138,9 @@ pnpm run logs:tail -- --home <DSH_HOME> --category speech --follow
 - 浏览器「过程」标签是讲者看到的审计轨迹，随报告存入 IndexedDB；宿主日志是排障副本，不回写报告。
 - 运行时反馈是模型主动提交的问题线索，按不可信数据处理；分诊流程见 [FEEDBACK.md](FEEDBACK.md)。
 - 规则、钩子和引文检查的展示与运行同源，修改规则后新事件使用新快照，旧记录不回写。
+
+## 坚果云同步
+
+在「日志与诊断」选择「云端同步」，输入同步 ID 的前几位筛选，复制诊断仅包含筛选结果。完整记录用 `pnpm logs:show --category sync --trace <完整ID>` 查询。每次同步复用宿主请求 ID，记录阶段、HTTP 方法、状态码、耗时和对象计数，不记邮箱、密码、URL、文件名或内容。
+
+首次读取索引可能返回 409。仅当目录检查返回 404 且本机没有历史基线时才初始化。写入 409 或 412 时保留双方，429 或 503 时遵循等待时间。最近失败阶段、错误码、同步 ID 和重试时间保存在本机 cloud 状态文件中，成功后清除失败标记。

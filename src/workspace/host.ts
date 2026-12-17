@@ -287,8 +287,10 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
       }
       if(op==='cloud'){
         const input=JSON.parse((await body(req,8*1024*1024)).toString())
-        const result=await cloud(input)
-        if(input.action==='sync')reqLog.info('sync','completed',{durationMs:Date.now()-started})
+        const result=await cloud(input,(message,fields)=>{
+          if(message==='failed')reqLog.warn('sync',message,fields)
+          else reqLog.info('sync',message,fields)
+        },requestId)
         json(result);return
       }
       if(op==='archive'||op==='compress-recording'){

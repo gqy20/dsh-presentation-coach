@@ -77,11 +77,12 @@ test('低于阈值的日志不写盘，Error 堆栈只在 debug 级别保留', a
   assert.equal(lines[0].error.stack, undefined)
 })
 
-test('未设置 DSH_HOME 时只丢弃文件写入，不影响调用方', async () => {
+test('显式关闭磁盘写入时仍保留内存诊断', async () => {
   const logger = createLogger({ home: () => undefined, level: 'debug', consoleErrors: false })
   logger.info('test', 'dropped')
   await logger.flush()
   assert.equal(logger.path(), undefined)
+  assert.equal(logger.recent()[0].category,"test")
   await logger.close()
 })
 

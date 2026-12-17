@@ -34,12 +34,20 @@ export async function findBinding(file:FileSystemFileHandle){
   }
 }
 
+async function linked(id:string){
+  return !!(await read(bindingKey(id))||await read(markdownKey(id)))
+}
+export async function unlinkedCount(){
+  const items=await projects()
+  return (await Promise.all(items.map(p=>linked(p.id)))).filter(value=>!value).length
+}
+
 export async function migrateProjects(){
   let migrated=0,skipped=0
   const failed:string[]=[]
   for(const {id,name} of await projects()){
     try{
-      if(await read(bindingKey(id))||await read(markdownKey(id))){skipped++;continue}
+      if(await linked(id)){skipped++;continue}
       const project=await getProject(id)
       await manageProject(project)
       window.dispatchEvent(new CustomEvent('coach-source-linked',{detail:id}))

@@ -14,7 +14,9 @@ const missing=(e:unknown)=>(e as NodeJS.ErrnoException).code==='ENOENT'
 type Credentials={resolve(key:string):Promise<{value:string}|undefined>;set(key:string,value:string):Promise<void>;unset(key:string):Promise<void>}
 type Config={account:string;password:string;folder:string;root:string;personal:boolean;auto:boolean}
 type Input={action:string;account?:string;password?:string;folder?:string;root?:string;personal?:boolean;auto?:boolean;preferences?:string}
-type State={staged?:Record<string,number>;heads:Record<string,string>;last?:number;upload:number;download:number;size:number;conflicts:string[]}
+type Failure={at:number;traceId:string;stage:string;code:string;http?:number;retryAt?:number}
+type Log=(message:string,fields:Record<string,unknown>)=>void
+type State={summary?:{traceId:string;uploaded:number;downloaded:number;reused:number;durationMs:number};failure?:Failure;staged?:Record<string,number>;heads:Record<string,string>;last?:number;upload:number;download:number;size:number;conflicts:string[]}
 type Index={version:1;heads:Record<string,string>;objects:Record<string,number>}
 const empty=():State=>({heads:{},upload:0,download:0,size:0,conflicts:[]})
 const projectKey=(s:string)=>s.startsWith('project/')&&uuid.test(s.slice(8))
@@ -88,7 +90,10 @@ export function cloudSync(credentials:Credentials,location:()=>Promise<string>,s
   let busy=false
   let retryAt=0
   const calls:number[]=[]
-  async function run(input:Input){
+  async function run(input:Input,emit:Log,traceId:string){
+    const started=Date.now()
+    let stage='prepare',http:number|undefined,uploaded=0,downloaded=0,reused=0
+    const log=(message:string,fields:Record<string,unknown>={})=>emit(message,{traceId,stage,...fields})
     const root=await location()
     const saved=(await credentials.resolve(ref))?.value
     let old:Config|undefined
@@ -105,9 +110,10 @@ export function cloudSync(credentials:Credentials,location:()=>Promise<string>,s
     const path=join(storage,sha(JSON.stringify([root,account,folder]))+'.json')
     let state=empty()
     try{state=JSON.parse((await file(path,16*1024*1024)).toString())}catch(e){if(!missing(e))throw e}
+    retryAt=Math.max(retryAt,state.failure?.retryAt??0)
     const checkpoint=async()=>atomic(path,Buffer.from(JSON.stringify(state)))
     const status=()=>({connected:!!old&&old.root===root,account,folder,auto:config.auto,personal:config.personal,
-      last:state.last,upload:state.upload,download:state.download,size:state.size,conflicts:state.conflicts,retryAt})
+      summary:state.summary,failure:state.failure,last:state.last,upload:state.upload,download:state.download,size:state.size,conflicts:state.conflicts,retryAt})
     if(input.action==='status')return old&&old.root!==root?
       {connected:false,account:'',folder:'',auto:false,personal:false,...empty(),busy}: {...status(),busy}
     if(busy)throw Error('正在同步，请稍后再试')
@@ -122,6 +128,10 @@ export function cloudSync(credentials:Credentials,location:()=>Promise<string>,s
     busy=true
     const url=base+encodeURIComponent(folder)+'/'
     async function dav(method:string,endpoint:string,body?:Buffer,headers:Record<string,string>={}){
+      const before=Date.now()
+      stage=method==='PROPFIND'?(endpoint===base?'auth':'folder-check'):method==='MKCOL'?'folder-create':
+        endpoint.endsWith('coach-v1.json')?(method==='GET'?'index-read':'index-write'):(method==='GET'?'file-read':'file-write')
+      http=undefined
       if(Date.now()<retryAt)throw Error('坚果云请求过于频繁，请稍后重试')
       while(calls.length&&calls[0]<Date.now()-1800000)calls.shift()
       if(calls.length>=540){retryAt=calls[0]+1800000;throw Error('本轮请求已达上限，稍后继续')}
@@ -131,7 +141,18 @@ export function cloudSync(credentials:Credentials,location:()=>Promise<string>,s
         res=await request(endpoint,{method,redirect:'error',signal:AbortSignal.timeout(90000),
           headers:{Authorization:'Basic '+Buffer.from(account+':'+password).toString('base64'),...headers},
           body:body?new Uint8Array(body):undefined})
-      }catch{throw Error('无法连接坚果云，请检查网络后重试')}
+      }catch(e){
+        const cause=(e as {cause?:{code?:string}})?.cause?.code
+        const code=cause&&/^[A-Z_0-9]{2,40}$/.test(cause)?cause:'NETWORK'
+        log('failed',{method,code,durationMs:Date.now()-before})
+        throw Error('无法连接坚果云，请检查网络后重试')
+      }
+      http=res.status
+      log('finished',{method,http,bytes:body?.length,durationMs:Date.now()-before})
+      if(method==='GET'&&endpoint.endsWith('coach-v1.json')&&http===409){
+        await res.body?.cancel()
+        return res
+      }
       if(body)state.upload+=body.length
       if(!res.ok&&res.status!==404&&!(method==='MKCOL'&&res.status===405)){
         await res.body?.cancel()
@@ -159,11 +180,14 @@ export function cloudSync(credentials:Credentials,location:()=>Promise<string>,s
       return Buffer.concat(parts)
     }
     try{
+      stage=input.action==='sync'?'sync':'auth'
+      log('started',{operation:input.action})
       if(input.action!=='sync'){
         const result=await dav('PROPFIND',base,undefined,{Depth:'0'})
         if(result.status!==207)throw Error('坚果云未返回有效的 WebDAV 响应')
-        if(input.action==='test')return {tested:true}
+        if(input.action==='test'){log('completed',{success:true});return {tested:true}}
         try{await credentials.set(ref,JSON.stringify(config))}catch{throw Error('无法保存坚果云凭据，请检查 DSH 凭据服务')}
+        log('completed',{success:true})
         return {...status(),connected:true}
       }
       await directory(storage,true)
@@ -171,7 +195,13 @@ export function cloudSync(credentials:Credentials,location:()=>Promise<string>,s
       const indexURL=url+'coach-v1.json'
       const head=await dav('GET',indexURL)
       const etag=head.headers.get('etag')
-      const first=head.status===404
+      let first=head.status===404
+      if(head.status===409){
+        // Nutstore returns 409 for a missing parent, not just for concurrent writes.
+        const folderStatus=await dav('PROPFIND',url,undefined,{Depth:'0'})
+        if(folderStatus.status!==404){stage='index-read';http=409;throw Error(conflict)}
+        first=true
+      }
       if(first&&Object.keys(state.heads).length)throw Error('找不到原来的云端索引，已暂停同步')
       if(!first&&(!etag||etag.startsWith('W/')))throw Error('云端缺少版本标记，已暂停同步')
       const idx:Index=first?{version:1,heads:{},objects:{}}:indexOf(await download(head,16*1024*1024))
@@ -181,6 +211,7 @@ export function cloudSync(credentials:Credentials,location:()=>Promise<string>,s
           if(res.status===404)throw Error('无法创建云端目录')
         }
       }
+      stage='scan';http=undefined
       const opts=await scope()
       if(await location()!==root)throw Error('本机目录已改变，请重新连接')
       const local=new Map<string,{path:string;bytes:Buffer}>()
@@ -217,14 +248,16 @@ export function cloudSync(credentials:Credentials,location:()=>Promise<string>,s
         if(!Object.hasOwn(idx.objects,key)){
           const res=await dav('PUT',url+'objects/'+key,bytes)
           if(!res.ok)throw Error('云端素材目录不存在')
+          uploaded++
           idx.objects[key]=bytes.length
           ;(state.staged??={})[key]=bytes.length
-        }
+        }else reused++
         return key
       }
       async function fetchObject(key:string,max=limit){
         if(!hash.test(key)||!Object.hasOwn(idx.objects,key)||idx.objects[key]>max)throw Error('云端对象信息无效')
         const data=await download(await dav('GET',url+'objects/'+key),idx.objects[key])
+        downloaded++
         if(sha(data)!==key)throw Error('下载校验失败，未替换本机文件')
         return data
       }
@@ -297,8 +330,17 @@ export function cloudSync(credentials:Credentials,location:()=>Promise<string>,s
       state.heads=next
       state.size=Object.values(idx.objects).reduce((n,size)=>n+size,0)
       state.last=Date.now()
+      state.summary={traceId,uploaded,downloaded,reused,durationMs:Date.now()-started}
+      delete state.failure
+      stage='sync'
+      log('completed',{uploaded,downloaded,reused,conflicts:state.conflicts.length,durationMs:Date.now()-started,success:!state.conflicts.length})
       return {...status(),preferences}
     }catch(e){
+      if(http&&http<400)http=undefined
+      const code=retryAt>Date.now()?'RATE_LIMIT':http&&http>=400?'HTTP_'+http:stage==='scan'?'LOCAL_FILES':e instanceof SyntaxError?'INVALID_JSON':'SYNC_FAILED'
+      const failure={at:Date.now(),traceId,stage,code,http,retryAt:retryAt>Date.now()?retryAt:undefined}
+      if(input.action==='sync')state.failure=failure
+      log('failed',{...failure,success:false,uploaded,downloaded,reused,durationMs:Date.now()-started})
       if(e instanceof SyntaxError)throw Error('源稿或云端索引格式不正确，已暂停同步')
       throw e
     }finally{
@@ -306,10 +348,10 @@ export function cloudSync(credentials:Credentials,location:()=>Promise<string>,s
     }
   }
   let pending=false
-  return async(input:Input)=>{
-    if(input.action==='status')return run(input)
+  return async(input:Input,emit:Log=()=>{},traceId:string=randomUUID())=>{
+    if(input.action==='status')return run(input,emit,traceId)
     if(pending)throw Error('正在同步，请稍后再试')
     pending=true
-    try{return await run(input)}finally{pending=false}
+    try{return await run(input,emit,traceId)}finally{pending=false}
   }
 }

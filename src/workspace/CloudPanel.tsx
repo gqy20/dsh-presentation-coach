@@ -1,3 +1,4 @@
+import {Icon} from '../studio/Tools'
 import {useEffect,useState} from 'react'
 import {api} from './transport'
 import {read,save} from './storage'
@@ -5,7 +6,8 @@ import {readPersonal,parsePersonal,storePersonal} from '../studio/templates'
 import {discoverProjects} from '../studio/managed'
 import {syncRecords} from './archive'
 
-type Status={connected:boolean;account:string;folder:string;auto:boolean;personal:boolean;last?:number;upload:number;download:number;size:number;conflicts:string[]}
+export const stages:Record<string,string>={auth:'验证账号',sync:'云端同步',scan:'检查本机文件','folder-check':'检查云端目录','folder-create':'创建云端目录','index-read':'读取索引','index-write':'保存索引','file-read':'下载文件','file-write':'上传文件'}
+type Status={summary?:{traceId:string;uploaded:number;downloaded:number;reused:number;durationMs:number};failure?:{at:number;stage:string;traceId:string;code:string};retryAt?:number;busy?:boolean;connected:boolean;account:string;folder:string;auto:boolean;personal:boolean;last?:number;upload:number;download:number;size:number;conflicts:string[]}
 const status=():Promise<Status>=>api('cloud',{action:'status'})
 const mib=(n:number)=>n<1000000?Math.ceil(n/1000)+' KB':(n/1000000).toFixed(1)+' MB'
 async function profile(){
@@ -41,7 +43,7 @@ export function useCloudSync(locked:boolean,warn:(message:string)=>void){
       if(!alive||document.hidden||current)return
       try{
         const s=await status()
-        if(!alive||!s.connected||!s.auto||Date.now()-(s.last??0)<240000)return
+        if(!alive||!s.connected||!s.auto||s.busy||Date.now()<(s.retryAt??0)||Date.now()-(s.failure?.at??s.last??0)<240000)return
         const {path}=await api('project-disk',{action:'settings'})
         if(!alive)return
         const result=await sync(path,s)
@@ -55,12 +57,13 @@ export function useCloudSync(locked:boolean,warn:(message:string)=>void){
 }
 export function CloudPanel({root,disabled,scope}:{root:string;disabled:boolean;scope:string}){
   const [state,set]=useState<Status>()
+  const [visible,reveal]=useState(false)
   const [account,user]=useState(''),[password,secret]=useState(''),[folder,dir]=useState('PresentationCoach')
   const [auto,periodic]=useState(false),[personal,include]=useState(false)
   const [busy,wait]=useState(false),[error,fail]=useState(''),[message,notice]=useState('')
   useEffect(()=>{
     let live=true
-    secret('');set(undefined);fail('');notice('')
+    secret('');reveal(false);set(undefined);fail('');notice('')
     void status().then(s=>{
       if(!live)return
       set(s);user(s.account??'');dir(s.folder||'PresentationCoach');periodic(!!s.auto);include(!!s.personal)
@@ -77,8 +80,10 @@ export function CloudPanel({root,disabled,scope}:{root:string;disabled:boolean;s
     periodic(nextAuto);include(nextPersonal)
   }
   const options=<>
-    <button title={auto?'每 5 分钟同步，点击关闭':'点击开启每 5 分钟同步'} aria-pressed={auto} disabled={disabled||busy} onClick={()=>void change(!auto,personal)}>自动同步</button>
-    <button aria-pressed={personal} disabled={disabled||busy} onClick={()=>void change(auto,!personal)}>模板与追问规则</button>
+    <label className="draft-preference" title="工作区空闲时每 5 分钟同步">自动同步
+      <input type="checkbox" role="switch" checked={auto} disabled={disabled||busy} onChange={()=>void change(!auto,personal)}/></label>
+    <label className="draft-preference" title="同步个人模板与试讲追问规则">模板与规则
+      <input type="checkbox" role="switch" checked={personal} disabled={disabled||busy} onChange={()=>void change(auto,!personal)}/></label>
   </>
   async function run(action:string){
     fail('');notice('');wait(true)
@@ -94,31 +99,39 @@ export function CloudPanel({root,disabled,scope}:{root:string;disabled:boolean;s
       }else{
         const result=await api('cloud',{action,root,account,password,folder,auto,personal})
         if(result.tested)notice('账号验证成功，未上传文件')
-        else{set(result);secret('');notice('已连接')}
+        else{set(result);secret('');reveal(false)}
       }
-    }catch(e){fail(e instanceof Error?e.message:'请检查网络和应用密码')}
+    }catch(e){
+      if(action==='sync')await status().then(set).catch(()=>{})
+      fail(e instanceof Error?e.message:'请检查网络和应用密码')
+    }
     finally{wait(false)}
   }
   const ready=account.trim()&&password&&folder.trim()
   const locked=disabled||busy
+  const failure=state?.failure
+  const retry=state?.retryAt&&state.retryAt>Date.now()?new Date(state.retryAt).toLocaleTimeString():undefined
   return <section aria-label="坚果云" className="coach-cloud">
-    <div className="cloud-head"><strong>坚果云</strong>
-      <span className="cloud-state" data-tone={error||state?.conflicts?.length?'warn':state?.connected?'ok':'idle'}>
-        {busy?'处理中':error?'需要检查':state?.conflicts?.length?'有冲突':state?.connected?'已连接':'未连接'}</span>
-      {state?.connected?<button disabled={locked} onClick={()=>void run('disconnect')}>断开连接</button>:
+    <div className="cloud-head"><Icon name="cloud" size={20}/><strong>坚果云</strong>
+      <span className="cloud-state" data-tone={busy?'busy':error||failure?'error':state?.conflicts?.length?'warn':state?.connected?'ok':'idle'}>
+        {busy?(state?.connected?'同步中':'验证中'):error||failure?'需要检查':state?.conflicts?.length?'有冲突':state?.connected?(state.last?'已同步':'已连接'):'未连接'}</span>
+      {state?.connected?<button disabled={locked} onClick={()=>void run('disconnect')}>断开</button>:
         <a href="https://help.jianguoyun.com/?p=2064" target="_blank" rel="noreferrer">获取应用密码</a>}
     </div>
     {state?.connected?<div className="cloud-linked">
-      <div>{state.account} · /{state.folder}</div>
+      <div>{state.account.replace(/^(.).*(@.*)$/,'$1***$2')} · /{state.folder}</div>
       <small>{state.last?'上次同步 '+new Date(state.last).toLocaleString():'尚未同步'} · {state.auto?'每 5 分钟同步':'手动同步'}</small>
+      {failure&&<p role="alert" title={failure.traceId}>{stages[failure.stage]??'同步'}失败 · {failure.code} · {failure.traceId.slice(0,8)}{retry&&'，请在 '+retry+' 后重试'}</p>}
+      {state.summary&&!failure&&<small title={state.summary.traceId}>上次上传 {state.summary.uploaded} · 下载 {state.summary.downloaded} · 复用 {state.summary.reused} · {(state.summary.durationMs/1000).toFixed(1)} 秒</small>}
       {!!state.last&&<small>项目库 {mib(state.size)}　累计上传 {mib(state.upload)}　下载 {mib(state.download)}</small>}
       {!!state.conflicts.length&&<p role="alert">两端都有修改，已保留双方。请核对 {state.conflicts.map(k=>k==='preferences'?'模板与规则':k.split('/')[1]?.slice(0,8)).join('、')}</p>}
-      <div className="cloud-actions">{options}<button className="cloud-primary" disabled={locked} onClick={()=>void run('sync')}>立即同步</button></div>
+      <div className="cloud-actions">{options}<button className="cloud-primary" disabled={locked} onClick={()=>void run('sync')}>{failure?'重试':'立即同步'}</button></div>
     </div>:<>
       <div className="cloud-fields">
-        <label>邮箱<input placeholder="坚果云账号" type="email" autoComplete="off" value={account} disabled={locked} onChange={e=>user(e.target.value)}/></label>
-        <label>应用密码<input type="password" autoComplete="new-password" placeholder="请勿使用登录密码" value={password} disabled={locked} onChange={e=>secret(e.target.value)}/></label>
-        <label>云端文件夹<input value={folder} disabled={locked} onChange={e=>dir(e.target.value)}/></label>
+        <label><Icon name="mail"/><input placeholder="坚果云邮箱" aria-label="坚果云邮箱" type="email" autoComplete="off" value={account} disabled={locked} onChange={e=>user(e.target.value)}/></label>
+        <label><Icon name="key"/><input type={visible?'text':'password'} aria-label="应用密码" autoComplete="new-password" placeholder="应用密码" value={password} disabled={locked} onChange={e=>secret(e.target.value)}/>
+          <button type="button" aria-label={visible?'隐藏密码':'显示密码'} aria-pressed={visible} disabled={locked} onClick={()=>reveal(!visible)}><Icon name={visible?'hidden':'shown'}/></button></label>
+        <label title="云端文件夹"><Icon name="file"/><input aria-label="云端文件夹" placeholder="云端文件夹" value={folder} disabled={locked} onChange={e=>dir(e.target.value)}/></label>
       </div>
       <div className="cloud-actions">
         {options}
@@ -128,7 +141,7 @@ export function CloudPanel({root,disabled,scope}:{root:string;disabled:boolean;s
         </div>
       </div>
     </>}
-    <small>同步所有托管项目{scope==='off'?'，不含试讲':scope==='audio'?'、复盘记录和录音':'和复盘记录'}。{!state?.connected&&'已用同步盘则无需连接。'}</small>
+    <small>同步目录内全部项目{scope==='off'?'，不含试讲':scope==='audio'?'、复盘记录和录音':'和复盘记录'}。{!state?.connected&&'已用同步盘时无需连接。'}</small>
     {error?<p role="alert">{error}</p>:message&&<small role="status">{message}</small>}
   </section>
 }

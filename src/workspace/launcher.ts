@@ -1,3 +1,4 @@
+import {registerPicker,type PickerScope} from './directory-picker'
 import { Hint, type Session } from '../studio/Conversation'
 import { createElement, useMemo } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -21,7 +22,8 @@ function PanelIcon() {
 /** DSH owns navigation and the main panel. Keep the running report across panel switches. */
 type Runtime={
   slots:Slots
-  inject?(names:string[], setup:(scope:PanelScope)=>void):unknown
+  inject?(names:['uiWorkspace'],setup:(scope:PickerScope)=>void):unknown
+  inject?(names:['sessionPanelActivities'],setup:(scope:PanelScope)=>void):unknown
   effect(setup:()=>()=>void):void
   sidebarRightTabs:{register(def:Record<string,unknown>):()=>void}
   sidebarRight:{openTabIn(sessionId:string,kind:string):void}
@@ -61,6 +63,7 @@ export function apply(ctx:Runtime) {
   const add=<P,>(name:string,options:Record<string,unknown>,view:React.ComponentType<P>)=>{
     ctx.effect(()=>ctx.slots.inject(name,()=>ctx.slots.register({name,...options},view)))
   }
+  ctx.inject?.(['uiWorkspace'],registerPicker)
   const title=()=> 'PPT 制作'
   const feed=activityFeed(id=>ctx.sidebarRight.openTabIn(id,panel))
   // The session panel may be absent or arrive after the main client has mounted.
