@@ -1,3 +1,4 @@
+import {CloudPanel} from './CloudPanel'
 import {migrateProjects} from '../studio/managed'
 import {useEffect,useState} from 'react'
 import {Button,IconClockOutlineRegular} from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -8,6 +9,9 @@ import {westernFonts,codeFonts} from '../studio/mixed-fonts'
 import {bulletShapes,directions,type Design} from '../studio/design'
 import {renderer} from '../studio/renderer'
 import {homepage} from '../../package.json'
+import {configure,settings as archiveSettings,syncRecords} from './archive'
+import {cleanRecordingObjects,recordingUsage} from './recordings'
+import {discoverProjects} from '../studio/managed'
 import {assetUsage,cleanAssets} from './storage'
 import {api} from './transport'
 import {Feedback,useConfirmation} from './progress'
@@ -110,6 +114,29 @@ export function StorageSettings({clearCache,disabled}:ProjectControls){
   const [root,setRoot]=useState('')
   const [original,setOriginal]=useState('')
   const [operation,setOperation]=useState('')
+  const [scope,setScope]=useState('off')
+  const [recordings,setRecordings]=useState<Awaited<ReturnType<typeof recordingUsage>>>()
+  function measure(){void recordingUsage().then(setRecordings).catch(()=>setError('无法统计录音'))}
+  useEffect(()=>{
+    measure()
+    void archiveSettings().then(s=>setScope(s.enabled?s.audio?'audio':'text':'off')).catch(()=>setError('无法读取试讲配置'))
+  },[original])
+  async function records(action:string){
+    setBusy(true);setError('');setOperation('正在检查文件')
+    try{
+      if(action==='scan'||action==='migrate'){
+        const projects=await discoverProjects()
+        const stats=await syncRecords(action==='migrate')
+        measure()
+        confirm({text:'新增 '+projects.added+' 个项目、'+stats.added+' 场试讲，待检查 '+(stats.failed+projects.blocked)+' 项'})
+      }else{
+        await configure(original,action!=='off',action==='audio')
+        setScope(action)
+        confirm({text:action==='off'?'已停止共享，已有文件保留':'已更新试讲同步设置'})
+      }
+    }catch(e){setError(e instanceof Error?e.message:'试讲归档失败')}
+    finally{setOperation('');setBusy(false)}
+  }
   useEffect(()=>{void api('project-disk',{action:'settings'}).then(({path})=>{
     setOriginal(path);setRoot(path)
   }).catch(()=>setError('无法读取默认目录'))},[])
@@ -132,7 +159,8 @@ export function StorageSettings({clearCache,disabled}:ProjectControls){
   async function clean(){
     setBusy(true);setError('')
     try{
-      const count=await cleanAssets()
+      const count=await cleanAssets()+await cleanRecordingObjects()
+      measure()
       clearCache?.()
       confirm({text:'已清理 '+count+' 份未引用素材'+(clearCache?'，已清空导出缓存':'')})
       setUsage(await assetUsage())
@@ -143,10 +171,19 @@ export function StorageSettings({clearCache,disabled}:ProjectControls){
     <div className="coach-setting-row"><label htmlFor="coach-default-root">默认项目目录</label>
       <input id="coach-default-root" style={{flex:1,minWidth:0}} value={root} title={root} disabled={busy||disabled} onChange={e=>setRoot(e.target.value)}/>
       <Button disabled={disabled||busy||!root.trim()||root===original} onClick={()=>void manage(false)}>保存</Button></div>
-    <div className="coach-setting-row"><span>迁移本机项目<small>仅复制未关联的当前稿，保留本机原稿和版本。</small></span>
-      <Button disabled={disabled||busy||!original||root!==original} onClick={()=>void manage(true)}>迁移到默认目录</Button></div>
-    <div className="coach-setting-row">本机项目素材<small>{usage?usage.count+' 份 · 约 '+(usage.bytes/1048576).toFixed(2)+' MiB':'—'}</small></div>
-    <div className="coach-setting-row"><span>仅清理插件存储<small>保留源稿目录和所有版本引用的素材。</small></span>
+    <div className="coach-setting-row"><span>本机项目<small>仅复制未关联的稿件，保留原稿。</small></span>
+      <Button disabled={disabled||busy||!original||root!==original} onClick={()=>void manage(true)}>复制到这里</Button></div>
+    <CloudPanel root={original} disabled={disabled||busy||!original||root!==original} scope={scope}/>
+    <div className="coach-setting-row"><span>试讲同步<small>含课件、讲稿、发言和追问。共享录音需 FFmpeg。</small></span>
+      <select aria-label="试讲同步" disabled={busy||disabled||!original||root!==original} value={scope} onChange={e=>void records(e.target.value)}>
+        <option value="off">仅本机</option><option value="text">复盘记录</option><option value="audio">复盘记录与录音</option>
+      </select></div>
+    <div className="coach-setting-row"><span>历史试讲<small>保留原记录，按上方设置处理所有已结束的试讲。</small></span>
+      <Button disabled={busy||disabled||!original||root!==original} onClick={()=>void records('scan')}>扫描目录</Button>
+      <Button disabled={busy||disabled||!original||root!==original} onClick={()=>void records('migrate')}>{scope==='off'?'本机归档':'归档并共享'}</Button></div>
+    {recordings&&<div className="coach-setting-row">试讲占用<small>材料 {(recordings.files/1048576).toFixed(1)} · 录音 {(recordings.audio/1048576).toFixed(1)} MiB{recordings.partial>0&&' · 未合并 '+(recordings.partial/1048576).toFixed(1)+' MiB'}</small></div>}
+    <div className="coach-setting-row">项目素材<small>{usage?usage.count+' 份 · 约 '+(usage.bytes/1048576).toFixed(2)+' MiB':'—'}</small></div>
+    <div className="coach-setting-row"><span>释放空间<small>保留原稿、历史版本和试讲材料。</small></span>
       <Button disabled={disabled||busy} onClick={()=>void clean()}>{clearCache?'清理缓存与未引用素材':'清理未引用素材'}</Button></div>
     <Feedback progress={busy?operation||'正在清理':''} error={error} dismiss={()=>setError('')} result={notice?.text}/>
   </section>
@@ -200,7 +237,7 @@ export function Diagnostics({about}:{about:boolean}){
       <div className="coach-setting-row">构建<small>{renderer.build}</small></div>
       <div className="coach-setting-row">提示词<small title={promptMeta.hash}>v{promptMeta.version} · {promptMeta.hash.slice(0,12)}</small></div>
       {snapshot&&<div className="coach-setting-row">宿主环境<small>{platforms[snapshot.platform]??snapshot.platform} {snapshot.arch} · Node {snapshot.node}</small></div>}
-      <div className="coach-setting-row">项目地址<a href={homepage} target="_blank" rel="noreferrer">GitHub ↗</a></div>
+      <div className="coach-setting-row">项目地址<a href={homepage} target="_blank" rel="noreferrer">GitHub</a></div>
     </>:<>
       <div className="coach-log-tools">
         <div className="coach-rule-tabs" role="group" aria-label="诊断类型">

@@ -131,7 +131,7 @@ flowchart LR
 
 ### 试讲录音 → 字幕 → 追问
 
-录音期间约每 15 秒尝试保存 WAV 与报告，`interrupted` 标记在正常结束时清除。异常中断后可回听最后一次成功保存的录音。
+录音期间每约 5 秒将新增 PCM 按序提交，结束后在同一事务内写 WAV 并移除分块。中途回听按需合并，识别断开时保留本机录音。`interrupted` 标记在正常结束时清除。异常中断后可回听最后一次成功保存的录音。
 
 1. 浏览器 `capture.js`（AudioWorklet）采集 16 kHz 单声道 PCM，`transport.ts` 按真实速率 POST 到宿主；同一份 PCM 在浏览器拼 WAV 留档。
 2. 宿主打开千问 realtime WebSocket（`qwen-audio-3.0-realtime-plus`，转写 `gummy-realtime-v1`），凭据取自 DSH 凭据服务或 `QIANWEN_API_KEY`/`DASHSCOPE_API_KEY`，只发千问域名，不回传、不落日志。
@@ -170,7 +170,8 @@ SelectionLayer 生成选区，Conversation 在输入框旁显示引用。宿主�
 | `studio:index` / `studio:project:<id>` | 项目列表与项目全量（草稿+版本），`library.ts` 用 revision 乐观锁单事务写入 |
 | `studio:pending:<id>` | 未提交草稿日志：编辑即写入、提交成功即清除，崩溃后据此找回；冲突合并以三方比对（基底=最后提交稿）自动采纳单方修改 |
 | `reports` / `<报告id>` | 试讲索引与 `Report`（原话、追问、研读、trace、绑定） |
-| `<id>:deck` `:audio` `:snapshot` `:notes` `:original` `:reference` | 原课件、录音 WAV、材料规则快照（SHA-256）、讲稿、文献原件 |
+| `<id>:deck` `:audio` `:snapshot` `:notes` `:original` `:reference` | 材料引用或旧文件、录音、材料规则快照（SHA-256）、讲稿、文献原件 |
+| rehearsal:object:哈希 / pcm:场次:序号 | 试讲材料按内容去重，未合并的音频片段可恢复 |
 | `followup-rule` | 讲者对本场追问规则的补充 |
 
 宿主磁盘 `<DSH_HOME>/talk-lab/` 保存 `rules.json`（规则覆盖）、`refs/`（文献提取文本）、`feedback/`（运行时反馈收件箱）、`feedback-state.json`（分诊状态）、`logs/`（宿主 JSONL 日志）、报告 JSON 与录音，供跨窗口与旧版本回听。重开报告复验快照 SHA-256，失败仍可回听。
@@ -182,3 +183,18 @@ SelectionLayer 生成选区，Conversation 在输入框旁显示引用。宿主�
 - `tests/workspace.mjs` `desktop.mjs` `outline.mjs`：playwright-core 驱动的真实界面检查，需要运行中的 DSH，不在 CI 默认执行。
 - `scripts/check-install.mjs`：对解包后的 tgz 校验必需资源、入口可加载、样式一致与文件白名单（清单见 `scripts/package-files.mjs`）。
 - CI（`.github/workflows/release.yml`）：`pnpm run check` + 从根 `CHANGELOG.md` 生成发布说明 + 打包试装 + 哈希；发布前按标签重新生成说明并逐字节比对。
+
+## 试讲归档协议 v1
+
+- recordings.ts 用单个 IndexedDB 事务创建报告、材料引用和索引。archive.ts 在录音结束且分析空闲后写出，archive-disk.ts 将本机和共享目录分开。旧文件可直接读取，批量归档不清除旧数据。
+- reports/ 按场次 UUID 保存清单与报告，objects/ 按 SHA-256 存储附件。tracks/ 指向 audio/，晚到的音轨可在下次扫描时补入。附件先写，清单最后写。共享目录无独立文献或模型轨迹，仅投影可复盘字段。完整本机快照恢复时校验材料哈希。
+- reviews/ 中每次操作使用新 UUID。对同一追问按毫秒时间和事件 ID 排序，按最新状态重建，设备时钟偏差可能影响顺序。已归档报告不覆盖。磁盘写入依赖本机文件系统硬链接支持。
+- pnpm test:recordings 使用 Chrome、模拟麦克风、两个隔离浏览器上下文和 FFmpeg。覆盖识别不可用、片段恢复、材料复用、旧稿归档、同步范围、音轨延迟和追问往返。不会访问个人 DSH 目录或云端。
+
+## 坚果云直连
+
+CloudPanel.tsx 负责配置与空闲调度，cloud.ts 只向坚果云官方 HTTPS WebDAV 端点发送请求，禁用跳转。宿主通过 DSH 凭据服务保存账号、应用密码、目录与选项。目录变化时停止同步。测试连接只对根目录发起 Depth 0 的 PROPFIND，写权限在首次同步时验证。
+
+云端 coach-v1.json 记录清单与内容哈希，objects/ 存放按 SHA-256 命名的对象。先上传对象，再以 If-Match 或 If-None-Match 条件更新索引。读取已有索引需要强 ETag。目录清单直接读取，不依赖 WebDAV 分页枚举。文件下载后校验内容哈希，源稿通过 parseBackup 后方可替换本机文件。冲突保留两端，不传播删除。索引和历史对象尚未自动清理。
+
+本机 talk-lab/cloud/ 按目录与账号隔离同步基线、传输统计与未提交对象记录。实例内每 30 分钟最多 540 次请求，429/503 后等待下次手动或定时同步。测试见 tests/cloud.test.mjs，使用模拟服务，不涉及用户凭据。

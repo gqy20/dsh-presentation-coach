@@ -51,6 +51,7 @@
     "check": "pnpm run prompts:check && pnpm run typecheck && pnpm test",
     "check:examples": "pnpm run build && node scripts/check-examples.mjs",
     "check:desktop": "pnpm run build && node scripts/check-desktop.mjs",
+    "test:recordings": "node tests/recordings-browser.mjs",
     "test:live": "node scripts/check-live.mjs",
     "test:live:report": "node scripts/live-report.mjs",
     "feedback:triage": "node scripts/feedback-triage.mjs",

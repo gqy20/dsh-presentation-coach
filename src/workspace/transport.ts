@@ -10,7 +10,7 @@ export async function api(path: string, data?: unknown) {
 }
 
 // Keep the replay clock identical to the 16 kHz mono PCM sent for recognition.
-function wave(chunks: Blob[], bytes: number, sampleRate: number) {
+export function wave(chunks: Blob[], bytes: number, sampleRate: number) {
   const header = new ArrayBuffer(44)
   const view = new DataView(header)
   function tag(offset: number, value: string) {
@@ -34,16 +34,13 @@ function wave(chunks: Blob[], bytes: number, sampleRate: number) {
 
 type Callbacks = {
   caption: (event: { text: string; final: boolean; begin: number; end: number }) => void
-  liveRecording: (snapshot: () => Blob) => void
-  ready: () => void | Promise<void>; recording: (audio: Blob) => void; stopped: () => void; error: (err: Error) => void
+  pcm: (data: Blob) => void
+  ready: () => void | Promise<void>; stopped: () => Promise<void>; error: (err: Error) => void
 }
 /** Both files and microphones use the same audio clock, PCM encoder and upstream ASR. */
 export async function listen(sample: File | undefined, cb: Callbacks) {
   const context = new AudioContext({ sampleRate: 16000 })
   let stream: MediaStream | undefined, source: AudioNode | undefined
-  const chunks: Blob[] = []
-  let bytes = 0
-  const snapshot = () => wave(chunks, bytes, context.sampleRate)
   let session = '', stopping = false, uploaded = Promise.resolve(), failure: Error | undefined
   const done = () => { stream?.getTracks().forEach(t => t.stop()); void context.close().catch(() => {}) }
   try {
@@ -60,21 +57,30 @@ export async function listen(sample: File | undefined, cb: Callbacks) {
     await context.audioWorklet.addModule('/dsh-presentation-coach/workspace/capture.js')
     const tap = new AudioWorkletNode(context, 'presentation-coach-capture')
     const muted = context.createGain(); muted.gain.value = 0; tap.connect(muted).connect(context.destination)
-    session = (await api('start')).id
+    let offline=false
+    let finishLocal!:()=>void
+    const localStop=new Promise<void>(resolve=>{finishLocal=resolve})
     const route = (op: string) => op + '?id=' + session
-    const deadline = Date.now() + 20000
-    while ((await api(route('events'))).stage !== 'ready') {
-      if (Date.now() > deadline) throw new Error('实时识别启动超时')
-      await pause(150)
+    try{
+      session = (await api('start')).id
+      const deadline = Date.now() + 20000
+      while ((await api(route('events'))).stage !== 'ready') {
+        if (Date.now() > deadline) throw new Error('实时识别启动超时')
+        await pause(150)
+      }
+    }catch(e){
+      if(!stream)throw e
+      offline=true
+      cb.error(new Error('语音识别不可用，继续本机录音'))
     }
     let resolveFlush: () => void
     const flushed = new Promise<void>(r => { resolveFlush = r })
     tap.port.onmessage = e => {
       if (e.data === 'flushed') { resolveFlush(); return }
       if (stream) {
-        chunks.push(new Blob([e.data]))
-        bytes += e.data.byteLength
+        cb.pcm(new Blob([e.data]))
       }
+      if(offline||failure)return
       uploaded = uploaded.then(async () => { if (!failure) await api(route('audio'), e.data.buffer) })
         .catch(err => { failure = err })
     }
@@ -84,6 +90,8 @@ export async function listen(sample: File | undefined, cb: Callbacks) {
       source?.disconnect()
       tap.port.postMessage('flush')
       await flushed
+      finishLocal()
+      if(offline)return
       await uploaded
       try { await api(route('finish')) } catch (err) { failure = err as Error }
     }
@@ -93,21 +101,34 @@ export async function listen(sample: File | undefined, cb: Callbacks) {
       source.connect(context.destination)
       source.onended = () => void stop()
       source.start()
-    } else cb.liveRecording(snapshot)
+    }
     void (async () => {
       let cursor = 0, finishSince = 0
       try {
+        if(offline){await localStop;return}
         while (true) {
           if (failure) throw failure
           const state = await api(route('events') + '&after=' + cursor)
           for (const caption of state.events) cb.caption(caption)
           cursor = state.cursor
-          if (state.stage === 'finished') break
+          if (state.stage === 'finished') {
+            if(stream&&!stopping)throw Error('实时识别提前结束')
+            break
+          }
           if (stopping) { finishSince ||= Date.now(); if (Date.now() - finishSince > 30000) throw new Error('等待定稿超时') }
           await pause(220)
         }
-      } catch (err) { cb.error(err as Error) }
-      finally { if (stream && bytes) cb.recording(snapshot()); done(); cb.stopped() }
+      } catch (err) {
+        offline=true
+        if(stream&&!stopping)cb.error(new Error('语音识别中断，继续本机录音'))
+        else cb.error(err as Error)
+        if(stream)await localStop
+      }
+      finally {
+        if(offline&&session)void api(route('finish')).catch(()=>{})
+        done()
+        await cb.stopped()
+      }
     })()
     return stop
   } catch (e) { if (session) void api('finish?id=' + session).catch(() => {}); done(); throw e }

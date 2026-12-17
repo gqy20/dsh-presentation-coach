@@ -1,3 +1,5 @@
+import {cloudSync} from './cloud'
+import {archiveDisk,compress} from './archive-disk'
 import {projectDisk} from './project-disk'
 import { SlideBridge, type ConversationHost } from '../studio/agent'
 import {CoachError} from '../issues'
@@ -210,6 +212,11 @@ declare const coachBuild:string
 export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:HostLogger=silentLogger) {
   const log = logger
   const disk=projectDisk()
+  const archive=archiveDisk(disk.location)
+  const cloud=cloudSync(ctx.credentials,disk.location,async()=>{
+    const opts=await archive(new URLSearchParams({action:'settings'}),Buffer.alloc(0))
+    return opts as {enabled:boolean;audio:boolean}
+  })
   const bridge=new SlideBridge(logger)
   if(ctx.on && ctx.tools)bridge.install(ctx as Host & ConversationHost)
   const sessions = new Map<string, Recognition>()
@@ -277,6 +284,21 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
           (origin && origin !== 'dsh-app://app' && origin !== 'http://' + req.headers.host && origin !== 'https://' + req.headers.host)) {
         reqLog.warn('route', 'rejected', { reason: 'origin or method' })
         json({ error: '需要从插件工作区操作' }, 403); return
+      }
+      if(op==='cloud'){
+        const input=JSON.parse((await body(req,8*1024*1024)).toString())
+        const result=await cloud(input)
+        if(input.action==='sync')reqLog.info('sync','completed',{durationMs:Date.now()-started})
+        json(result);return
+      }
+      if(op==='archive'||op==='compress-recording'){
+        const bytes=await body(req,256*1024*1024)
+        const result=op==='archive'?await archive(url.searchParams,bytes):await compress(bytes)
+        if(Buffer.isBuffer(result)){
+          res.writeHead(200,{'content-type':'application/octet-stream','cache-control':'no-store','x-coach-request-id':requestId})
+          res.end(result)
+        }else json(result)
+        return
       }
       if(op==='project-disk'){
         const input=JSON.parse((await body(req,128*1024*1024)).toString())
@@ -374,7 +396,7 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
       if (op === 'start') {
         if ([...sessions.values()].filter(s => ['ready','connecting','finishing'].includes(s.stage)).length >= 4) throw new Error('实时录音会话已满')
         const key = await credential(ctx.credentials)
-        if (!key) throw new CoachError('SPEECH_CREDENTIAL_MISSING','请在「设置 → 语音识别」中填写千问 API Key',{next:'stop'})
+        if (!key) throw new CoachError('SPEECH_CREDENTIAL_MISSING','请在语音识别设置中填写千问 API Key',{next:'stop'})
         const s = new Recognition(key.value, reqLog)
         sessions.set(s.id, s)
         reqLog.info('speech', 'started', { session: sessionTag(s.id), model: asrModel, credentialSource: key.source })

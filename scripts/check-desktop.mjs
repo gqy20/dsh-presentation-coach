@@ -464,7 +464,7 @@ try{
   })
   await online()
   await preferences.click()
-  await category('存储管理')
+  await category('存储与同步')
   await settings.getByText('清理缓存与未引用素材',{exact:true}).click()
   await settings.getByText(/已清空导出缓存/).first().waitFor()
   await category('试讲材料')

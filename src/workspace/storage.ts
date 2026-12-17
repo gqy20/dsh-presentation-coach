@@ -26,13 +26,13 @@ export function speechAt(lines:Line[],position:number){
   for(const line of lines)if(line.begin<=position&&(!active||line.begin>=active.begin))active=line
   return active
 }
-export type Report = { studio?:import('../studio/model').Binding; id: string; title: string; lines: Line[]; visits: Visit[]; snapshot?: string; format?: number; interrupted?: boolean }
+export type Report = { portable?:boolean; studio?:import('../studio/model').Binding; id: string; title: string; lines: Line[]; visits: Visit[]; snapshot?: string; format?: number; interrupted?: boolean }
 export function stamp(ms: number) {
   const seconds = Math.floor(ms / 1000)
   return [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, '0')).join(':')
 }
 
-const database = new Promise<IDBDatabase>((resolve, reject) => {
+export const database = new Promise<IDBDatabase>((resolve, reject) => {
   const req = indexedDB.open('presentation-coach-v1', 1)
   req.onupgradeneeded = () => req.result.createObjectStore('local')
   req.onsuccess = () => resolve(req.result)

@@ -51,8 +51,9 @@ async function serialize(dir:string,text:string,id:string){
 const source='slides.studio.json'
 async function snapshot(dir:string,id:string){
   await checked(dir,true)
-  await checked(join(dir,'assets'),true)
   const file=join(dir,source)
+  if((await readdir(dir)).some(n=>n!==source&&/slides.*(?:冲突|conflict).*\.json$/i.test(n)))
+    throw Error('检测到同步冲突副本，已暂停写入')
   await checked(file)
   const raw=await readFile(file,'utf8')
   const deck=JSON.parse(raw)
@@ -64,11 +65,14 @@ async function snapshot(dir:string,id:string){
     if(pic.data.startsWith('data:'))continue
     const match=/^assets\/[\p{L}\d_. -]+\.(png|jpg|svg|mp3|mp4)$/u.exec(pic.data)
     if(!match)throw Error('素材必须位于本项目 assets 目录')
+    await checked(join(dir,'assets'),true)
     const path=join(dir,pic.data)
     const stat=await checked(path)
     total+=4*Math.ceil(stat.size/3)
     if(total>limit)throw Error('源稿及素材超过 40 MiB')
     const bytes=await readFile(path)
+    const named=/^assets\/([a-f0-9]{64})\./.exec(pic.data)
+    if(named&&digest(bytes)!==named[1])throw Error('素材内容与文件名不符')
     hash.update(digest(bytes))
     pic.data='data:'+Object.keys(formats).find(m=>formats[m]===match[1])+';base64,'+bytes.toString('base64')
   }
@@ -87,8 +91,32 @@ export function projectDisk(home=process.env.DSH_HOME||join(homedir(),'.dsh')){
     try{return await readFile(config,'utf8')}catch(e){if(!missing(e))throw e}
     return join(home,'talk-lab','projects')
   }
+  const duplicates=new Set<string>()
+  async function discover(){
+    const root=await location()
+    const results:{id:string;path:string}[]=[]
+    try{await checked(root,true)}catch(e){if(missing(e))return results;throw e}
+    for(const item of await readdir(root,{withFileTypes:true})){
+      if(!item.isDirectory())continue
+      const path=join(root,item.name),file=join(path,source)
+      try{
+        await checked(path,true)
+        await checked(file)
+        const id=JSON.parse(await readFile(file,'utf8')).projectId
+        if(typeof id==='string'&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id))results.push({id,path})
+      }catch{/* A partially downloaded directory is retried on the next scan. */}
+    }
+    duplicates.clear()
+    const ids=new Set<string>()
+    for(const {id} of results){
+      if(ids.has(id))duplicates.add(id)
+      ids.add(id)
+    }
+    return results
+  }
   async function run({action,id,path,text,stamp,format,data}:Request){
     await mkdir(state,{recursive:true})
+    if(action==='discover')return {projects:await discover()}
     if(action==='settings')return {path:await location()}
     if(action==='configure'){
       if(typeof path!=='string'||!isAbsolute(path)||/^[/\\]{2}/.test(path))throw Error('请选择本机已有目录的绝对路径')
@@ -115,6 +143,18 @@ export function projectDisk(home=process.env.DSH_HOME||join(homedir(),'.dsh')){
       const result=await snapshot(dir,id)
       await writeFile(link,dir,{flag:'wx',mode:0o600})
       return {path:dir,stamp:result.stamp}
+    }
+    if(action==='adopt'){
+      const candidates=(await discover()).filter(item=>item.id===id)
+      if(candidates.length!==1)throw Error('项目不存在或有同 ID 副本')
+      const dir=candidates[0].path
+      const current=await snapshot(dir,id)
+      await mkdir(join(dir,'assets'),{recursive:true})
+      await checked(join(dir,'assets'),true)
+      try{await writeFile(link,dir,{flag:'wx',mode:0o600})}catch(e){
+        if((e as NodeJS.ErrnoException).code!=='EEXIST'||await readFile(link,'utf8')!==dir)throw Error('项目已关联其他目录')
+      }
+      return {path:dir,text:current.text,stamp:current.stamp}
     }
     const dir=await readFile(link,'utf8')
     if(action==='read'){
@@ -145,21 +185,25 @@ export function projectDisk(home=process.env.DSH_HOME||join(homedir(),'.dsh')){
       if(!['pdf','pptx'].includes(format)||typeof data!=='string')throw Error('导出格式无效')
       const bytes=Buffer.from(data,'base64')
       if(!bytes.subarray(0,format==='pdf'?5:2).equals(Buffer.from(format==='pdf'?'%PDF-':'PK')))throw Error('导出内容无效')
+      await mkdir(join(dir,'dist'),{recursive:true})
       await checked(join(dir,'dist'),true)
       const file='dist/'+randomUUID()+'.'+format
       await writeFile(join(dir,file),bytes,{flag:'wx'})
       return {file}
     }
     if(action!=='write')throw Error('不支持的项目操作')
+    if((await location())===join(dir,'..')&&duplicates.has(id))
+      throw Error('存在同 ID 的项目副本，已暂停写入')
     const raw=await serialize(dir,text,id)
     if(raw===await readFile(join(dir,source),'utf8')){
       await verify()
       return {text:before.text,stamp}
     }
     const history=join(dir,'.history')
+    await mkdir(history,{recursive:true})
     await checked(history,true)
     const name=Date.now()+'-'+randomUUID()+'.json'
-    await writeFile(join(history,name),before.text,{flag:'wx'})
+    await writeFile(join(history,name),await serialize(dir,before.text,id),{flag:'wx'})
     await atomic(join(dir,source),raw,async()=>{await verify()})
     drop(id)
     const result=await snapshot(dir,id)
@@ -168,7 +212,7 @@ export function projectDisk(home=process.env.DSH_HOME||join(homedir(),'.dsh')){
     return {stamp:result.stamp,text:result.text}
   }
   let pending=Promise.resolve()
-  return {run(input:Request){
+  return {location,run(input:Request){
     const job=pending.then(()=>run(input))
     pending=job.then(()=>{},()=>{})
     return job

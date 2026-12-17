@@ -1,3 +1,7 @@
+import {useCloudSync} from './CloudPanel'
+import {archive,settings as archiveSettings,syncRecords,decision} from './archive'
+import {discoverProjects} from '../studio/managed'
+import {beginReport,recorder,reportAudio,reportFile} from './recordings'
 import { useEffect, useRef, useState } from 'react'
 import {Splitter} from './Splitter'
 import {
@@ -207,7 +211,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
   const [history,setHistory] = useState<{id:string;title:string;date?:number}[]>([]), [audioUrl,setAudioUrl] = useState('')
   const player = useRef<HTMLAudioElement>(null), currentPage = useRef(1), started = useRef(0)
   const report = useRef<Report | undefined>(undefined), stop = useRef<(() => Promise<void>) | undefined>(undefined), deckFile = useRef<File | undefined>(undefined)
-  const liveRecording = useRef<(() => Blob) | undefined>(undefined)
+  const liveRecording = useRef<(() => Promise<Blob>) | undefined>(undefined)
   const previewUrl = useRef<string | undefined>(undefined)
   const [playing, setPlaying] = useState(false)
   const [playback,setPlayback]=useState<Line>()
@@ -240,7 +244,56 @@ export function App({session}:{session?:import('../studio/Conversation').Session
   const operation=loading?'正在准备课件':readingMaterial?'正在读取文献':''
   useSessionWork(session,'talk',operation||(busy?'试讲录音中':jobs?'正在分析发言与核查引文':''))
   const warn = (e: unknown) => setError(e instanceof Error ? e.message : String(e))
-  useEffect(() => { void read<typeof history>('reports').then(h => setHistory(h ?? [])).catch(warn) }, [])
+  useCloudSync(locked||pane==='settings',setError)
+  useEffect(()=>{
+    const refreshRules=()=>{void read<string>('followup-rule').then(value=>setRules(value??defaultRule)).catch(warn)}
+    window.addEventListener('coach-rules-downloaded',refreshRules)
+    return ()=>window.removeEventListener('coach-rules-downloaded',refreshRules)
+  },[])
+  const finished=useRef<string|undefined>(undefined)
+  useEffect(()=>{
+    const reload=()=>{void read<typeof history>('reports').then(h=>setHistory(h??[])).catch(warn)}
+    reload()
+    window.addEventListener('coach-records-changed',reload)
+    return ()=>window.removeEventListener('coach-records-changed',reload)
+  },[])
+  useEffect(()=>{
+    if(locked)return
+    const id=finished.current
+    if(id){
+      const entry=history.find(item=>item.id===id)
+      if(entry){
+        finished.current=undefined
+        void archiveSettings().then(opts=>archive(entry,opts.enabled,opts.audio)).catch(warn)
+      }
+    }
+  },[locked,history])
+  useEffect(()=>{
+    if(locked)return
+    let running=false
+    const scan=async()=>{
+      if(running||document.hidden)return
+      running=true
+      try{
+        const {blocked}=await discoverProjects()
+        if(blocked)warn(Error(blocked+' 个项目未关联，请检查重复 ID 或未同步的素材'))
+        const {failed}=await syncRecords()
+        if(failed)warn(Error(failed+' 项试讲材料尚未完整同步，请稍后重新扫描'))
+        const active=report.current
+        if(active&&!active.interrupted){
+          const next=await read<Report>(active.id)
+          if(next&&report.current===active&&!started.current){
+            for(const line of active.lines)line.resolved=next.lines.find(l=>l.id===line.id)?.resolved
+            setLines([...active.lines])
+          }
+        }
+      }catch(e){warn(e)}
+      finally{running=false}
+    }
+    void scan()
+    window.addEventListener('focus',scan)
+    return ()=>window.removeEventListener('focus',scan)
+  },[locked])
   useEffect(() => () => { if (audioUrl) URL.revokeObjectURL(audioUrl) }, [audioUrl])
   useEffect(() => () => { void pdf?.destroy() }, [pdf])
   async function loadDeck(file: File, displayTitle = file.name, savedNotes?: string[], draft?:Deck) {
@@ -294,7 +347,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
     if(!fromReplay){following.current=false;setPlayback(undefined)}
     if(n===currentPage.current)return
     setPage(n); currentPage.current = n
-    if (started.current && report.current) report.current.visits.push({page:n, at:performance.now()-started.current})
+    if (started.current && report.current) { report.current.visits.push({page:n, at:performance.now()-started.current}); refresh(report.current) }
   }
   function jumpToSlide(number:number){
     flip(number)
@@ -366,9 +419,9 @@ export function App({session}:{session?:import('../studio/Conversation').Session
     followCaption.current=true
     slide.current?.focus({preventScroll:true})
     setCanStop(false); setBusy(true); setError(''); setPartial(''); setStatus('连接千问实时识别…')
-    let spill: ReturnType<typeof setInterval> | undefined
+
     try {
-      if ((await api('speech-status')).source === 'none') {
+      if (file&&(await api('speech-status')).source === 'none') {
         setBusy(false); setStatus(''); setDefinition('speech'); setPane('settings'); return
       }
       const r: Report = { id:crypto.randomUUID(), title, studio, lines:[], visits:[{page:currentPage.current,at:0}], format:reportFormat, interrupted:true }
@@ -377,50 +430,46 @@ export function App({session}:{session?:import('../studio/Conversation').Session
       const files=[{kind:'deck',file:deck},...(raw!==deck?[{kind:'original',file:raw}]:[]),...(ref?[{kind:'reference',file:ref}]:[])]
       const frozen=await snapshot(sourceList(texts,material,/\.pdf$/i.test(materialName)),files,rules,studio)
       r.snapshot=frozen.sha256
-      const keep = (audio: Blob) => { void save(r.id+':audio',audio).catch(warn); setAudioUrl(URL.createObjectURL(audio)) }
-      // Periodically persist the in-flight recording: a crash loses at most one interval.
-      let spilling = false
-      spill = setInterval(() => {
-        const snapshot = liveRecording.current
-        if (!snapshot || spilling) return
-        spilling = true
-        void save(r.id+':audio', snapshot())
-          .then(() => save(r.id, structuredClone(r)))
-          .catch(()=>{}).finally(() => { spilling = false })
-      }, 15000)
+      const capture=recorder(r.id,warn)
       stop.current = await listen(file,{
         ready:async () => {
-          for(const {kind,file} of files) await save(r.id+':'+kind,file)
-          await save(r.id+':snapshot',frozen)
-          if (notes) await save(r.id+':notes',notes)
-          await save(r.id,r)
-          const date=Date.now()
-          const list = [{id:r.id,title:title+' · '+new Date(date).toLocaleString(),date},...history]
-          await save('reports',list)
-          setHistory(list); report.current = r; setLines([]); setAudioUrl(''); setPlaying(false)
-          if (file) keep(file)
+          const list=await beginReport(r,files,frozen,notes,file)
+          setHistory(list); report.current = r; setLines([]); setAudioUrl(file?URL.createObjectURL(file):''); setPlaying(false)
+          if(!file)liveRecording.current=capture.preview
           started.current=performance.now(); r.visits=[{page:currentPage.current,at:0}]
           setStatus(file?'样音转写中':'录音中')
         },
         caption:ev=>{ setPartial(ev.final?'':ev.text); onCaption(ev, caption => finalLine(r,caption)) },
-        recording:keep, liveRecording: snapshot => { liveRecording.current = snapshot }, error:warn,
-        stopped:()=>{ clearInterval(spill); spill=undefined; r.interrupted=false; liveRecording.current = undefined; started.current=0; stop.current=undefined; setBusy(false); setStatus('转写结束'); refresh(r) },
+        pcm:capture.push,error:warn,
+        stopped:async()=>{
+          try{
+            if(!file){
+              const audio=await capture.finish()
+              setAudioUrl(URL.createObjectURL(audio))
+            }
+            r.interrupted=false
+            await save(r.id,structuredClone(r))
+            finished.current=r.id
+            setStatus('转写结束')
+          }catch(e){warn(e)}
+          finally{liveRecording.current=undefined;started.current=0;stop.current=undefined;setBusy(false)}
+        },
+
       })
       setCanStop(true)
       if (!alive.current) await stop.current()
     } catch(e) {
-      clearInterval(spill)
       started.current=0; setBusy(false); setStatus('启动失败')
-      if (e instanceof DOMException && e.name === 'NotAllowedError') setError('请允许 DSH 使用麦克风，或在「设置 → 试讲材料」中选择示例音频。')
-      else if (e instanceof DOMException && e.name === 'NotFoundError') setError('没有找到麦克风。请连接设备，或在「设置 → 试讲材料」中选择示例音频。')
+      if (e instanceof DOMException && e.name === 'NotAllowedError') setError('请允许 DSH 使用麦克风，或在试讲材料里选择音频。')
+      else if (e instanceof DOMException && e.name === 'NotFoundError') setError('没有找到麦克风。请连接设备，或在试讲材料里选择音频。')
       else warn(e)
     }
   }
   async function reopen(id: string) {
-    const [r,f,a,savedNotes] = await Promise.all([read<Report>(id),read<File>(id+':deck'),read<Blob>(id+':audio'),read<string[]>(id+':notes')])
+    const [r,f,a,savedNotes] = await Promise.all([read<Report>(id),reportFile(id,'deck'),reportAudio(id),read<string[]>(id+':notes')])
     if (!r || !f) throw new Error('本地记录不完整')
     checkReport(r)
-    const [frozen,raw,ref]=await Promise.all([read<Snapshot>(id+':snapshot'),read<File>(id+':original'),read<File>(id+':reference')])
+    const [frozen,raw,ref]=await Promise.all([read<Snapshot>(id+':snapshot'),reportFile(id,'original'),reportFile(id,'reference')])
     if(r.snapshot && (!frozen || frozen.sha256!==r.snapshot || JSON.stringify(r.studio)!==JSON.stringify(frozen.studio) ||
       r.lines.some(l=>l.snapshot!==r.snapshot || l.rules!==frozen.rules) ||
       !(await verifySnapshot(frozen,[
@@ -431,7 +480,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
     if(raw) original.current=raw
     if(ref) await loadMaterial(ref)
     setPlaying(false); report.current=r; setLines(r.lines); setAudioUrl(a?URL.createObjectURL(a):'')
-    const n=r.lines[0]?.page??r.visits[0].page; setPage(n);currentPage.current=n;setStatus('回看记录')
+    const n=r.lines[0]?.page??r.visits[0].page; setPage(n);currentPage.current=n;setStatus(r.portable?'复盘副本 · 未同步原始核验材料':'回看记录')
   }
   const historyButton = useRef<HTMLButtonElement>(null)
   const pdfInput = useRef<HTMLInputElement>(null)
@@ -443,11 +492,12 @@ export function App({session}:{session?:import('../studio/Conversation').Session
     setPlayback(active)
     if(active)flip(active.page,true)
   }
-  function replay(line: Line) {
+  async function replay(line: Line) {
     const audio = player.current
     if (!audio) return
     if (!audioUrl && liveRecording.current) {
-      const url = URL.createObjectURL(liveRecording.current())
+      let url:string
+      try { url = URL.createObjectURL(await liveRecording.current()) } catch(e){warn(e);return}
       if (previewUrl.current) URL.revokeObjectURL(previewUrl.current)
       previewUrl.current = url
       audio.src = url
@@ -639,8 +689,10 @@ export function App({session}:{session?:import('../studio/Conversation').Session
           const r=report.current, q=r?.lines.find(l=>l.id===selected.id)
           if(!q || !r) return
           q.resolved=!q.resolved
+          void decision(r.id,q.id,q.resolved).catch(warn)
           recordEvent(q,'result',q.resolved?'讲者确认解决':'讲者重新打开','人工判断仅改变追问状态，不改变引文核验结果。')
-          refresh(r)
+          if(r.interrupted||locked)refresh(r)
+          else setLines([...r.lines])
         }} key={report.current?.id ?? 'idle'} lines={lines} page={page} researching={researching.current} flip={jumpToSlide} traceOpen={traceOpen} setTraceOpen={setTraceOpen} openDefinition={openSettingsPage} replay={audioUrl || liveRecording.current ? replay : undefined}/>
       </div>}
     </div>

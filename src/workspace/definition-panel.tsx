@@ -17,7 +17,7 @@ export function DefinitionPanel({id, rules, edit, locked}: {
     {id === 'hooks' && <>
       <ol className="coach-flow">
         {[['字幕定稿','分析当前发言'],['产生追问','启动文献研读'],['引文命中','逐条核对论断'],['补答定位','关联原问题，等待确认']].map(([event,result])=>
-          <li key={event}><strong>{event}</strong><span aria-hidden="true">→</span>{result}</li>)}
+          <li key={event}><strong>{event}</strong><span>{result}</span></li>)}
       </ol>
       <dl><dt>项目试讲</dt><dd>按版本和片号关联发言</dd>
         <dt>会话改稿</dt><dd>只修改发送时授权的页面。自动应用默认开启，关闭后需手动确认。</dd></dl>

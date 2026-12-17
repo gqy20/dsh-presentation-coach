@@ -39,7 +39,9 @@ export function personalTemplate(deck:Deck,name:string):Template{
 }
 const key='coach.presentation.templates.v1'
 export function readPersonal():Template[]{
-  const data=JSON.parse(localStorage.getItem(key)??'[]')
+  return parsePersonal(JSON.parse(localStorage.getItem(key)??'[]'))
+}
+export function parsePersonal(data:unknown):Template[]{
   if(!Array.isArray(data)||data.length>50)throw Error('个人模板列表无效')
   return data.map((t:Template)=>{
     if(!t||!/^local-[a-f0-9-]{36}$/.test(t.id)||typeof t.name!=='string'||typeof t.example!=='string'||typeof t.title!=='string'||

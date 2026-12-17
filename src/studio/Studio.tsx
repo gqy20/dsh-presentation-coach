@@ -154,6 +154,11 @@ export function Studio(props:Props){
     })
   },[])
   useEffect(()=>{
+    const reload=()=>{void projects().then(setList)}
+    window.addEventListener('coach-projects-discovered',reload)
+    return ()=>window.removeEventListener('coach-projects-discovered',reload)
+  },[])
+  useEffect(()=>{
     if(props.session&&selected)sessionStorage.setItem('ppt-project:'+props.session.sessionId,selected.id)
   },[props.session,selected?.id])
   const [choosingTemplate,chooseTemplate]=useState(false)
@@ -972,7 +977,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
         retry={!conflict&&saveError&&saveStatus==='未保存'?()=>void run(()=>flush(p),'重试保存'):undefined}/>
     </div>
     {folderName&&<div className="draft-source" aria-label="源稿目录" data-attention={!!(incoming||syncError)}>
-      <span role="status" title={sourceDiff?.details.join('；')||[folderName,branch].filter(Boolean).join(' · ')}><Icon name={incoming||syncError?'warning':'reflow'} size={14}/>{incoming?(!directory.current?'源稿与当前项目不同':directory.current.deck!==draft?'本地和源稿都有修改':'源稿删除了页面'):syncError?'仅本机保存 · '+syncError:pendingSave?'同步中':managed?'已同步':'双向同步'}{sourceDiff&&' · '+sourceDiff.summary}</span>
+      <span role="status" title={sourceDiff?.details.join('；')||[folderName,branch].filter(Boolean).join(' · ')}><Icon name={incoming||syncError?'warning':'reflow'} size={14}/>{incoming?(!directory.current?'源稿与当前项目不同':directory.current.deck!==draft?'本地和源稿都有修改':'源稿删除了页面'):syncError?'仅本机保存 · '+syncError:pendingSave?'同步中':managed?'已写入目录':'双向同步'}{sourceDiff&&' · '+sourceDiff.summary}</span>
       {managed&&!incoming&&<button title={folderName} onClick={()=>void run(async()=>{await navigator.clipboard.writeText(folderName)},'复制项目路径')}>复制路径</button>}
       {incoming?<button disabled={busy||pendingSave||!!proposal} onClick={()=>void run(async()=>{
         const latest=await openDirectory(incoming.root,incoming,true)

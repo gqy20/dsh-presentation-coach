@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import {reportAudio,reportFile} from './recordings'
 import {Splitter} from './Splitter'
 import {compactDate} from './display'
 import { Button, IconChevronLeftOutlineMedium, IconPlayOutlineRegular, IconStopFillRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -10,7 +11,7 @@ import { Feedback } from './progress'
 import { openSavedDeck, Slide, type SlideDocument } from './slides'
 
 type Entry = {id: string; title: string;date?:number}
-type Recording = {linked?:boolean;pdf: SlideDocument; lines: Line[]; audio: string; snapshot?: () => Blob}
+type Recording = {linked?:boolean;pdf: SlideDocument; lines: Line[]; audio: string; snapshot?: () => Promise<Blob>}
 
 type Props = {
   initialId?:string
@@ -79,13 +80,13 @@ function Transcript({recording,revise,conversation}: {recording: Recording}&Revi
   }
   const page = active?.page ?? recording.lines[0]?.page ?? 1
   const playable = !!(recording.audio || recording.snapshot)
-  function seek(line: Line) {
+  async function seek(line: Line) {
     setPosition(line.begin)
     const audio = player.current
     if (!audio || !playable) return
     if (!recording.audio && recording.snapshot) {
       if (temporary.current) URL.revokeObjectURL(temporary.current)
-      temporary.current = URL.createObjectURL(recording.snapshot())
+      try { temporary.current = URL.createObjectURL(await recording.snapshot()) } catch(e){setError(String(e));return}
       audio.src = temporary.current
     }
     audio.currentTime = line.begin / 1000
@@ -129,7 +130,7 @@ function ArchivedRecording({id,revise,conversation}: {id:string}&Revision) {
     let disposed = false
     let pdf: SlideDocument | undefined, audio = ''
     void (async () => {
-      const [r,file,blob] = await Promise.all([read<Report>(id),read<File>(id+':deck'),read<Blob>(id+':audio')])
+      const [r,file,blob] = await Promise.all([read<Report>(id),reportFile(id,'deck'),reportAudio(id)])
       if (disposed) return
       if (!r || !file) throw new Error('本地报告或课件缺失')
       checkReport(r)

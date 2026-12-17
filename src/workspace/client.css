@@ -560,10 +560,40 @@ dialog.coach-text-detail pre {max-height:55vh;overflow:auto;white-space:pre-wrap
 @container (max-width:680px){[data-presentation-coach] .workspace .coach-splitter {display:none}}
 @container (max-width:760px){[data-presentation-coach] .review-layout .coach-splitter {display:none}}
 .coach-settings-modal .coach-flow {list-style:none;margin:0 0 12px;padding:0;counter-reset:hook;display:grid;gap:6px}
-.coach-flow li {position:relative;display:grid;align-items:center;grid-template-columns:5em 2em 1fr;gap:6px;min-height:38px;
-  margin-left:40px;padding:6px 12px;border:1px solid #e2e9e6;border-radius:10px;counter-increment:hook}
+.coach-flow li {position:relative;display:grid;align-items:center;grid-template-columns:6em 1fr;gap:6px;min-height:38px;
+  margin-left:40px;padding:6px 12px;counter-increment:hook}
 .coach-flow li::before {content:counter(hook);position:absolute;left:-38px;width:24px;height:24px;border-radius:50%;
   background:#15594c;color:white;font-size:12px;display:grid;place-items:center}
 .coach-flow li:not(:last-child)::after {content:'';position:absolute;left:-27px;top:calc(50% + 12px);height:calc(100% - 14px);width:1px;background:#97b9ae}
-.coach-flow li span {color:#236550}
-@media(max-width:540px){.coach-flow li{grid-template-columns:4.3em 1em 1fr;font-size:13px;margin-left:32px;padding:6px}}
+.coach-flow li span {color:#52635c}
+@media(max-width:540px){.coach-flow li{grid-template-columns:5em 1fr;font-size:13px;margin-left:32px;padding:6px}}
+
+.coach-cloud {container-type:inline-size;padding:16px 0;border-bottom:1px solid #e4ece8;display:grid;gap:10px;min-width:0}
+.coach-cloud .cloud-head,.coach-cloud .cloud-actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.coach-cloud .cloud-head>:last-child {margin-left:auto}
+.coach-cloud .cloud-state {border-radius:20px;background:#f1f4f3;color:#56655e;padding:1px 9px;font-size:12px}
+.coach-cloud [data-tone=ok],.coach-cloud button[aria-pressed=true] {color:#14573f;background:#dff2e9}
+.coach-cloud [data-tone=warn] {color:#894208;background:#fff0dc}
+.coach-cloud .cloud-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:10px}
+.coach-cloud label,.coach-cloud small {display:block;font-size:12px;line-height:1.6;color:#52635c}
+.coach-cloud input {box-sizing:border-box;width:100%;margin-top:4px;border-radius:9px;padding:7px 9px;background:#f3f6f5;color:#23352e;border:1px solid transparent;font-size:13px}
+.coach-cloud button,.coach-cloud a {border:none;border-radius:9px;background:transparent;color:#215d4c;font:inherit;font-size:13px;cursor:pointer;padding:6px 9px;text-decoration:none}
+.coach-cloud button[aria-pressed=false] {background:#f3f5f4;color:#54645c}
+.coach-cloud button:hover,.coach-cloud a:hover {background:#e8f3ef}
+.coach-cloud button:disabled {opacity:.55;cursor:default}
+.coach-cloud .cloud-connect {display:flex;gap:6px;margin-left:auto}
+.coach-cloud .cloud-linked .cloud-actions {width:100%}
+.coach-cloud .cloud-actions .cloud-primary {margin-left:auto}
+@container (min-width:300px) and (max-width:454px){
+  .coach-cloud .cloud-fields label:last-child {grid-column:1/-1}
+}
+@container (max-width:389px){
+  .coach-cloud .cloud-connect {width:100%;justify-content:flex-end}
+  .coach-cloud .cloud-connect .cloud-primary {margin-left:0}
+}
+.coach-cloud button.cloud-primary {background:#184e40;color:white;padding-inline:14px}
+.coach-cloud button.cloud-primary:hover {background:#226655}
+.coach-cloud .cloud-linked {display:grid;gap:5px;justify-items:start;overflow-wrap:anywhere}
+.coach-cloud :is(input,button,a):focus-visible {outline:2px solid #267559;outline-offset:2px}
+.coach-cloud [role=alert] {font-size:13px;color:#984410;margin:0}
+.coach-cloud [role=status] {color:#126247}

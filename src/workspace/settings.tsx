@@ -12,7 +12,7 @@ const pages = [
   {id:null, label:'试讲材料', icon:IconFolderOpenOutlineRegular},
   {id:'speech', label:'语音识别', icon:IconMicrophoneOutlineRegular},
   {id:'session', label:'试讲规则', icon:IconEditOutlineRegular},
-  {id:'storage',label:'存储管理',icon:IconChecklistOutlineRegular},
+  {id:'storage',label:'存储与同步',icon:IconChecklistOutlineRegular},
   {id:'diagnostics',label:'日志与诊断',icon:IconClockOutlineRegular},
   {id:'about',label:'关于',icon:IconCodeOutlineRegular},
 ] as const
@@ -111,7 +111,7 @@ export function CoachSettings(props: SettingsProps) {
         <DefinitionPanel id={props.definition} rules={props.rules} locked={props.locked} edit={props.onRules}/>
       </> :
       <section className="coach-def-body">
-        <p className="muted">追问、研读与独立核查使用 DSH 默认模型；语音识别使用千问。</p>
+        <p className="muted">追问和研读使用 DSH 默认模型，语音识别使用千问。</p>
         <FileRow label="参考文献" name={props.reading ? '读取中…' : props.materialName} hint="PDF、Markdown 或文本"
           accept=".pdf,.md,.txt" disabled={props.locked} onSelect={props.onMaterial}/>
         <Feedback progress={props.reading?'正在读取文献':''} error={props.materialError} dismiss={props.dismissMaterialError}/>
