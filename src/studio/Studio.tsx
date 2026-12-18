@@ -10,6 +10,7 @@ import {useStudioAgent,type Proposal} from './useStudioAgent'
 import {useStudioExport} from './useStudioExport'
 import {useFolderSync} from './useFolderSync'
 import {MultiExport} from './MultiExport'
+import {PivotFields} from './PivotFields'
 import {startMetric,measured} from './performance'
 import {CoachError} from '../issues'
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
@@ -26,7 +27,7 @@ import {read,save,remove,stamp,type Report} from '../workspace/storage'
 import {Conflict,createProject,projects,getProject} from './library'
 import {
   type Page, type Deck, type Project, type Binding, type Layout,
-  themes,paragraphGaps,pageFonts,layouts,blank,bind,duration,splitPage,lines,noteSeconds,diffDecks,
+  themes,paragraphGaps,pageFonts,layouts,transitions,blank,bind,duration,splitPage,lines,noteSeconds,diffDecks,
   heading,continuation,checkpoint,changePage,markdown,maxPages
 } from './model'
 import { layout, draftPlanner } from './layout'
@@ -826,6 +827,8 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
             <label>节号<input aria-label="标题节号" readOnly={page.section===undefined} value={page.section??sections[idx]}
               maxLength={7} placeholder="2.3" onChange={e=>update({section:e.target.value})}/></label>
           </div>
+          {page.layout==='course'&&page.course?.kind==='pivot'&&
+            <PivotFields key={page.id+JSON.stringify(page.pivot)} page={page} update={update} fail={fail}/>}
           {draft.design?.defense&&page.course&&Object.hasOwn(paperKinds,page.course.kind)&&!frontKinds.includes(page.course.kind)&&
             <label className="draft-inline">本页页眉<select aria-label="本页页眉" value={page.headerMode??''}
               onChange={e=>update({headerMode:(e.target.value||undefined) as Page['headerMode']})}>
@@ -929,7 +932,8 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
           </div>
           <div className="draft-row draft-style">
             <select aria-label="PPT 动画" value={page.effect??''} onChange={e=>update({effect:e.target.value as Page['effect']||undefined})}>
-              <option value="">无动画</option><option value="fade">淡入转场</option><option value="appear">末行点击出现</option>
+              <option value="">无动画</option><option value="appear">末行点击出现</option>
+              <optgroup label="转场">{Object.entries(transitions).map(([key,{label}])=><option key={key} value={key}>{label}</option>)}</optgroup>
             </select>
             <input placeholder="标题链接 https://" aria-label="标题链接" value={page.link??''} onChange={e=>update({link:e.target.value||undefined})}/>
           </div>

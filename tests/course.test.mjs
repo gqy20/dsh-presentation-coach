@@ -9,6 +9,7 @@ const bundle=await build({stdin:{resolveDir:process.cwd(),contents:[
   "export * from './src/studio/layout'",
   "export * from './src/studio/geometry'",
   "export * from './src/studio/actions'",
+  "export * from './src/studio/pivot'",
   "export * from './src/pptx/zip'",
 ].join('\n')},platform:'node',format:'esm',bundle:true,write:false,plugins:[{
   name:'without-database',setup(builder){
@@ -16,7 +17,7 @@ const bundle=await build({stdin:{resolveDir:process.cwd(),contents:[
     builder.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:'export function storeProject(){throw Error()}'}))
   }
 }]})
-const {layout,drawables,parseBackup,markdown,parseMarkdown,fromCourse,assetPath,courseFolders,readProject,createPlanner,ZipArchive}=
+const {layout,drawables,parseBackup,markdown,parseMarkdown,fromCourse,assetPath,courseFolders,readProject,createPlanner,ZipArchive,pivotRows,checkPivot}=
   await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
 const page=(body,type='reference')=>'<!-- L2-P04 S0 '+type+' | 1min | 来源: 测试 -->\n## 1.1 演示\n'+body
 const data='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGBbnRc7QAAAABJRU5ErkJggg=='
@@ -288,4 +289,75 @@ test('一般 Markdown 的围栏保留代码和分页符，代码字体与表格�
   assert.equal(deck.pages[1].course.kind,'table')
   assert.match(await xmlOf(deck),/Consolas/)
   assert.match(await xmlOf(deck),/  - test/)
+})
+
+test('页面转场写在 clrMapOvr 之后，点击出现保留 timing 且不带转场',async()=>{
+  const deck=fromCourse(page('要点一\n要点二\n**结论**'),'')
+  deck.pages[0].effect='push-u'
+  deck.pages.push({...deck.pages[0],id:'second',title:'出现',effect:'appear'},{...deck.pages[0],id:'third',title:'淡出',effect:'fade'})
+  const zip=await JSZip.loadAsync(await renderPptx(deck))
+  const slide=n=>zip.file('ppt/slides/slide'+n+'.xml').async('string')
+  for(const n of [1,3]){
+    const xml=await slide(n)
+    assert.ok(xml.indexOf('</p:cSld>')<xml.indexOf('</p:clrMapOvr>')&&xml.indexOf('</p:clrMapOvr>')<xml.indexOf('<p:transition')&&
+      xml.indexOf('</p:transition>')<xml.indexOf('</p:sld>'),'第 '+n+' 页须为 cSld → clrMapOvr → transition')
+  }
+  assert.match(await slide(1),/<p:transition spd="med"><p:push dir="u"\/><\/p:transition>/)
+  assert.match(await slide(3),/<p:transition spd="med"><p:fade\/><\/p:transition>/)
+  const appear=await slide(2)
+  assert.ok(appear.indexOf('</p:clrMapOvr>')<appear.indexOf('<p:timing>'))
+  assert.match(appear,/nodeType="clickEffect"/)
+  assert.doesNotMatch(appear,/<p:transition/)
+  deck.pages[0].effect='morph'
+  assert.throws(()=>parseBackup(JSON.stringify(deck)),/未知动画/)
+})
+
+const pivotDeck=body=>fromCourse(page('<!-- _class: pivot -->\n'+body),'')
+const cells=sheet=>sheet.items.find(item=>item.kind==='table').cells.map(row=>row.map(cell=>cell.lines.join('')))
+
+test('数据透视表按行列聚合，三端共用表格，pivot 随 Markdown 往返',async()=>{
+  const deck=pivotDeck('|季度|地区|人数|\n|---|---|---|\n|一|东|8|\n|一|西|6|\n|二|东|10|\n|二|西|4|\n|三|东|5|\n**结论**')
+  const p=deck.pages[0]
+  assert.equal(p.course.kind,'pivot')
+  assert.match(layout(deck,0).errors.join(),/透视参数/)
+  p.pivot={rows:'季度',cols:'地区',value:'人数'}
+  const sheet=layout(deck,0)
+  assert.deepEqual(sheet.errors,[])
+  assert.deepEqual(cells(sheet),[['季度','东','西','合计'],['一','8','6','14'],['二','10','4','14'],['三','5','0','5'],['合计','23','10','33']])
+  assert.ok(sheet.items.some(item=>item.kind==='text'&&item.value==='结论'))
+  assert.deepEqual(parseMarkdown(markdown(deck)).pages[0].pivot,p.pivot)
+  const zip=await JSZip.loadAsync(await renderPptx(deck))
+  const xml=await zip.file('ppt/slides/slide1.xml').async('string')
+  assert.match(xml,/<a:tbl>/)
+  assert.match(xml,/<a:t>合计<\/a:t>/)
+  assert.doesNotMatch(xml,/<c:chart/)
+  p.body='说明文字\n'+p.body
+  assert.match(layout(deck,0).errors.join(),/只放原始数据表/)
+})
+
+test('透视 count 统计文本、avg 与 min/max 处理空格，非法字段、非数值与超宽结果报错',()=>{
+  const raw=[['类别','备注','分值'],['甲','好',4],['甲','差',1],['乙','好',3]]
+  assert.deepEqual(pivotRows(raw,{rows:'类别',value:'备注',agg:'count'}),[['类别','备注（计数）'],['甲','2'],['乙','1'],['计数','3']])
+  assert.deepEqual(pivotRows(raw,{rows:'类别',value:3,agg:'avg',totals:false}),[['类别','分值（平均）'],['甲','2.5'],['乙','3']])
+  assert.deepEqual(pivotRows(raw,{rows:'类别',cols:'备注',value:'分值',agg:'max'}),[['类别（最大）','好','差','最大'],['甲','4','1','4'],['乙','3','—','3'],['最大','4','1','4']])
+  assert.deepEqual(pivotRows(raw,{rows:1,value:'分值'}),[['类别','分值（合计）'],['甲','5'],['乙','3'],['合计','8']])
+  assert.throws(()=>pivotRows(raw,{rows:'类别',value:'备注'}),/不是数值/)
+  assert.throws(()=>pivotRows(raw,{rows:'类别',cols:'类别',value:'分值'}),/不同的列/)
+  assert.throws(()=>pivotRows(raw,{rows:'类别',value:'分'}),/找不到值字段/)
+  assert.throws(()=>pivotRows([['a','b']],{rows:'a',value:'b'}),/至少一行数据/)
+  assert.throws(()=>checkPivot({rows:'a',value:'a'}),/同一列/)
+  assert.throws(()=>checkPivot({rows:'a',value:'b',agg:'median'}),/聚合方式/)
+  assert.throws(()=>checkPivot({rows:'a',value:'b',extra:1}),/只接受/)
+  assert.deepEqual(checkPivot({rows:' a ',value:'b',cols:'c',agg:'min',totals:false}),{rows:'a',cols:'c',value:'b',agg:'min',totals:false})
+  const wide=pivotDeck('|行|列|值|\n|---|---|---|\n'+Array.from({length:11},(_,i)=>'|甲|k'+i+'|1|').join('\n'))
+  wide.pages[0].pivot={rows:'行',cols:'列',value:'值'}
+  assert.match(layout(wide,0).errors.join(),/3 行 × 13 列，超过 20 行、10 列/)
+  const text=pivotDeck('|类别|备注|\n|---|---|\n|甲|好|\n|甲|差|\n')
+  text.pages[0].pivot={rows:'类别',value:'备注'}
+  assert.match(layout(text,0).errors.join(),/不是数值/)
+  text.pages[0].pivot={rows:'类别',value:'备注',agg:'count'}
+  assert.deepEqual(layout(text,0).errors,[])
+  const ragged=pivotDeck('|a|b|\n|---|---|\n|1|\n')
+  ragged.pages[0].pivot={rows:'a',value:'b'}
+  assert.match(layout(ragged,0).errors.join(),/列数须与表头一致/)
 })

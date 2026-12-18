@@ -1,4 +1,4 @@
-export {parseBackup,parseSource,type Deck} from './model'
+export {parseBackup,parseSource,transitions,type Deck} from './model'
 export {prepareMath} from './formula'
 export {withFallbacks} from './formula'
 export {createPlanner} from './layout'

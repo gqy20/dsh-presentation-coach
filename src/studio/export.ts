@@ -1,7 +1,7 @@
 import PptxGenJS from 'pptxgenjs'
 import JSZip from 'jszip'
 import {projectFiles,ignores} from './project-files'
-import { validLink, type Deck } from './model'
+import { validLink, transitions, type Deck } from './model'
 import { createPlanner,problems,type Sheet } from './layout'
 import { typography } from './geometry'
 
@@ -148,11 +148,16 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
       xml=xml.replace(title,()=>title.replace(/<p:cNvPr ([^>]*?)\s*\/>|<p:cNvPr ([^>]+)>/,(_,a,b)=>
         '<p:cNvPr '+(a??b)+'><a:hlinkClick r:id="coachLink"/>'+(a?'</p:cNvPr>':'')))
     }
-    if(page.effect==='fade')xml=xml.replace('</p:cSld>','</p:cSld><p:transition spd="med"><p:fade/></p:transition>')
+    const tail:string[]=[]
     if(page.effect==='appear'){
       const target=(texts.filter(s=>!/^.*<a:t>\d+<\/a:t>/.test(s)).at(-1)??title)?.match(/<p:cNvPr id="(\d+)"/)?.[1]
       if(!target)throw Error('此页没有可应用动画的对象')
-      xml=xml.replace('</p:sld>',appear(target)+'</p:sld>')
+      tail.push(appear(target))
+    }else if(page.effect)tail.push('<p:transition spd="med">'+transitions[page.effect].xml+'</p:transition>')
+    if(tail.length){
+      // ECMA-376 CT_Slide order: cSld, clrMapOvr, transition, timing, extLst.
+      if(!xml.includes('</p:clrMapOvr>'))throw Error('幻灯片缺少 clrMapOvr，无法写入转场或动画')
+      xml=xml.replace('</p:clrMapOvr>',()=>'</p:clrMapOvr>'+tail.join(''))
     }
     zip.file(path,xml)
   }

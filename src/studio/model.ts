@@ -4,11 +4,31 @@ import {loadElements,type Adjustment,type Placement} from './elements'
 import {sourceOf,vectorPrefix,vector} from './vectors'
 import {clipType,clipData} from './clips'
 import { classify, courseDraft, courseMetadata, paperKinds, type Course } from './course'
+import {checkPivot,type Pivot} from './pivot'
 
 export const layouts = { cover:'封面', points:'要点', compare:'对照', figure:'图文', course:'课程' }
 export const themes = { jade:'松石', indigo:'靛蓝', academic:'学术' }
+// ECMA-376 slide transitions. PowerPoint writes the same markup itself;
+// the 2010+ "dynamic content" transitions are Microsoft extensions and stay out.
+export const transitions = {
+  fade:{label:'淡出',xml:'<p:fade/>'},dissolve:{label:'溶解',xml:'<p:dissolve/>'},cut:{label:'切入',xml:'<p:cut/>'},
+  'push-u':{label:'向上推进',xml:'<p:push dir="u"/>'},'push-d':{label:'向下推进',xml:'<p:push dir="d"/>'},
+  'push-l':{label:'向左推进',xml:'<p:push dir="l"/>'},'push-r':{label:'向右推进',xml:'<p:push dir="r"/>'},
+  'wipe-u':{label:'向上擦除',xml:'<p:wipe dir="u"/>'},'wipe-d':{label:'向下擦除',xml:'<p:wipe dir="d"/>'},
+  'wipe-l':{label:'向左擦除',xml:'<p:wipe dir="l"/>'},'wipe-r':{label:'向右擦除',xml:'<p:wipe dir="r"/>'},
+  'cover-l':{label:'向左覆盖',xml:'<p:cover dir="l"/>'},'cover-r':{label:'向右覆盖',xml:'<p:cover dir="r"/>'},
+  'cover-u':{label:'向上覆盖',xml:'<p:cover dir="u"/>'},'cover-d':{label:'向下覆盖',xml:'<p:cover dir="d"/>'},
+  'split-in':{label:'向内劈裂',xml:'<p:split orient="horz" dir="in"/>'},'split-out':{label:'向外劈裂',xml:'<p:split orient="horz" dir="out"/>'},
+  'zoom-in':{label:'放大',xml:'<p:zoom dir="in"/>'},'zoom-out':{label:'缩小',xml:'<p:zoom dir="out"/>'},
+  circle:{label:'圆形',xml:'<p:circle/>'},diamond:{label:'菱形',xml:'<p:diamond/>'},plus:{label:'加号',xml:'<p:plus/>'},
+  wedge:{label:'楔入',xml:'<p:wedge/>'},wheel:{label:'轮辐',xml:'<p:wheel spokes="4"/>'},
+  'blinds-h':{label:'水平百叶窗',xml:'<p:blinds dir="horz"/>'},'blinds-v':{label:'垂直百叶窗',xml:'<p:blinds dir="vert"/>'},
+  'checker-h':{label:'水平棋盘',xml:'<p:checker dir="horz"/>'},'checker-v':{label:'垂直棋盘',xml:'<p:checker dir="vert"/>'},
+  newsflash:{label:'新闻快报',xml:'<p:newsflash/>'},random:{label:'随机',xml:'<p:random/>'},
+} as const
+export type Transition=keyof typeof transitions
 export const pageFonts=['Microsoft YaHei','思源黑体 CN','Noto Serif SC','Arial','Georgia','Times New Roman','Consolas']
-export const styleKeys=['hidden','figureNotes','headerTracking','headerMode','latinFont','latinScale','codeFont','bulletShape','bulletSize','bulletGap','figureLabel','table','font','textSize','textColor','effect','link'] as const
+export const styleKeys=['hidden','figureNotes','headerTracking','headerMode','latinFont','latinScale','codeFont','bulletShape','bulletSize','bulletGap','figureLabel','table','pivot','font','textSize','textColor','effect','link'] as const
 export function validLink(value:string){
   try{const url=new URL(value);return /^https?:$/.test(url.protocol)&&!url.username&&!url.password&&url.href.length<=1500
     &&!/[\s"'<>]/.test(value)}catch{return false}
@@ -31,7 +51,8 @@ export type Page = {
   table?:import('./design').TableOptions
   hidden?:boolean
   paragraphGap?:number
-  font?:string;textSize?:number;textColor?:string;effect?:'fade'|'appear';link?:string
+  pivot?:Pivot
+  font?:string;textSize?:number;textColor?:string;effect?:Transition|'appear';link?:string
   section?:string; chapter?:true; group?:string
 }
 import {checkFonts} from './mixed-fonts'
@@ -208,10 +229,12 @@ export function checkedPage(input:unknown, base:Page):Page {
   checkBullet(page)
   if(page.figureLabel!==undefined&&(typeof page.figureLabel!=='string'||page.figureLabel.length>48||/[\r\n]/.test(page.figureLabel)))throw Error('引用图号须为 48 字以内的单行文字')
   if(page.table!==undefined)checkTable(page.table)
+  if(page.pivot!==undefined)page.pivot=checkPivot(page.pivot)
   if(page.font!==undefined&&!pageFonts.includes(page.font))throw new CoachError('INVALID_FONT','未知字体',{field:'font',allowed:pageFonts})
   if(page.textSize!==undefined&&(!Number.isInteger(page.textSize)||page.textSize<14||page.textSize>32))throw new CoachError('STYLE_SIZE_OUT_OF_RANGE','字号须为 14 至 32 磅',{field:'textSize',actual:typeof page.textSize==='number'?page.textSize:undefined,allowed:[14,32]})
   if(page.textColor!==undefined&&(typeof page.textColor!=='string'||!/^[a-f0-9]{6}$/i.test(page.textColor)))throw new CoachError('INVALID_COLOR','颜色须为六位十六进制',{field:'textColor'})
-  if(page.effect!==undefined&&!['fade','appear'].includes(page.effect))throw new CoachError('INVALID_EFFECT','未知动画',{field:'effect',allowed:['fade','appear']})
+  if(page.effect!==undefined&&page.effect!=='appear'&&!Object.hasOwn(transitions,page.effect))
+    throw new CoachError('INVALID_EFFECT','未知动画',{field:'effect',allowed:['appear',...Object.keys(transitions)]})
   if(page.link!==undefined&&(typeof page.link!=='string'||!validLink(page.link)))throw new CoachError('INVALID_LINK','请使用有效的 HTTP 或 HTTPS 链接',{field:'link'})
   if(page.paragraphGap!==undefined&&!paragraphGaps.includes(page.paragraphGap))throw new CoachError('INVALID_GAP','段距无效',{field:'paragraphGap',allowed:paragraphGaps})
   return page

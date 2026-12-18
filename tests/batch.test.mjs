@@ -312,6 +312,22 @@ test('批量设置字号、字体、颜色、段距与转场，拒绝非法链�
   }
 })
 
+test('batch 切换数据透视版式并保存 pivot 参数，扩展转场生效，非法透视参数拒绝',()=>{
+  const deck=createDeck({pages})
+  const body='|季度|地区|人数|\n|---|---|---|\n|一|东|8|\n|二|西|6|'
+  const next=applyBatch(deck,{updates:[{number:1,variant:'pivot',body,pivot:{rows:'季度',cols:'地区',value:'人数'}},{number:2,effect:'push-u'}]},all).deck
+  assert.equal(next.pages[0].course.kind,'pivot')
+  assert.deepEqual(next.pages[0].pivot,{rows:'季度',cols:'地区',value:'人数'})
+  assert.deepEqual(layout(next,0).errors,[])
+  assert.equal(next.pages[1].effect,'push-u')
+  assert.throws(()=>applyBatch(next,{updates:[{number:1,pivot:null}]},all),/透视参数/)
+  assert.equal(applyBatch(next,{updates:[{number:1,variant:'text',pivot:null}]},all).deck.pages[0].pivot,undefined)
+  for(const pivot of [{rows:'季度',value:'季度'},{rows:'季度',value:'人数',agg:'median'},{value:'人数'},{rows:'季度',cols:'季度',value:'人数'},{rows:'季度',value:'人数',extra:true}]){
+    assert.throws(()=>applyBatch(deck,{updates:[{number:1,variant:'pivot',body,pivot}]},all))
+  }
+  assert.throws(()=>applyBatch(deck,{updates:[{number:3,effect:'morph'}]},all))
+})
+
 test('未开右栏也能由用户会话打开和新建，回执不能跨会话领取或重复提交',async()=>{
   const {bridge,run,send}=host()
   await assert.rejects(run('create',{pages}))

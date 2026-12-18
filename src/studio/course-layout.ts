@@ -4,6 +4,7 @@ import { palettes, typography as style, units, type Element } from './geometry'
 import { box, drawCode, drawContext, drawCoverText, type Box, type Line } from './course-panels'
 import type { Deck, Page, Picture } from './model'
 import type { Course } from './course'
+import { pivotRows } from './pivot'
 
 type Role=Course['images'][number]['role']
 
@@ -158,6 +159,24 @@ export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],er
     }
     const labels=table.slice(1).map(r=>r[0]),values=table.slice(1).map(r=>+r[1])
     items.push({kind:'chart',...area,labels,values,name:table[0][1],color:accent})
+    return
+  }
+  if(kind==='pivot'){
+    const spec=page.pivot
+    if(!table.length)errors.push('数据透视表需要一张竖线表格：首行列名，之后每行一条记录')
+    else if(table.some(row=>row.length!==table[0].length))errors.push('原始数据每行列数须与表头一致')
+    else if(!spec)errors.push('请在透视参数中指定行字段与值字段，可选列字段、聚合方式与合计')
+    else if(all.length||hasCode||pictures.length)errors.push('透视页只放原始数据表，结论单独一行加粗')
+    else{
+      try{
+        const matrix=pivotRows(table,spec)
+        if(matrix.length>20||matrix[0].length>10)errors.push('透视结果 '+matrix.length+' 行 × '+matrix[0].length+' 列，超过 20 行、10 列，请换更粗的字段或拆页')
+        else{
+          const node=tableNode(matrix,box(margin,top,width,area.h),style.table,accent,style.bodyInk,wash,errors,false,['left',...Array(matrix[0].length-1).fill('right')])
+          if(node)items.push(node)
+        }
+      }catch(error){errors.push((error as Error).message)}
+    }
     return
   }
   if(table.length){

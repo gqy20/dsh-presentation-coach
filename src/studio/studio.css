@@ -271,6 +271,9 @@
   .draft-style {flex-wrap:wrap;gap:6px}
   .draft-style :is(input,select) {width:auto;flex:1;min-width:86px;max-width:100%;font-size:12px}
   .draft-style input[type=color] {flex:0 0 30px;min-width:30px;padding:2px}
+  .draft-pivot {flex-wrap:wrap;gap:6px}
+  .draft-pivot label {display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:12px;font-weight:500;color:#43544d}
+  .draft-pivot :is(input:not([type=checkbox]),select) {width:auto;min-width:86px;height:32px;margin:0;font-size:12px}
   .draft-spacing {display:flex;align-items:center;gap:6px;font-size:12px;font-weight:400;color:var(--subtle)}
   .draft-spacing select {width:auto;margin:0;height:26px;padding-inline:6px;font-size:12px}
   [role=alert] {border-radius:var(--coach-control);padding:9px 14px;background:#fff3ea;color:#873e1d;overflow-wrap:anywhere}
