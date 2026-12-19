@@ -1,3 +1,4 @@
+import {prune} from './project-files'
 import {hydrate,separate} from './assets'
 import { read, update } from '../workspace/storage'
 import { packProject, unpackProject } from '../workspace/formats'
@@ -11,6 +12,14 @@ export async function projects(){
 }
 export async function getProject(id:string) {
   return hydrate(unpackProject(await read<unknown>(key(id))),read<string>)
+}
+// The recent-project card needs the original page count and headings, but only cover media.
+export async function getCover(id:string){
+  const saved=unpackProject(await read<unknown>(key(id)))
+  const draft=saved.draft
+  const cover=prune({...draft,pages:draft.pages.slice(0,1)})
+  const loaded=await hydrate({...saved,versions:[],draft:cover},read<string>)
+  return {...loaded.draft,pages:[loaded.draft.pages[0],...draft.pages.slice(1).map(p=>({...p,picture:undefined}))]}
 }
 export class Conflict extends Error {
   constructor(public saved:Project){

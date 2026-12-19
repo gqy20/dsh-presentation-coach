@@ -62,7 +62,14 @@ export type Page = {
 import {checkFonts} from './mixed-fonts'
 import {pageHeaders,checkBullet,checkTable,designOf,type Design} from './design'
 export type Deck = { design?:Design; name:string; pages:Page[]; theme:keyof typeof themes; defaultFont?:string; defaultGap?:number; footer?:keyof typeof footers; assets?:Record<string,Picture> }
-export const sameAssets=(left:Deck,right:Deck)=>left.assets===right.assets || JSON.stringify(left.assets)===JSON.stringify(right.assets)
+export function sameAssets(left:Deck,right:Deck){
+  const a=left.assets,b=right.assets
+  if(a===b)return true
+  if(!a||!b)return false
+  const keys=Object.keys(a)
+  return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&
+    (a[k]===b[k]||a[k].ratio===b[k].ratio&&a[k].data===b[k].data))
+}
 export const footerOf = (deck:Deck) => deck.footer ?? (deck.theme==='academic'?'page':'ruled')
 export type Version = { renderer?:{version:string;build:string;themeVersion:number}; id:string; date:number; reason:string; deck:Deck }
 export type Project = { id:string; revision:number; draft:Deck; versions:Version[]; schema?:number }
@@ -138,7 +145,8 @@ export function bind(p:Project): Binding {
 }
 
 export type PageDiff = { id:string; title:string; kind:'changed'|'local-only'|'saved-only' }
-const pageText = (p:Page) => JSON.stringify({...p, picture:p.picture?.data})
+const equalPage=(a:Page,b:Page)=>a===b||a.picture?.data===b.picture?.data&&a.picture?.ratio===b.picture?.ratio&&
+  JSON.stringify({...a,picture:undefined})===JSON.stringify({...b,picture:undefined})
 // With a base draft, only pages both sides actually edited need a decision;
 // untouched local pages adopt the other window's edits automatically.
 export function diffDecks(local:Deck, saved:Deck, base?:Deck): PageDiff[] {
@@ -149,9 +157,9 @@ export function diffDecks(local:Deck, saved:Deck, base?:Deck): PageDiff[] {
   for(const page of saved.pages){
     const mine=localById.get(page.id)
     if(!mine)diffs.push({id:page.id,title:page.title,kind:'saved-only'})
-    else if(pageText(mine)!==pageText(page)){
+    else if(!equalPage(mine,page)){
       const prior=baseById.get(page.id)
-      if(!prior || pageText(mine)!==pageText(prior))
+      if(!prior || !equalPage(mine,prior))
         diffs.push({id:page.id,title:mine.title||page.title,kind:'changed'})
     }
   }
@@ -170,7 +178,7 @@ export function mergeDecks(local:Deck, saved:Deck, choices:Record<string,'local'
   for(const page of saved.pages){
     const mine=localById.get(page.id)
     const prior=baseById.get(page.id)
-    const untouched=!!(mine&&prior&&pageText(mine)===pageText(prior))
+    const untouched=!!(mine&&prior&&equalPage(mine,prior))
     const pick=choices[page.id]??(mine&&!untouched?'local':'saved')
     if(mine && pick==='local'){pages.push(mine);placed.add(page.id)}
     else if(pick==='saved'){pages.push(page);placed.add(page.id)}

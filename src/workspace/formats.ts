@@ -59,8 +59,12 @@ export function unpackPending(raw: unknown): Pending | undefined {
   return { ...p, draft: upgradeDeck(p.draft) }
 }
 
-const pageText = (p: Deck['pages'][number]) => JSON.stringify(p)
+function samePage(a:Deck['pages'][number],b:Deck['pages'][number]){
+  if(a===b)return true
+  const {picture:x,...left}=a,{picture:y,...right}=b
+  return x?.data===y?.data&&x?.ratio===y?.ratio&&JSON.stringify(left)===JSON.stringify(right)
+}
 export function sameDeck(a: Deck, b: Deck): boolean {
   return a.name === b.name && a.theme === b.theme && a.defaultFont === b.defaultFont && JSON.stringify(a.design) === JSON.stringify(b.design) && a.defaultGap === b.defaultGap && footerOf(a) === footerOf(b) && sameAssets(a,b) && a.pages.length === b.pages.length &&
-    a.pages.every((p, i) => pageText(p) === pageText(b.pages[i]))
+    a.pages.every((p, i) => samePage(p,b.pages[i]))
 }

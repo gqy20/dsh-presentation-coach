@@ -17,9 +17,17 @@ export function mapPictures(deck:Deck,convert:(picture:Picture)=>Picture):Deck{
 export function mapProject(project:Project,convert:(deck:Deck)=>Deck){
   return {...project,draft:convert(project.draft),versions:project.versions.map(version=>({...version,deck:convert(version.deck)}))}
 }
+function visitPictures(project:Project,visit:(pic:Picture)=>void){
+  const scan=(deck:Deck)=>{
+    for(const p of deck.pages)if(p.picture)visit(p.picture)
+    if(deck.assets)for(const pic of Object.values(deck.assets))visit(pic)
+  }
+  scan(project.draft)
+  for(const version of project.versions)scan(version.deck)
+}
 export async function separate(project:Project){
   const pictures=new Set<Picture>()
-  mapProject(project,deck=>mapPictures(deck,pic=>{pictures.add(pic);return pic}))
+  visitPictures(project,pic=>pictures.add(pic))
   const records=new Map<string,string>(),refs=new Map<Picture,Picture>()
   for(const pic of pictures){
     const data='studio:asset:'+await assetId(pic)
@@ -30,10 +38,9 @@ export async function separate(project:Project){
 }
 export async function hydrate(project:Project,read:(key:string)=>Promise<string|undefined>){
   const records=new Map<string,string>()
-  mapProject(project,deck=>mapPictures(deck,pic=>{
+  visitPictures(project,pic=>{
     if(/^studio:asset:[a-f0-9]{64}$/.test(pic.data))records.set(pic.data,'')
-    return pic
-  }))
+  })
   await Promise.all([...records.keys()].map(async key=>{
     const data=await read(key)
     if(!data)throw Error('项目素材缺失，请恢复源稿包或 JSON 备份')

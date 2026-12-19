@@ -372,7 +372,8 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
   const autoNow=useRef(autoApply)
   autoNow.current=autoApply
   const [epoch,refresh]=useState(0)
-  const {sections,results}=useMemo(()=>planner(draft,idx),[planner,draft,idx,epoch,mathReady])
+  const [visiblePages,setVisiblePages]=useState<Set<number>>(()=>new Set())
+  const {sections,results}=useMemo(()=>planner(draft,idx,false,visiblePages),[planner,draft,idx,epoch,mathReady,visiblePages])
   const audit=results[idx].sheet!
   const otherErrors=results.flatMap(({sheet,pending},index)=>pending||index===idx?[]:
     (sheet?.errors??[]).filter(error=>!redundantNotice(error)).map(error=>({id:draft.pages[index].id,index,error})))
@@ -381,25 +382,21 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
   useEffect(()=>{
     if(session || proposal || !outline.current)return
     const root=outline.current
-    // Seed each thumbnail only on first visibility, never refresh the whole stack on edits.
+    // Keep a small overscan in both the horizontal and vertical outline.
     const observer=new IntersectionObserver(entries=>{
-      let changed=false
-      for(const entry of entries){
-        if(!entry.isIntersecting)continue
-        const index=Number((entry.target as HTMLElement).dataset.index)
-        observer.unobserve(entry.target)
-        if(!results[index]?.sheet && current.current.draft===draft){
-          planner(draft,index)
-          changed=true
+      setVisiblePages(previous=>{
+        const pages=new Set(previous)
+        for(const entry of entries){
+          const i=Number((entry.target as HTMLElement).dataset.index)
+          if(entry.isIntersecting)pages.add(i)
+          else pages.delete(i)
         }
-      }
-      if(changed)refresh(n=>n+1)
-    },{root})
-    for(const element of root.querySelectorAll<HTMLElement>('button[data-index]')){
-      if(!results[Number(element.dataset.index)].sheet)observer.observe(element)
-    }
+        return pages.size===previous.size&&[...pages].every(i=>previous.has(i))?previous:pages
+      })
+    },{root,rootMargin:'180px'})
+    for(const element of root.querySelectorAll('button[data-index]'))observer.observe(element)
     return ()=>observer.disconnect()
-  },[draft,session,proposal,planner,results])
+  },[session,proposal,draft.pages.length])
   async function formatAll(){
     await prepareFormulas(draft)
     if(current.current.draft!==draft)return
@@ -758,6 +755,15 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
           icon={<Icon name="play" size={18}/>} onClick={()=>void run(play,'准备试讲')}/>
       </div>
     </header>}
+    {!!state.recovery.length&&!proposal&&!conflict&&<section className="draft-conflict" aria-label="恢复草稿">
+      {state.recovery.map(entry=><div className="draft-row" key={entry.key}>
+        <span>未提交草稿 · {new Date(entry.pending.at).toLocaleString()} · {entry.pending.draft.pages.length} 页
+          {entry.pending.base!==queue.base?' · 项目版本已变化，建议另存副本':''}</span>
+        <button disabled={busy||pendingSave||entry.pending.base!==queue.base} onClick={()=>void run(()=>state.recover(entry,'apply'),'恢复修改')}>恢复并保存</button>
+        <button disabled={busy||pendingSave} onClick={()=>void run(()=>state.recover(entry,'copy'),'另存恢复副本')}>另存副本</button>
+        <button disabled={busy} onClick={()=>{if(window.confirm('丢弃这份未提交草稿？'))void run(()=>state.recover(entry,'discard'),'丢弃恢复稿')}}>丢弃</button>
+      </div>)}
+    </section>}
     {conflict&&<section className="draft-conflict" aria-label="版本冲突">
       <div className="draft-row draft-decision"><h2>另一窗口更新了此项目</h2>
         <Button size="sm" variant="primary" className="draft-primary" onClick={()=>void run(()=>settle('merge'),'合并保存')}>合并保存</Button>
@@ -818,7 +824,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
         <div className="draft-row"><strong>大纲 · {draft.pages.length} 页</strong>
           <button aria-label="加页" disabled={draft.pages.length>=maxPages} onClick={()=>insert(false)}><Icon name="add"/></button>
         </div>
-        <PageOutline reorder={lockedTools?undefined:(from,before)=>{
+        <PageOutline visible={visiblePages} reorder={lockedTools?undefined:(from,before)=>{
           try{
             const {pages,active}=batchPages(draft,[from],'move',before)
             commitPages(pages,active,'已调整页序，可撤销')

@@ -1,7 +1,6 @@
 import {useEffect,useRef,useState} from 'react'
 import {useConfirmation} from '../workspace/progress'
-import {read,remove,save} from '../workspace/storage'
-import {packPending,pendingKey,sameDeck,unpackPending} from '../workspace/formats'
+import {EditJournal,discard,recoveries,type Recovery} from './journal'
 import {DraftQueue} from './actions'
 import {saveDirectory,type Directory} from './directory'
 import {prune} from './project-files'
@@ -20,6 +19,8 @@ export function useProjectDraft(initial:Project,folder:Directory|undefined,onSav
   const [branch,showBranch]=useState('')
   const [incoming,reviewDirectory]=useState<Directory>()
   const writing=useRef(Promise.resolve())
+  const [journal]=useState(()=>new EditJournal(initial.id))
+  const [recovery,setRecovery]=useState<Recovery[]>([])
   const [queue]=useState(()=>new DraftQueue(initial))
   const [id,select]=useState(()=>link?.project===p.id && p.draft.pages.some(s=>s.id===link.pages[position-1])?
     link.pages[position-1]:p.draft.pages[0].id)
@@ -69,7 +70,9 @@ export function useProjectDraft(initial:Project,folder:Directory|undefined,onSav
     status('保存中…')
     try{
       await measured('save',()=>queue.save(value),value.id,value.draft)
-      await remove(pendingKey(value.id)).catch(()=>{})
+      // A slower commit must not delete the snapshot of a newer edit.
+      if(current.current===value)await journal.clear().catch(()=>{})
+      else record(current.current)
       persisted.current=value
       if(directory.current)await syncDraft(value.draft)
       if(current.current===value){status('已保存');fail('');resolveConflict(undefined);onSaved(value)}
@@ -82,24 +85,38 @@ export function useProjectDraft(initial:Project,folder:Directory|undefined,onSav
       throw e
     }
   }
-  // Recover an edit that was journaled but never committed (crash or forced close).
+  function record(value:Project){
+    void journal.write(queue.base,value.draft).catch(error=>{
+      if(live.current&&current.current===value&&persisted.current!==value)
+        fail('恢复记录写入失败，请保留窗口并保存项目或导出 JSON。'+message(error))
+    })
+  }
+  // Reading an old snapshot never replaces ongoing edits or writes over a newer revision.
   useEffect(()=>{
     let mounted=true
-    void (async()=>{
-      const pending=unpackPending(await read<unknown>(pendingKey(initial.id)))
-      if(!pending||!mounted)return
-      if(pending.base!==initial.revision){await remove(pendingKey(initial.id));return}
-      if(sameDeck(pending.draft,initial.draft)){await remove(pendingKey(initial.id));return}
-      const recovered={...initial,draft:pending.draft}
-      fail('发现上次未保存的修改，已找回。确认后写入。')
-      status('未保存')
-      current.current=recovered
-      set(recovered)
-      select(pending.draft.pages.some(s=>s.id===id)?id:pending.draft.pages[0].id)
-      void save(pendingKey(initial.id),packPending(queue.base,recovered.draft)).catch(()=>{})
-    })().catch(()=>{})
+    void recoveries(initial,journal.key).then(rows=>{if(mounted)setRecovery(rows)},e=>{
+      if(mounted)fail('无法读取恢复记录，已保留原记录。'+message(e))
+    })
     return ()=>{mounted=false}
   },[])
+  async function recover(entry:Recovery,action:'apply'|'copy'|'discard'){
+    if(action==='apply'){
+      if(current.current!==persisted.current||queue.base!==entry.pending.base)
+        throw Error('项目已有更新，请将恢复稿另存为副本')
+      const next={...p,draft:entry.pending.draft}
+      change(next)
+      if(!next.draft.pages.some(s=>s.id===id))select(next.draft.pages[0].id)
+      await flush(current.current)
+    }else if(action==='copy'){
+      const draft=entry.pending.draft
+      const copy=await createProject({...draft,name:draft.name.slice(0,108)+'（恢复副本）'})
+      await discard(entry)
+      onSaved(copy)
+      return
+    }
+    await discard(entry)
+    setRecovery(list=>list.filter(r=>r!==entry))
+  }
   useEffect(()=>{
     const drain=()=>{
       if(timeout.current)void flush(current.current).catch(()=>{})
@@ -127,7 +144,7 @@ export function useProjectDraft(initial:Project,folder:Directory|undefined,onSav
     if(clean!==next.draft)next={...next,draft:clean}
     setConfirmation(undefined);current.current=next;set(next);status('保存中…')
     // Journal first: closing events never carry the final durability guarantee.
-    void save(pendingKey(next.id),packPending(queue.base,next.draft)).catch(()=>{})
+    record(next)
     clearTimeout(timeout.current)
     timeout.current=setTimeout(()=>void flush(next).catch(()=>{}),160)
 
@@ -141,7 +158,7 @@ export function useProjectDraft(initial:Project,folder:Directory|undefined,onSav
       // The original project keeps the other window's saved draft; the copy holds local edits.
       current.current=saved;persisted.current=saved
       set(saved)
-      await remove(pendingKey(local.id)).catch(()=>{})
+      await journal.clear().catch(()=>{})
       resolveConflict(undefined)
       status('已保存')
       setConfirmation({text:'已另存为「'+copy.draft.name+'」'})
@@ -151,7 +168,8 @@ export function useProjectDraft(initial:Project,folder:Directory|undefined,onSav
     const merged={...saved,draft:deck}
     queue.reset(saved.revision)
     resolveConflict(undefined)
-    current.current=merged;persisted.current=merged
+    current.current=merged;persisted.current=saved
+    record(merged)
     set(merged);setConfirmation(undefined)
     if(!deck.pages.some(s=>s.id===id))select(deck.pages[0].id)
     await flush(merged)
@@ -165,7 +183,7 @@ export function useProjectDraft(initial:Project,folder:Directory|undefined,onSav
     change({...p,draft:target},false)
     if(!target.pages.some(t=>t.id===id))select(target.pages[Math.min(idx,target.pages.length-1)].id)
   }
-  return {history,p,set,current,persisted,live,id,select,queue,confirmation,setConfirmation,applied,undo,remember,redo,forward,
+  return {recovery,recover,history,p,set,current,persisted,live,id,select,queue,confirmation,setConfirmation,applied,undo,remember,redo,forward,
     saveStatus,saveError,pendingSave,fail,conflict,choices,pick,settle,change,flush,
     directory,folderName,showFolder,branch,showBranch,incoming,reviewDirectory,syncDraft,syncError,syncFail}
 }

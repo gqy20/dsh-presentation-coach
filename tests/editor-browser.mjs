@@ -7,10 +7,19 @@ const bundle=await build({stdin:{contents:`
 import {createRoot} from 'react-dom/client'
 import {Editor} from './src/studio/Studio'
 import {blank,project} from './src/studio/model'
-const initial=project({name:'浏览器测试',theme:'jade',pages:[blank('实验一'),blank('实验二')]})
+import {getProject,storeProject} from './src/studio/library'
+import {recoveries} from './src/studio/journal'
+window.writeFixture=storeProject
+window.openSaved=()=>getProject(localStorage.id)
+window.orphans=async()=>recoveries(await window.openSaved())
+async function start(){
+const initial=localStorage.id?await window.openSaved():project({name:'浏览器测试',theme:'jade',pages:[blank('实验一'),blank('实验二')]})
+localStorage.id=initial.id
 createRoot(document.querySelector('.draft-studio')).render(<Editor p={initial} initial={1} list={[]}
   feedbackProps={{}} blocked={{current:false}} settings={s=>{window.draft=s.draft;return null}}
-  run={async fn=>{try{await fn()}catch(e){window.testError=e.message}}} onSaved={()=>{}}/>)
+  run={async fn=>{try{await fn()}catch(e){window.testError=e.message}}} onSaved={v=>window.saved=v.draft.name}/>)
+}
+void start()
 `,loader:'tsx',resolveDir:process.cwd()},plugins:[{name:'editor-entry',setup(b){
   b.onResolve({filter:/dsh-client-ui-primitives/},()=>({path:'ui',namespace:'host'}))
   b.onLoad({filter:/.*/,namespace:'host'},()=>({contents:"export const Button='button',IconSettingsOutlineRegular=()=>null"}))
@@ -88,5 +97,52 @@ try{
   assert.equal((await titles()).length,2)
   await key('Control+z')
   assert.ok(await p.evaluate(()=>window.draft.pages.every(s=>!s.picture)))
+  const name=p.locator('.draft-name')
+  await name.fill('正常保存')
+  await p.waitForFunction(()=>window.saved==='正常保存')
+  await p.evaluate(()=>{
+    const put=IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put=function(value,key){
+      if(String(key).startsWith('studio:project:'))throw new DOMException('模拟空间不足','QuotaExceededError')
+      return put.call(this,value,key)
+    }
+  })
+  await name.fill('中断前修改')
+  await p.locator('.draft-state[aria-label="未保存"]').waitFor({state:'attached'})
+  assert.equal(await p.evaluate(async()=>(await window.openSaved()).draft.name),'正常保存')
+  assert.equal(await p.evaluate(async()=>(await window.orphans())[0].pending.draft.name),'中断前修改')
+  p.on('dialog',d=>void d.accept())
+  await p.reload()
+  await p.addStyleTag({content:readFileSync('src/studio/studio.css','utf8')})
+  await p.addScriptTag({content:bundle.outputFiles[0].text})
+  await p.getByText('恢复并保存',{exact:true}).waitFor()
+  assert.equal(await name.inputValue(),'正常保存')
+  await p.getByText('恢复并保存',{exact:true}).click()
+  await p.waitForFunction(()=>window.saved==='中断前修改')
+  await p.waitForFunction(async()=>!(await window.orphans()).length)
+  assert.equal(await p.evaluate(async()=>(await window.openSaved()).draft.name),'中断前修改')
+  await p.evaluate(async()=>{
+    const project=await window.openSaved()
+    const pages=Array.from({length:100},(_,i)=>({...project.draft.pages[0],id:'long-'+i,title:'研究结果 '+i,body:'实验材料与观测结果'}))
+    await window.writeFixture({...project,draft:{...project.draft,pages}})
+  })
+  await p.reload()
+  await p.addStyleTag({content:readFileSync('src/studio/studio.css','utf8')})
+  await p.addScriptTag({content:bundle.outputFiles[0].text})
+  await p.waitForSelector('.draft-pages button[data-index="99"]',{state:'attached'})
+  const maxMounted=await p.evaluate(async()=>{
+    const menu=document.querySelector('select[aria-label="选择幻灯片"]')
+    let max=0
+    for(let i=0;i<100;i++){
+      menu.selectedIndex=i
+      menu.dispatchEvent(new Event('change',{bubbles:true}))
+      await new Promise(requestAnimationFrame)
+      max=Math.max(max,document.querySelectorAll('.draft-pages .draft-canvas').length)
+    }
+    return max
+  })
+  assert.ok(maxMounted>0&&maxMounted<35,'缩略图数量异常 '+maxMounted)
+  console.log('100 页连续切页，最多同时挂载缩略图',maxMounted)
+  console.log('模拟配额不足、重新加载、确认恢复与草稿清理通过')
   console.log('编辑器快捷键、批量操作、查找替换、截图粘贴、拖入多图和撤销通过')
 }finally{await browser.close()}

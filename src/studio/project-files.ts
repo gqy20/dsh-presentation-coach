@@ -72,7 +72,7 @@ export function changes(before:Deck,after:Deck){
     if(old.notes!==page.notes)fields.push('讲稿')
     if(old.source!==page.source)fields.push('来源')
     if(old.picture?.data!==page.picture?.data||old.clip!==page.clip||[...referenced({...after,pages:[page]})].some(ref=>before.assets?.[ref]?.data!==after.assets?.[ref]?.data))fields.push('素材')
-    if(JSON.stringify(old)!==JSON.stringify(page)&&!fields.length)fields.push('版式或参数')
+    if(!fields.length&&old!==page&&JSON.stringify({...old,picture:old.picture?.ratio})!==JSON.stringify({...page,picture:page.picture?.ratio}))fields.push('版式或参数')
     if(fields.length){count++;result.push('第 '+(index+1)+' 页：'+fields.join('、'))}
   })
   const summary=[settings?'全稿设置':'',count?count+' 页变更':''].filter(Boolean).join(' · ')

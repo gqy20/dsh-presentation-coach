@@ -7,13 +7,14 @@ import {Preview} from './Preview'
 import {Icon} from './Tools'
 
 type Props={
+  visible:ReadonlySet<number>
   reorder?:(id:string,before?:string)=>void
   deck:Deck;sections:string[];active:string;onSelect:(id:string)=>void
   results:{sheet?:Sheet;pending:boolean}[]
   report?:Report;projectId:string;outline:RefObject<HTMLDivElement|null>
 }
 
-export function PageOutline({reorder,deck,sections,active,onSelect,results,report,projectId,outline}:Props){
+export function PageOutline({visible,reorder,deck,sections,active,onSelect,results,report,projectId,outline}:Props){
   return <div className="draft-pages" ref={outline}>
     {deck.pages.map((page,i)=>{
       const {sheet,pending}=results[i]
@@ -45,7 +46,7 @@ export function PageOutline({reorder,deck,sections,active,onSelect,results,repor
         <b>{i+1}</b>
         <span>
           <span className="draft-thumbnail">
-            {sheet?<Preview deck={deck} index={i} sheet={sheet}/>:<span className="draft-pending">{sections[i]}　{page.title||'未命名页'}</span>}
+            {sheet&&(visible.has(i)||page.id===active)?<Preview deck={deck} index={i} sheet={sheet}/>:<span className="draft-pending">{sections[i]}　{page.title||'未命名页'}</span>}
             {state&&<span className="draft-flag" aria-hidden="true"><Icon name={state==='stale'?'reflow':'warning'} size={14}/></span>}
           </span>
           <small>{stamp(page.seconds*1000)}{speech>0&&<Icon name="audio" size={14}/>}</small>

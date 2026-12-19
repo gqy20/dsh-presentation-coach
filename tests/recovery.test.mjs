@@ -73,8 +73,8 @@ async function bundleOf(contents) {
   const { outputFiles } = await build({ stdin: { contents, resolveDir: process.cwd(), loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', write: false })
   return import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'))
 }
-const { DraftQueue, createProject, getProject } = await bundleOf(
-  "export { DraftQueue } from './src/studio/actions'; export { createProject, getProject } from './src/studio/library'")
+const { DraftQueue, createProject, getProject, getCover, EditJournal } = await bundleOf(
+  "export { DraftQueue } from './src/studio/actions'; export { createProject, getProject, getCover } from './src/studio/library';export { EditJournal } from './src/studio/journal'")
 
 function deckOf(...titles) {
   return { name: '观测', theme: 'jade', pages: titles.map(t => ({ ...model.blank(t), body: t + ' 正文' })) }
@@ -224,4 +224,35 @@ test('三方合并：两边都改同一页时列入决策，仅一方改动自�
   const merged = model.mergeDecks(oneSided, saved, {}, base)
   assert.equal(merged.pages[0].body, '另一窗口改甲')
   assert.equal(merged.pages[1].body, '本地改乙')
+})
+
+test('日志写入配额失败保留此前草稿，后续重试只记录最新内容',async()=>{
+  const original=deckOf('第一页')
+  original.pages[0].picture={data:'data:image/png;base64,abcd',ratio:1}
+  const saved=await createProject(original)
+  const journal=new EditJournal(saved.id)
+  await journal.write(saved.revision,{...original,name:'首稿'})
+  assert.equal(data.get(journal.key).draft.name,'首稿')
+  assert.ok(!JSON.stringify(data.get(journal.key)).includes('base64'))
+  faults.quota=true
+  try{await assert.rejects(journal.write(saved.revision,{...original,name:'失败'}),/quota/i)}
+  finally{faults.quota=false}
+  assert.equal(data.get(journal.key).draft.name,'首稿')
+  await Promise.all(Array.from({length:50},(_,i)=>journal.write(saved.revision,{...original,name:String(i)})))
+  assert.equal(data.get(journal.key).draft.name,'49')
+  assert.equal((await getProject(saved.id)).draft.name,original.name)
+  await journal.clear()
+  assert.equal(data.has(journal.key),false)
+})
+
+test('首页封面不读取其他页面的素材，也不改变原项目',async()=>{
+  const draft=deckOf('封面','正文')
+  draft.pages[0].picture={data:'data:image/png;base64,AAA',ratio:1}
+  draft.pages[1].picture={data:'data:image/png;base64,BBB',ratio:1}
+  const saved=await createProject(draft)
+  const cover=await getCover(saved.id)
+  assert.equal(cover.pages.length,2)
+  assert.equal(cover.pages[0].picture.data,draft.pages[0].picture.data)
+  assert.equal(cover.pages[1].picture,undefined)
+  assert.equal((await getProject(saved.id)).draft.pages[1].picture.data,draft.pages[1].picture.data)
 })

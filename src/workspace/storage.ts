@@ -72,10 +72,7 @@ export async function update<T,U>(key:string,index:string,fn:(a:T|undefined,b?:U
     list.onsuccess=()=>{
       try{
         const [next,entries]=fn(record.result,list.result)
-        assets?.forEach((value,id)=>{
-          const existing=store.getKey?store.getKey(id):store.get(id)
-          existing.onsuccess=()=>{if(existing.result===undefined)store.put(value,id)}
-        })
+        putAssets(store,assets)
         store.put(next,key)
         store.put(entries,index)
       }catch(error){reject(error);tx.abort()}
@@ -84,11 +81,29 @@ export async function update<T,U>(key:string,index:string,fn:(a:T|undefined,b?:U
     tx.onabort=()=>reject(tx.error??Error('项目保存未完成'))
   })
 }
-export async function save(key: string, value: unknown) {
+function putAssets(store:IDBObjectStore,assets?:Map<string,string>){
+  if(!assets?.size)return
+  // Avoid a round trip per image in large decks. Keep both the lookup and writes
+  // inside this transaction so a concurrent cleanup cannot invalidate the result.
+  if(assets.size>=8&&store.getAllKeys){
+    const keys=store.getAllKeys(IDBKeyRange.bound('studio:asset:','studio:asset:~'))
+    keys.onsuccess=()=>{
+      const known=new Set(keys.result)
+      for(const [id,value] of assets)if(!known.has(id))store.put(value,id)
+    }
+    return
+  }
+  assets.forEach((value,id)=>{
+    const existing=store.getKey?store.getKey(id):store.get(id)
+    existing.onsuccess=()=>{if(existing.result===undefined)store.put(value,id)}
+  })
+}
+export async function save(key:string,value:unknown,assets?:Map<string,string>) {
   const db = await database
   return new Promise<void>((resolve, reject) => {
     const tx = db.transaction('local','readwrite')
-    tx.objectStore('local').put(value, key)
+    const store=tx.objectStore('local')
+    try{putAssets(store,assets);store.put(value,key)}catch(error){tx.abort();reject(error)}
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error)
     tx.onabort = () => reject(tx.error ?? Error('本地写入未完成'))
@@ -104,12 +119,12 @@ export async function cleanAssets(){
     let count=0
     keys.onsuccess=()=>{
       for(const key of keys.result){
-        if(typeof key!=='string'||!key.startsWith('studio:project:'))continue
+        if(typeof key!=='string'||!key.startsWith('studio:project:')&&!key.startsWith('studio:journal:'))continue
         const request=store.get(key)
         request.onsuccess=()=>{
           const record=request.result
           if(record.format>2){transaction.abort();return}
-          const project=record.data??record
+          const project=key.startsWith('studio:journal:')?{draft:record.draft,versions:[]}:record.data??record
           if(!project?.draft||!Array.isArray(project.versions)){transaction.abort();return}
           for(const deck of [project.draft,...project.versions.map((version:{deck:unknown})=>version.deck)]){
             for(const item of Object.values(deck.assets??{}) as {data:string}[])used.add(item.data)

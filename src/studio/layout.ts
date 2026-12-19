@@ -210,27 +210,27 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
 }
 export type Sheet=ReturnType<typeof layout>
 
-function layoutKey(deck:Deck,index:number,section:string){
+function layoutKey(deck:Deck,index:number,section:string,design:string|undefined){
   const math=mathPages(deck)[index]
   const state=hasMath(math)?JSON.stringify([math.pending,math.errors,math.rows.flat().filter(part=>part.key).map(part=>[part.key,part.number,part.text])]):''
   const agenda=frontKinds.includes(deck.pages[index].course?.kind??'')?JSON.stringify(chapters(deck)):''
-  return [agenda,state,index,deck.pages.length,section,deck.theme,footerOf(deck),deck.defaultFont,deck.defaultGap,JSON.stringify(deck.design),deck.name].join('/')
+  return [agenda,state,index,deck.pages.length,section,deck.theme,footerOf(deck),deck.defaultFont,deck.defaultGap,design,deck.name].join('/')
 }
 
 // Keep a single editor's immutable page results. Off-screen pages do not
 // participate in an edit, even if numbering or the theme changed globally.
 export function draftPlanner(draw=layout){
   const cache=new Map<string,{page:Deck['pages'][number];assets:Deck['assets'];key:string;sheet:Sheet}>()
-  function inspect(deck:Deck,active:number,full=false){
-    const sections=numbers(deck)
+  function inspect(deck:Deck,active:number,full=false,visible?:ReadonlySet<number>){
+    const sections=numbers(deck),design=JSON.stringify(deck.design)
     const ids=new Set(deck.pages.map(p=>p.id))
     for(const id of cache.keys())if(!ids.has(id))cache.delete(id)
     const results=deck.pages.map((page,i)=>{
-      const key=layoutKey(deck,i,sections[i])
+      const key=layoutKey(deck,i,sections[i],design)
       const previous=cache.get(page.id)
       const valid=previous?.page===page && previous.key===key && previous.assets===deck.assets
       if(!full && valid)return {sheet:previous.sheet,pending:false}
-      if(!full && i!==active)return {sheet:previous?.sheet,pending:true}
+      if(!full && i!==active&&!visible?.has(i))return {sheet:previous?.sheet,pending:true}
       const sheet=draw(deck,i,sections[i])
       cache.set(page.id,{page,assets:deck.assets,key,sheet})
       return {sheet,pending:false}
@@ -245,9 +245,9 @@ export function draftPlanner(draw=layout){
 export function createPlanner(){
   const cache=new WeakMap<Deck['pages'][number],{assets:Deck['assets'];key:string;sheet:Sheet}>()
   return (deck:Deck)=>{
-    const sections=numbers(deck)
+    const sections=numbers(deck),design=JSON.stringify(deck.design)
     const sheets=deck.pages.map((page,i)=>{
-      const key=layoutKey(deck,i,sections[i])
+      const key=layoutKey(deck,i,sections[i],design)
       const hit=cache.get(page)
       if(hit?.key===key&&hit.assets===deck.assets)return hit.sheet
       const sheet=layout(deck,i,sections[i])

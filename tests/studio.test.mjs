@@ -573,3 +573,20 @@ test('备用页保留片号，Markdown 与 PPTX 保留隐藏状态',async()=>{
   assert.match(await zip.text('ppt/slides/slide2.xml'),/show="0"/)
   assert.doesNotMatch(await zip.text('ppt/slides/slide1.xml'),/show="0"/)
 })
+
+test('长稿只为当前页与可见缩略图计算布局，手动全量检查仍覆盖所有页面',()=>{
+  const draft=example()
+  draft.pages=Array.from({length:100},(_,i)=>({...model.blank('样例 '+i),body:'正文'}))
+  const calls=[]
+  const inspect=draftPlanner((d,i,section)=>{calls.push(i);return layout(d,i,section)})
+  const near=new Set([0,1,2])
+  inspect(draft,0,false,near)
+  assert.deepEqual(calls.splice(0),[0,1,2])
+  const next={...draft,pages:draft.pages.map((p,i)=>i?p:{...p,title:'更新'})}
+  inspect(next,0,false,near)
+  assert.deepEqual(calls.splice(0),[0])
+  inspect(next,50,false,new Set([49,50,51]))
+  assert.deepEqual(calls.splice(0),[49,50,51])
+  assert.equal(inspect(next,50,true).results.filter(r=>r.sheet).length,100)
+  assert.equal(calls.length,100)
+})

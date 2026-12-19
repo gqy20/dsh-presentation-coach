@@ -1,32 +1,28 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon, Tool } from '../studio/Tools'
 import { Preview } from '../studio/Preview'
-import { getProject, projects } from '../studio/library'
+import { getCover, projects } from '../studio/library'
 import type { Deck } from '../studio/model'
-import { read, remove } from './storage'
+import { read } from './storage'
 import {compactDate} from './display'
-import { checkReport, pendingKey, sameDeck, unpackPending } from './formats'
+import { checkReport,unpackPending } from './formats'
+import {recoveryKeys} from '../studio/journal'
 import type { Report } from './storage'
 
 // Records that a crash or forced close may have left behind: journaled edits
 // whose commit never landed, and reports whose audio arrived after the last save.
 export function Recovery({edit,review}:{edit:(project?:string)=>void;review:(id:string)=>void}){
   const [found,setFound]=useState<{projects:{id:string;name:string}[];reports:{id:string;title:string}[]}>({projects:[],reports:[]})
-  const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
   useEffect(()=>{
     let alive=true
     void (async()=>{
       const orphans:{id:string;name:string}[]=[]
       for(const entry of await projects()){
-        const pending=unpackPending(await read<unknown>(pendingKey(entry.id)))
-        if(!pending)continue
-        try{
-          const saved=await getProject(entry.id)
-          if(pending.base===saved.revision&&!sameDeck(pending.draft,saved.draft))
-            orphans.push({id:entry.id,name:saved.draft.name})
-          else await remove(pendingKey(entry.id))
-        }catch{/* A corrupt project record is surfaced when opened, not silently deleted. */}
+        for(const key of await recoveryKeys(entry.id)){
+          const pending=unpackPending(await read<unknown>(key))
+          if(pending){orphans.push({id:entry.id,name:entry.name});break}
+        }
       }
       const stale:{id:string;title:string}[]=[]
       for(const entry of (await read<{id:string;title:string}[]>('reports'))??[]){
@@ -38,29 +34,20 @@ export function Recovery({edit,review}:{edit:(project?:string)=>void;review:(id:
         }catch{/* Unreadable reports stay listed in history. */}
       }
       if(alive)setFound({projects:orphans,reports:stale})
-    })().catch(()=>{})
+    })().catch(()=>{if(alive)setError('无法读取恢复记录')})
     return ()=>{alive=false}
   },[])
-  if(!found.projects.length&&!found.reports.length)return null
-  const drop=async(id:string)=>{
-    setBusy(true);setError('')
-    try{
-      await remove(pendingKey(id))
-      setFound(prev=>({...prev,projects:prev.projects.filter(p=>p.id!==id)}))
-    }catch(e){setError(e instanceof Error?e.message:String(e))}
-    finally{setBusy(false)}
-  }
+  if(!error&&!found.projects.length&&!found.reports.length)return null
   return <section className="coach-recovery" aria-label="恢复未保存内容">
     <h2>发现未保存内容</h2>
     {error&&<p role="alert">{error}</p>}
     {found.projects.map(item=><div key={item.id} role="status">
       <span>「{item.name}」有上次未写入的修改</span>
-      <button disabled={busy} onClick={()=>edit(item.id)}>找回</button>
-      <button disabled={busy} onClick={()=>void drop(item.id)}>丢弃</button>
+      <button onClick={()=>edit(item.id)}>查看恢复稿</button>
     </div>)}
     {found.reports.map(item=><div key={item.id} role="status">
       <span>「{item.title}」的录音比记录更新，可能异常中断</span>
-      <button disabled={busy} onClick={()=>review(item.id)}>打开回听</button>
+      <button onClick={()=>review(item.id)}>打开回听</button>
     </div>)}
   </section>
 }
@@ -78,8 +65,7 @@ export function Home({history,open,edit,review,loading,dragging}:{
       const cards=[]
       for(const entry of list){
         if(!alive)return
-        const {draft}=await getProject(entry.id)
-        cards.push({id:entry.id,deck:{...draft,pages:draft.pages.map((p,i)=>i?{...p,picture:undefined}:p)},date:entry.date})
+        cards.push({id:entry.id,deck:await getCover(entry.id),date:entry.date})
       }
       if(alive)setRecent(cards)
     })().catch(()=>{if(alive)setError(true)})
