@@ -446,5 +446,8 @@
 .draft-timeline summary {cursor:pointer;font-weight:600}
 .draft-timeline label {display:grid;grid-template-columns:100px 1fr 100px 80px;align-items:center;gap:6px;margin:5px 0;font-variant-numeric:tabular-nums}
 .draft-timeline input {min-width:0;width:100%;accent-color:#237965}
-.draft-track {display:block;position:relative;height:9px;border-radius:4px;background:#88999130}
-.draft-track i {position:absolute;height:100%;min-width:2px;border-radius:4px;background:#237965}
+.draft-track {overflow:hidden;padding:4px 0;box-sizing:content-box;display:block;position:relative;height:9px;border-radius:4px;background:#88999130}
+.draft-track i {position:absolute;height:16px;top:0;min-width:18px;touch-action:none;cursor:grab;border-radius:4px;background:#237965}
+
+.draft-track i:active {cursor:grabbing}
+.draft-track b {position:absolute;right:0;top:0;width:8px;height:100%;border-left:2px solid white;background:#145946;cursor:ew-resize}

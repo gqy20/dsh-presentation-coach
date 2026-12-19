@@ -301,7 +301,15 @@ export function App({session}:{session?:import('../studio/Conversation').Session
     const office = ['ppt', 'pptx', 'pptm', 'ppsx'].includes(format ?? '')
     const native=office&&(await hostCapabilities()).office
     if(format==='ppt'&&!native)throw Error(legacyPptMessage)
-    if (native) {
+    let animated:SlideDocument|undefined
+    if(native&&format!=='ppt'){
+      try{
+        const candidate=await openSavedDeck(file)
+        if('model' in candidate&&candidate.model.slides.some(s=>s.animations?.length))animated=candidate
+        else candidate.destroy()
+      }catch{/* Fall back to the desktop converter for unsupported packages. */}
+    }
+    if (native&&!animated) {
       try {
         const converted = await api('import?format=' + format, await file.arrayBuffer())
         const bytes = Uint8Array.from(atob(converted.pdf), c => c.charCodeAt(0))
@@ -311,8 +319,8 @@ export function App({session}:{session?:import('../studio/Conversation').Session
         if (format === 'ppt') throw error
         // Open XML presentations can also be displayed without desktop PowerPoint.
       }
-    } else if (format !== 'pdf' && !(draft || (savedNotes && file.name.endsWith('.studio.json')))) throw new Error('请选择演示文稿或 PDF')
-    const doc = draft?draftSlides(draft):await openSavedDeck(slides)
+    } else if (!office&&format !== 'pdf' && !(draft || (savedNotes && file.name.endsWith('.studio.json')))) throw new Error('请选择演示文稿或 PDF')
+    const doc = draft?draftSlides(draft):animated??await openSavedDeck(slides)
     try {
       if ('draft' in doc) speakerNotes=doc.draft.pages.map(p=>p.notes)
       if ('model' in doc) speakerNotes = doc.model.slides.map(slide => slide.notes.join('\n'))
@@ -346,7 +354,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
   const visible=useRef({page:0,text:''})
   const [step,setStep]=useState(0)
   const rehearsal=useMemo(()=>{
-    const animations=pdf&&'draft' in pdf?pdf.draft.pages[page-1]?.animations:undefined
+    const animations=pdf&&'draft' in pdf?pdf.draft.pages[page-1]?.animations:pdf&&'model' in pdf?pdf.model.slides[page-1]?.animations:undefined
     if(!animations?.length||playing||playback!==undefined&&!busy)return
     return {token:busy?-page:page,animations,manual:advance,onVisible(text:string){
       visible.current={page,text}
@@ -443,7 +451,8 @@ export function App({session}:{session?:import('../studio/Conversation').Session
         setBusy(false); setStatus(''); setDefinition('speech'); setPane('settings'); return
       }
       const r: Report = { id:crypto.randomUUID(), title, studio, lines:[], visits:[{page:currentPage.current,at:0}], format:reportFormat, interrupted:true }
-      if('draft' in pdf)r.reveals=Object.fromEntries(pdf.draft.pages.flatMap((p,i)=>p.animations?.length?[[i+1,[]]]:[]))
+      const motionPages='draft' in pdf?pdf.draft.pages:'model' in pdf?pdf.model.slides:[]
+      r.reveals=Object.fromEntries(motionPages.flatMap((p,i)=>p.animations?.length?[[i+1,[]]]:[]))
       const deck = deckFile.current
       const ref=materialFile.current, raw=original.current??deck
       const files=[{kind:'deck',file:deck},...(raw!==deck?[{kind:'original',file:raw}]:[]),...(ref?[{kind:'reference',file:ref}]:[])]

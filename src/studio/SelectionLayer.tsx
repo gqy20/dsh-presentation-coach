@@ -4,7 +4,7 @@ import {alignElements,alignLabels,type Alignment,capture,clamp,pick,snap,union} 
 import {sourceOf,vector,vectorPrefix} from './vectors'
 import type {Element} from './geometry'
 import {Icon} from './Tools'
-import {compatibleEffect,animationEffects,type Animation,type AnimationEffect} from './animations'
+import {directional,phase,compatibleEffect,animationEffects,type Animation,type AnimationEffect} from './animations'
 
 type Props={format?:(line:string,start:number,end:number,color?:string)=>void;items:Element[];number:number;linked:boolean;highlight?:Reference;quote:(ref:Reference,source?:SVGSVGElement)=>void;apply:(changes:ElementPatch[])=>void;fail:(text:string)=>void;imageTools:(item:Extract<Element,{kind:'image'}>)=>React.ReactNode;
   animations?:Animation[];animate:(animation:Animation|null,removeTarget?:string)=>void}
@@ -138,7 +138,7 @@ export function SelectionLayer({format,items,number,linked,highlight,quote,apply
         const value=event.target.value
         if(value==='remove'){animate(null,single.id);return}
         const effect=value as AnimationEffect,prior=animations?.find(a=>a.target===single.id)
-        animate({...prior,target:single.id!,effect,build:prior?.build&&!['spin','blink','pulse','fadeOut'].includes(effect)?prior.build:undefined,trigger:prior?.trigger??'click',direction:effect==='fly'||effect==='wipe'?prior?.direction:undefined})
+        animate({...prior,target:single.id!,effect,build:prior?.build&&phase(effect)===0?prior.build:undefined,trigger:prior?.trigger??'click',direction:directional(effect)?prior?.direction:undefined})
       }}>
         <option value="" disabled>添加动画</option>
         {animations?.some(a=>a.target===single.id)&&<option value="remove">移除动画</option>}

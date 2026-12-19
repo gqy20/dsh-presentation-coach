@@ -5,8 +5,8 @@ import {DOMParser} from '@xmldom/xmldom'
 import JSZip from 'jszip'
 import {renderPptx} from '../workspace-assets/studio.js'
 
-const bundle=await build({stdin:{contents:"export * from './src/pptx/deck';export * from './src/workspace/capabilities';export * from './src/studio/geometry';export * from './src/studio/model'",resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',write:false})
-const {parseDeck,capabilities,fontFamily,fromCourse}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
+const bundle=await build({stdin:{contents:"export * from './src/pptx/deck';export * from './src/pptx/animations';export * from './src/studio/layout';export * from './src/workspace/capabilities';export * from './src/studio/geometry';export * from './src/studio/model'",resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',write:false})
+const {readAnimations,layout,parseDeck,capabilities,fontFamily,fromCourse}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
 globalThis.DOMParser=DOMParser
 globalThis.XMLDocument=new DOMParser().parseFromString('<x/>','application/xml').constructor
 
@@ -54,4 +54,35 @@ test('内置试讲重新打开导出图表时保留科学计数和指定小数�
     assert.equal(chart.digits,digits)
     assert.deepEqual(chart.series[0].values,[40,60])
   }
+})
+
+test('外部 PPTX 读取多重强调、退出与图表分类，不认识的效果明确降级',async()=>{
+  for(const exit of ['fadeOut','disappear','flyOut','wipeOut','zoomOut']){
+    const deck=sample('chart')
+    const target=layout(deck,0).items.find(n=>n.kind==='chart').id
+    deck.pages[0].animations=['fade','spin','pulse','blink',exit].map((effect,i)=>({
+      target,effect,trigger:i===0?'click':'after',duration:.6,delay:.2,
+      ...(i===0?{build:'category'}:{}),...(effect==='flyOut'||effect==='wipeOut'?{direction:'right'}:{})
+    }))
+    const file=await renderPptx(deck)
+    const slide=(await parseDeck(file,{fileName:'动画.pptx'})).slides[0]
+    assert.equal(slide.partialMotion,false)
+    assert.deepEqual(slide.animations.map(a=>a.effect),['fade','fade','spin','pulse','blink',exit])
+    assert.deepEqual(slide.animations.slice(0,2).map(a=>a.officePart.index),[0,1])
+    assert.ok(slide.animations.every(a=>a.target===slide.shapes.find(s=>s.chart).motionId))
+    assert.equal(slide.animations[2].duration,.6)
+    assert.equal(slide.animations[2].delay,.2)
+    assert.equal(slide.animations[2].trigger,'after')
+    if(exit==='flyOut'||exit==='wipeOut')assert.equal(slide.animations.at(-1).direction,'right')
+    const zip=await JSZip.loadAsync(file)
+    const path='ppt/slides/slide1.xml'
+    zip.file(path,(await zip.file(path).async('string')).replace('presetID="8"','presetID="999"'))
+    assert.ok((await parseDeck(await zip.generateAsync({type:'arraybuffer'}),{fileName:'未知.pptx'})).slides[0].partialMotion)
+  }
+})
+
+test('外部 PPTX 按原始段号播放，空段不会让后续文字提前出现',()=>{
+  const root=new DOMParser().parseFromString('<sld><timing><cTn nodeType="mainSeq"><cTn presetClass="entr" presetID="10" nodeType="clickEffect"><spTgt spid="7"><txEl><pRg st="2" end="3"/></txEl></spTgt></cTn></cTn></timing></sld>','application/xml')
+  const {animations}=readAnimations(root.documentElement,[{kind:'text',motionId:'office-7',paragraphs:[0,2,3].map(sourceIndex=>({sourceIndex}))}])
+  assert.deepEqual(animations.map(a=>[a.target,a.trigger]),[['office-7-p2','click'],['office-7-p3','with']])
 })

@@ -1,6 +1,6 @@
 import {CoachError} from '../issues'
 
-export const animationEffects={appear:'出现',fade:'淡入',fly:'飞入',wipe:'擦除',zoom:'放大',spin:'旋转',pulse:'呼吸',blink:'闪烁',fadeOut:'淡出'} as const
+export const animationEffects={appear:'出现',fade:'淡入',fly:'飞入',wipe:'擦除',zoom:'放大',spin:'旋转',pulse:'呼吸',blink:'闪烁',fadeOut:'淡出',disappear:'消失',flyOut:'飞出',wipeOut:'擦除退出',zoomOut:'缩小退出'} as const
 export type AnimationEffect=keyof typeof animationEffects
 export const animationTriggers={click:'单击',with:'与上一同时',after:'上一之后'} as const
 export type AnimationTrigger=keyof typeof animationTriggers
@@ -9,12 +9,12 @@ export type AnimationDirection=keyof typeof animationDirections
 // target is a composed element id (text-…, image-…, chart-…, table-…, rect-…, vector-…).
 export type Animation={target:string;effect:AnimationEffect;trigger?:AnimationTrigger;direction?:AnimationDirection;duration?:number;delay?:number;repeat?:number;build?:'one'|'series'|'category'}
 
-export const directional=(effect:AnimationEffect)=>effect==='fly'||effect==='wipe'
+export const directional=(effect:AnimationEffect)=>['fly','wipe','flyOut','wipeOut'].includes(effect)
 
-export const phase=(effect:AnimationEffect)=>effect==='fadeOut'?2:['spin','pulse','blink'].includes(effect)?1:0
+export const phase=(effect:AnimationEffect)=>effect==='disappear'||effect.endsWith('Out')?2:['spin','pulse','blink'].includes(effect)?1:0
 
 export function compatibleEffect(list:Animation[],index:number,effect:AnimationEffect){
-  return list.every((item,i)=>item.target!==list[index].target||i===index||
+  return list.every((item,i)=>item.target!==list[index].target||i===index||phase(item.effect)===1&&phase(effect)===1||
     (i<index?phase(item.effect)<phase(effect):phase(item.effect)>phase(effect)))
 }
 
@@ -53,7 +53,7 @@ export function checkAnimations(input:unknown):Animation[]{
     if(a.repeat!==undefined&&(typeof a.repeat!=='number'||!Number.isInteger(a.repeat)||a.repeat<1||a.repeat>20))throw new CoachError('INVALID_ANIMATION','重复次数须为 1–20',{field})
     if(a.build!==undefined&&!['one','series','category'].includes(a.build as string))throw new CoachError('INVALID_ANIMATION','build 可选 one、series、category',{field})
     const stage=phase(effect)
-    if((seen.get(a.target)??-1)>=stage)throw new CoachError('INVALID_ANIMATION','同一元素请按入场、强调、退出排列，每类最多一个',{field})
+    if((seen.get(a.target)??-1)>=stage&&!(stage===1&&seen.get(a.target)===1))throw new CoachError('INVALID_ANIMATION','同一元素请按入场、强调、退出排列，可连续添加多个强调效果',{field})
     if(a.build&&a.build!=='one'&&(stage!==0||!a.target.startsWith('chart-')))throw new CoachError('INVALID_ANIMATION','只有图表入场可按系列或类别播放',{field})
     seen.set(a.target,stage)
     // PowerPoint's main sequence must start with a click effect.

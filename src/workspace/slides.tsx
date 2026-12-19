@@ -1,5 +1,5 @@
-import type {PreviewPlayback} from '../studio/preview-animations'
-import { memo, useEffect, useRef, useState } from 'react'
+import {runPreviewAnimations,type PreviewPlayback} from '../studio/preview-animations'
+import { memo, useLayoutEffect, useEffect, useRef, useState } from 'react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 
 export async function openPdf(file: File): Promise<PDFDocumentProxy> {
@@ -48,7 +48,7 @@ export async function openSavedDeck(file: File): Promise<SlideDocument> {
   return {model, numPages: model.slides.length, destroy: () => model.dispose()}
 }
 
-function OfficePage({model, page}: {model: DeckModel; page: number}) {
+function OfficePage({model, page,play}: {model: DeckModel; page: number;play?:PreviewPlayback}) {
   const container = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   useEffect(() => {
@@ -59,10 +59,17 @@ function OfficePage({model, page}: {model: DeckModel; page: number}) {
     resize()
     return () => observer.disconnect()
   }, [model])
+  const ready=width>0
+  useLayoutEffect(()=>{
+    if(!ready||!container.current||!play?.animations.length)return
+    const run=runPreviewAnimations(container.current,play.animations,!!play.manual,play.onVisible)
+    if(play.manual)play.manual.current=run.next
+    return ()=>{if(play.manual)play.manual.current=null;run.cancel()}
+  },[ready,model,page,play?.token])
   const missing=model.slides[page-1].shapes.some(s=>s.kind==='text'&&s.unavailable)
   const maxWidth = 'calc(var(--coach-slide-limit, 63vh) * ' + model.slideWidthEmu / model.slideHeightEmu + ')'
   return <div className="coach-office-page" ref={container} style={{maxWidth}}>
-    <small className="slide-warning" role="status">{missing?'本页有图表或图示无法还原。请导入原稿导出的 PDF 核对。':'内置预览 · 排版和图表样式可能与原稿不同'}</small>
+    <small className="slide-warning" role="status">{model.slides[page-1].partialMotion?'部分动画不支持，已简化显示':missing?'本页有图表或图示无法还原。请导入原稿导出的 PDF 核对。':'内置预览 · 排版和图表样式可能与原稿不同'}</small>
     {width > 0 && <SlideCanvas deck={model} slide={model.slides[page-1]} width={width}/>}
   </div>
 }
@@ -75,5 +82,5 @@ export const Slide=memo(function Slide({pdf, page,play}: {pdf: SlideDocument; pa
       {sheet.errors.length>0&&<small className="slide-warning" title={sheet.errors.join('\n')}>{sheet.errors[0]}</small>}
     </div>
   }
-  return 'model' in pdf ? <OfficePage model={pdf.model} page={page}/> : <PdfPage pdf={pdf} page={page}/>
+  return 'model' in pdf ? <OfficePage play={play} model={pdf.model} page={page}/> : <PdfPage pdf={pdf} page={page}/>
 })

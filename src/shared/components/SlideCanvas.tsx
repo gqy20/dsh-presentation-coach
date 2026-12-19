@@ -33,7 +33,7 @@ export function SlideCanvas({ deck, slide, width }: SlideCanvasProps): React.Rea
         shape.kind === 'image' ? (
           <img
             key={`image-${index}`}
-            className="dshtl-slide-image"
+            data-coach-id={shape.motionId} className="dshtl-slide-image"
             src={shape.src}
             alt={shape.alt}
             draggable={false}
@@ -47,10 +47,10 @@ export function SlideCanvas({ deck, slide, width }: SlideCanvasProps): React.Rea
         ) : shape.unavailable ? null : shape.chart ? (
           <svg key={index} viewBox="0 0 1080 520" style={{position:'absolute',left:shape.x*scale,top:shape.y*scale,
             width:shape.w*scale,height:shape.h*scale,background:'white'}}>
-            <Drawing items={[shape.chart]}/>
+            <Drawing items={[{...shape.chart,id:shape.motionId}]}/>
           </svg>
         ) : shape.rows ? (
-          <div key={index} style={{position:'absolute',left:shape.x*scale,top:shape.y*scale,width:shape.w*scale,height:shape.h*scale,overflow:'hidden'}}>
+          <div key={index} data-coach-id={shape.motionId} data-office-text="" style={{position:'absolute',left:shape.x*scale,top:shape.y*scale,width:shape.w*scale,height:shape.h*scale,overflow:'hidden'}}>
             <table style={{tableLayout:'fixed',borderCollapse:'collapse',width:'100%',height:'100%',background:'white',color:'#192e33',
               fontSize:Math.min(14*pixelsPerPoint,shape.h*scale/shape.rows.length*.6)}}>
               <tbody>{shape.rows.map((row,i)=><tr key={i}>{row.map((value,j)=><td key={j} style={{border:'1px solid #b9cacc',
@@ -84,7 +84,7 @@ function TextBlock({ shape, scale, pixelsPerPoint, defaultColor }: TextBlockProp
 
   return (
     <div
-      className="dshtl-slide-text"
+      data-coach-id={shape.motionId} className="dshtl-slide-text"
       style={{
         left: shape.x * scale,
         top: shape.y * scale,
@@ -95,7 +95,7 @@ function TextBlock({ shape, scale, pixelsPerPoint, defaultColor }: TextBlockProp
     >
       {shape.paragraphs.map((paragraph, paragraphIndex) => (
         <p
-          key={paragraphIndex}
+          key={paragraphIndex} data-office-text="" data-coach-id={shape.motionId&&shape.motionId+'-p'+(paragraph.sourceIndex??paragraphIndex)}
           style={{
             textAlign: paragraph.align,
             paddingLeft: paragraph.level > 0 ? `${paragraph.level * 0.85}em` : undefined,

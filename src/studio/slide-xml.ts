@@ -1,5 +1,5 @@
 import {DOMParser,XMLSerializer,type Element as XmlElement} from '@xmldom/xmldom'
-import type {Animation} from './animations'
+import {phase,type Animation} from './animations'
 import {timingXml,type ResolvedAnimation} from './timing'
 import {transitions,type Transition} from './model'
 
@@ -55,7 +55,7 @@ export function enhanceSlide(xml:string,opts:SlideEnhance):string{
     const spid=nameToId.get('coach-'+a.target)
     if(!spid){missing.push(a.target);continue}
     const info=opts.charts?.get(a.target)
-    const build=info&&a.build&&a.build!=='one'&&!['spin','pulse','blink','fadeOut'].includes(a.effect)?a.build:undefined
+    const build=info&&a.build&&a.build!=='one'&&phase(a.effect)===0?a.build:undefined
     const steps=info&&build?info[build]:1
     for(let i=0;i<steps;i++){
       const part=build==='category'&&info?.reverse?steps-1-i:i
@@ -65,7 +65,7 @@ export function enhanceSlide(xml:string,opts:SlideEnhance):string{
       info?.keyRows.forEach((row,k)=>{
         if(build==='category'?row!==i:i!==0)return
         const key=nameToId.get('coach-'+a.target+'-key-'+k)
-        if(key&&!['spin','pulse','blink'].includes(a.effect))resolved.push({spid:key,effect:a.effect==='fadeOut'?'fadeOut':'fade',duration:effect.duration,trigger:'with',delay:a.delay})
+        if(key&&!['spin','pulse','blink'].includes(a.effect))resolved.push({spid:key,effect:phase(a.effect)===2?'fadeOut':'fade',duration:effect.duration,trigger:'with',delay:a.delay})
       })
     }
   }

@@ -1,3 +1,4 @@
+import {readAnimations,type ImportedEffect} from './animations'
 import {readChart,type ImportedChart} from './chart'
 /**
  * PPTX → slide model.
@@ -39,6 +40,7 @@ export interface TextRunModel {
 }
 
 export interface TextParagraphModel {
+  readonly sourceIndex?: number;
   readonly runs: readonly TextRunModel[];
   readonly align: TextAlign;
   readonly level: number;
@@ -46,6 +48,7 @@ export interface TextParagraphModel {
 }
 
 export interface TextShapeModel {
+  readonly motionId?: string;
   readonly kind: 'text';
   readonly x: number;
   readonly y: number;
@@ -60,6 +63,7 @@ export interface TextShapeModel {
 }
 
 export interface ImageShapeModel {
+  readonly motionId?: string;
   readonly kind: 'image';
   readonly x: number;
   readonly y: number;
@@ -72,6 +76,8 @@ export interface ImageShapeModel {
 export type ShapeModel = TextShapeModel | ImageShapeModel;
 
 export interface SlideModel {
+  readonly animations?: ImportedEffect[];
+  readonly partialMotion?: boolean;
   readonly number: number;
   readonly title: string;
   readonly background: string;
@@ -354,7 +360,7 @@ function parseTextShape(shape: Element, context: ParseContext, transform: Transf
   if (body === undefined) return undefined;
   const paragraphs = Array.from(body.children)
     .filter((child) => child.localName === 'p')
-    .map((paragraph) => readParagraph(paragraph, readBodyDefaults(body, context.scheme), context.scheme))
+    .map((paragraph,sourceIndex) => ({...readParagraph(paragraph, readBodyDefaults(body, context.scheme), context.scheme),sourceIndex}))
     .filter((paragraph) => paragraph.runs.length > 0);
   if (paragraphs.length === 0) return undefined;
 
@@ -432,20 +438,22 @@ async function parseShapeTree(
 ): Promise<ShapeModel[]> {
   const shapes: ShapeModel[] = [];
   for (const node of Array.from(tree.children)) {
+    const id=attrOf(findDescendant(node,'cNvPr'),'id')
+    const motionId=id&&/^\d{1,10}$/.test(id)?'office-'+id:undefined
     switch (node.localName) {
       case 'sp': {
         const parsed = parseTextShape(node, context, transform);
-        if (parsed !== undefined) shapes.push(parsed);
+        if (parsed !== undefined) shapes.push({...parsed,motionId});
         break;
       }
       case 'pic': {
         const parsed = await parsePicture(node, context, rels, transform);
-        if (parsed !== undefined) shapes.push(parsed);
+        if (parsed !== undefined) shapes.push({...parsed,motionId});
         break;
       }
       case 'graphicFrame': {
         const parsed = await parseGraphicFrame(node, context, transform, rels);
-        if (parsed !== undefined) shapes.push(parsed);
+        if (parsed !== undefined) shapes.push({...parsed,motionId});
         break;
       }
       case 'grpSp': {
@@ -696,6 +704,7 @@ export async function parseDeck(buffer: ArrayBuffer, options: ParseDeckOptions):
     const shapes = tree === undefined ? [] : await parseShapeTree(tree, context, rels, IDENTITY);
     const notes = await readNotes(context, rels);
     slides.push({
+      ...readAnimations(document.documentElement,shapes),
       number: index + 1,
       title: slideTitle(shapes),
       background: slideBackground(document, context),

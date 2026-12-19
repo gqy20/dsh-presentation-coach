@@ -819,3 +819,13 @@ test('组合动画按入场、强调、退出往返，同步导出累积等待�
   const times=timeline([{...list[0],build:'series'}, {...list[1],trigger:'with'}, list[2]],()=>2)
   assert.deepEqual(times.map(t=>[t.group,t.start]),[[1,200],[2,200],[2,0],[2,1000]])
 })
+
+test('同一元素可连续强调，退出后不可追加效果，方向只对定向效果开放',()=>{
+  const make=(...effects)=>effects.map(effect=>({target:'image-icon',effect,trigger:'after'}))
+  const sequence=checkAnimations(make('fly','pulse','spin','pulse','wipeOut'))
+  assert.deepEqual(timeline(sequence).map(a=>a.start),[0,500,1000,1500,2000])
+  for(const effects of [['fade','fly'],['fadeOut','spin'],['flyOut','disappear']])
+    assert.throws(()=>checkAnimations(make(...effects)))
+  for(const effect of ['flyOut','wipeOut'])assert.equal(checkAnimations([{...make(effect)[0],direction:'right'}])[0].direction,'right')
+  assert.throws(()=>checkAnimations([{...make('zoomOut')[0],direction:'left'}]))
+})

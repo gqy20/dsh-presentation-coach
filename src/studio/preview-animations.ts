@@ -7,26 +7,30 @@ export type PreviewPlayback={animations:Animation[];token:number;manual?:{curren
 
 // Mirrors the export grouping: click groups run one after another (a click gap stands in for
 // the click), after-previous effects wait for the previous duration, with-previous run in parallel.
-export function runPreviewAnimations(svg:SVGSVGElement,list:Animation[],manual=false,onVisible?:PreviewPlayback['onVisible']){
+export function runPreviewAnimations(svg:Element,list:Animation[],manual=false,onVisible?:PreviewPlayback['onVisible']){
   const steps=timeline(list,a=>{
     const parts=Array.from(svg.querySelectorAll('[data-coach-id="'+a.target+'"][data-'+a.build+']'),el=>Number(el.getAttribute('data-'+a.build)))
     return parts.length?Math.max(...parts)+1:1
   })
+  for(const step of steps){
+    const part=(list[step.index] as import('../pptx/animations').ImportedEffect).officePart
+    if(part){step.part=part.index;step.build=part.build}
+  }
   // Read only painted text nodes. Never substitute the draft body for a hidden target.
-  const visible=new Set<SVGTextElement>()
+  const completed=new Set<typeof steps[number]>()
   function publish(step?:typeof steps[number]){
     if(!onVisible)return
-    for(const node of svg.querySelectorAll('text')){
+    if(step)completed.add(step)
+    const visible=[]
+    for(const node of svg.querySelectorAll('text,[data-office-text]')){
       const target=node.getAttribute('data-coach-id')
-      if(!step){
-        if(!list.some(a=>a.target===target&&phase(a.effect)===0))visible.add(node)
-      }else if(step.target===target){
-        if(step.part!==undefined&&Number(node.getAttribute('data-'+step.build))!==step.part)continue
-        if(step.effect==='fadeOut')visible.delete(node)
-        else if(phase(step.effect)===0)visible.add(node)
-      }
+      const parent=node.parentElement?.closest('[data-coach-id]')?.getAttribute('data-coach-id')
+      const relevant=steps.filter(a=>(a.target===target||a.target===parent)&&
+        (a.part===undefined||Number(node.getAttribute('data-'+a.build))===a.part))
+      if(relevant.some(a=>phase(a.effect)===0&&!completed.has(a)||phase(a.effect)===2&&completed.has(a)))continue
+      visible.push(node.textContent??'')
     }
-    onVisible(Array.from(visible,node=>node.textContent??'').join(' ').slice(0,5000))
+    onVisible(visible.join(' ').slice(0,5000))
   }
   publish()
   const running:Running[]=[]
@@ -66,7 +70,7 @@ export function runPreviewAnimations(svg:SVGSVGElement,list:Animation[],manual=f
   }}
 }
 
-function apply(svg:SVGSVGElement,a:Animation&{part?:number},delay:number):Running[]{
+function apply(svg:Element,a:Animation&{part?:number},delay:number):Running[]{
   const nodes=Array.from(svg.querySelectorAll('[data-coach-id="'+a.target+'"]')) as SVGElement[]
   if(!nodes.length)return []
   const duration=Math.round((a.duration??.5)*1000),dir=a.direction??'left'
@@ -93,16 +97,21 @@ function apply(svg:SVGSVGElement,a:Animation&{part?:number},delay:number):Runnin
     if(a.effect==='pulse')return [node.animate([{scale:'1'},{scale:'1.15'},{scale:'1'}],emphasis)]
     if(a.effect==='blink')return [node.animate([{opacity:1},{opacity:.25},{opacity:1}],emphasis)]
     if(a.effect==='appear')return [node.animate([{opacity:0},{opacity:0,offset:.98},{opacity:1}],{duration:Math.max(40,duration),iterations:a.repeat??1,delay,fill:'both'})]
+    const exit={duration,delay,iterations:a.repeat??1,fill:'forwards' as const}
+    if(a.effect==='disappear')return [node.animate([{opacity:0},{opacity:0}],exit)]
+    if(a.effect==='zoomOut')return [node.animate([{scale:'1',opacity:1},{scale:'0',opacity:0}],exit)]
     if(a.effect==='fadeOut')return [node.animate([{opacity:1},{opacity:0}],{duration,delay,iterations:a.repeat??1,fill:'forwards'})]
     if(a.effect==='fade')return [node.animate([{opacity:0},{opacity:1}],{duration,delay,iterations:a.repeat??1,fill:'both'})]
     if(a.effect==='zoom')return [node.animate([{transform:'scale(0)',opacity:0},{transform:'scale(1)',opacity:1}],{duration,delay,iterations:a.repeat??1,fill:'both',easing:'ease-out'})]
-    if(a.effect==='wipe'){
+    if(a.effect==='wipe'||a.effect==='wipeOut'){
       const inset=dir==='bottom'?'inset(100% 0 0 0)':dir==='top'?'inset(0 0 100% 0)':dir==='left'?'inset(0 100% 0 0)':'inset(0 0 0 100%)'
+      if(a.effect==='wipeOut')return [node.animate([{clipPath:'inset(0)'},{clipPath:inset},{clipPath:inset,opacity:0,offset:1}],exit)]
       return [node.animate([{clipPath:inset,opacity:1},{clipPath:'inset(0 0 0 0)',opacity:1}],{duration,delay,iterations:a.repeat??1,fill:'both'})]
     }
     const {width,height}=safeBBox(node)
     const dx=dir==='left'?-(width+40):dir==='right'?width+40:0,dy=dir==='top'?-(height+40):dir==='bottom'?height+40:0
+    if(a.effect==='flyOut')return [node.animate([{opacity:1,translate:'0 0'},{opacity:0,translate:dx+'px '+dy+'px'}],exit)]
     return [node.animate([{opacity:0,transform:'translate('+dx+'px,'+dy+'px)'},{opacity:1,transform:'translate(0,0)'}],{duration,delay,iterations:a.repeat??1,fill:'both',easing:'ease-out'})]
   })
 }
-function safeBBox(node:SVGElement){try{return (node as SVGGraphicsElement).getBBox()}catch{return {width:0,height:0}}}
+function safeBBox(node:SVGElement){try{return (node as SVGGraphicsElement).getBBox()}catch{return node.getBoundingClientRect()}}
