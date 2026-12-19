@@ -1,0 +1,68 @@
+import {DOMParser,XMLSerializer,type Element as XmlElement} from '@xmldom/xmldom'
+import type {Animation} from './animations'
+import {timingXml,type ResolvedAnimation} from './timing'
+import {transitions,type Transition} from './model'
+
+const NS={p:'http://schemas.openxmlformats.org/presentationml/2006/main',a:'http://schemas.openxmlformats.org/drawingml/2006/main',
+  r:'http://schemas.openxmlformats.org/officeDocument/2006/relationships'}
+export type SlideEnhance={title:string;link?:string;transition?:Transition;animations?:Animation[];legacyAppear?:boolean}
+
+// Post-processes one slide with a real DOM: object ids are renumbered so animation targets
+// resolve reliably, and transition/timing are inserted in CT_Slide order (cSld, clrMapOvr,
+// transition, timing, extLst) instead of by string splicing.
+export function enhanceSlide(xml:string,opts:SlideEnhance):string{
+  const doc=new DOMParser({onError:()=>{throw Error('幻灯片 XML 解析失败')}}).parseFromString(xml,'application/xml')
+  const sld=doc.documentElement!
+  const all=(name:string)=>Array.from(doc.getElementsByTagName(name)) as XmlElement[]
+  const text=(el:XmlElement)=>Array.from(el.getElementsByTagName('a:t')).map(t=>t.textContent??'').join('')
+
+  // The slide's group shape keeps id 1; every drawn object is renumbered in document order.
+  const nameToId=new Map<string,string>()
+  let next=2
+  for(const nv of all('p:cNvPr')){
+    const parent=nv.parentNode as XmlElement|null
+    if(parent?.localName==='nvGrpSpPr')continue
+    nv.setAttribute('id',String(next))
+    const name=nv.getAttribute('name')
+    if(name&&!nameToId.has(name))nameToId.set(name,String(next))
+    next++
+  }
+
+  if(opts.link){
+    const shapes=all('p:sp')
+    const title=shapes.find(sp=>text(sp).includes(opts.title))??shapes[0]
+    const nv=title?.getElementsByTagName('p:cNvPr').item(0) as XmlElement|null
+    if(!nv)throw Error('此页没有可链接的标题或图片，或链接无效')
+    const link=doc.createElement('a:hlinkClick')
+    link.setAttribute('xmlns:r',NS.r)
+    link.setAttribute('r:id','coachLink')
+    nv.appendChild(link)
+  }
+
+  for(const stale of [...all('p:transition'),...all('p:timing')])stale.parentNode?.removeChild(stale)
+  const anchor=all('p:clrMapOvr')[0]
+  if(!anchor)throw Error('幻灯片缺少 clrMapOvr，无法写入转场或动画')
+  const trailing=all('p:extLst').find(el=>el.parentNode===sld)??null
+  const insert=(fragment:string)=>{
+    const holder=new DOMParser().parseFromString('<w xmlns:p="'+NS.p+'" xmlns:a="'+NS.a+'" xmlns:r="'+NS.r+'">'+fragment+'</w>','application/xml')
+    sld.insertBefore(doc.importNode(holder.documentElement!.firstChild!,true),trailing)
+  }
+
+  if(opts.transition)insert('<p:transition spd="med">'+transitions[opts.transition].xml+'</p:transition>')
+  const resolved:ResolvedAnimation[]=[]
+  const missing:string[]=[]
+  for(const a of opts.animations??[]){
+    const spid=nameToId.get('coach-'+a.target)
+    if(!spid){missing.push(a.target);continue}
+    resolved.push({spid,effect:a.effect,trigger:a.trigger??'click',direction:a.direction,duration:a.duration??.5})
+  }
+  if(missing.length)throw Error('动画目标已变化：'+missing.join('、')+'，请重新选择元素')
+  if(opts.legacyAppear){
+    const target=all('p:sp').filter(sp=>text(sp)&&!/^\d+$/.test(text(sp))).at(-1)
+    const spid=target?(target.getElementsByTagName('p:cNvPr').item(0) as XmlElement|null)?.getAttribute('id'):null
+    if(!spid)throw Error('此页没有可应用动画的对象')
+    resolved.push({spid,effect:'appear',trigger:'click',duration:.5})
+  }
+  if(resolved.length)insert(timingXml(resolved))
+  return new XMLSerializer().serializeToString(doc)
+}

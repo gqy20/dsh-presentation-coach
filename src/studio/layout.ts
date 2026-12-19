@@ -184,6 +184,8 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
   if(footer==='ruled'||footer==='source')label(page+' / '+String(deck.pages.length).padStart(2,'0'),1118,656,98,19,color,true)
   const footerEnd=items.length
   const adjustments=compose(deck,index,items,errors)
+  for(const animation of deck.pages[index].animations??[])
+    if(!items.some(item=>item.id===animation.target))errors.push('动画目标已不存在，请重新选择元素')
   if(academic||deck.theme==='academic'&&p.layout!=='course'){
     const options={latinFont:p.latinFont??deck.design?.latinFont,latinScale:p.latinScale??deck.design?.latinScale,codeFont:p.codeFont??deck.design?.codeFont}
     for(const item of items)if(item.kind==='text'){

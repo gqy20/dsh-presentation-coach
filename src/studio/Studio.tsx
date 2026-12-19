@@ -12,6 +12,8 @@ import {useFolderSync} from './useFolderSync'
 import {MultiExport} from './MultiExport'
 import {PivotFields} from './PivotFields'
 import {ChartFields} from './ChartFields'
+import {AnimationPanel} from './AnimationPanel'
+import type {PreviewPlayback} from './preview-animations'
 import {startMetric,measured} from './performance'
 import {CoachError} from '../issues'
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
@@ -411,6 +413,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
   scopeNow.current=grant
   const {cache,exporting,exportError,setExportError,output}=useStudioExport(state,planner,idx,grant,scopeNow)
   const [selection,setSelection]=useState<{deck:Deck;refs:ElementReference[];highlight?:ElementReference}>({deck:draft,refs:[]})
+  const [playback,setPlayback]=useState<(PreviewPlayback&{done:boolean})|null>(null)
   const references=selection.deck===draft?selection.refs:[]
   const focusRequest=useRef<Quotes['focusRequest']['current']>(undefined)
   useEffect(()=>setSelection({deck:draft,refs:[]}),[draft,session?.sessionId])
@@ -732,14 +735,18 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
         <div className="draft-paper" tabIndex={session?0:undefined}
           role={session?'region':undefined} aria-label={session?'幻灯片预览':undefined}
           aria-keyshortcuts={session?'ArrowLeft ArrowUp ArrowRight ArrowDown':undefined}>
-          <Preview playable deck={draft} index={idx} sheet={audit}/>
+          <Preview playable deck={draft} index={idx} sheet={audit} play={playback?.done?null:playback} onPlayEnd={()=>setPlayback(prior=>prior?{...prior,done:true}:prior)}/>
         </div>
           {!busy&&!proposal&&!incoming&&!page.clip&&<SelectionLayer key={page.id}
             format={page.layout==='points'||page.layout==='compare'||page.layout==='figure'||Object.hasOwn(paperKinds,page.course?.kind??'')?(line,start,end,color)=>{
               const body=formatExcerpt(page.body,line,start,end,color)
               if(body===undefined)return fail('无法唯一定位这段正文，请在正文编辑框中调整')
               update({body})
-            }:undefined} items={audit.items} number={idx+1} linked={!!session&&binding.linked} fail={fail}
+            }:undefined} items={audit.items} number={idx+1} linked={!!session&&binding.linked} fail={fail} animations={page.animations}
+            animate={animation=>{
+              const rest=(page.animations??[]).filter(a=>a.target!==animation?.target)
+              update({animations:animation?[...rest,animation]:rest})
+            }}
             imageTools={item=>{
               if(item.asset==='picture')return <ReplaceImage pick={file=>void run(async()=>{
                 const replacement=await picture(file)
@@ -832,6 +839,8 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
             <PivotFields key={page.id+JSON.stringify(page.pivot)} page={page} update={update} fail={fail}/>}
           {page.layout==='course'&&page.course?.kind==='chart'&&
             <ChartFields key={page.id+JSON.stringify(page.chart)} page={page} update={update} fail={fail}/>}
+          <AnimationPanel page={page} items={audit.items} update={update} playing={!!playback&&!playback.done}
+            play={()=>setPlayback({animations:page.animations??[],token:Date.now(),done:false})}/>
           {draft.design?.defense&&page.course&&Object.hasOwn(paperKinds,page.course.kind)&&!frontKinds.includes(page.course.kind)&&
             <label className="draft-inline">本页页眉<select aria-label="本页页眉" value={page.headerMode??''}
               onChange={e=>update({headerMode:(e.target.value||undefined) as Page['headerMode']})}>

@@ -4,12 +4,14 @@ import {alignElements,alignLabels,type Alignment,capture,clamp,pick,snap,union} 
 import {sourceOf,vector,vectorPrefix} from './vectors'
 import type {Element} from './geometry'
 import {Icon} from './Tools'
+import {animationEffects,type Animation,type AnimationEffect} from './animations'
 
-type Props={format?:(line:string,start:number,end:number,color?:string)=>void;items:Element[];number:number;linked:boolean;highlight?:Reference;quote:(ref:Reference,source?:SVGSVGElement)=>void;apply:(changes:ElementPatch[])=>void;fail:(text:string)=>void;imageTools:(item:Extract<Element,{kind:'image'}>)=>React.ReactNode}
+type Props={format?:(line:string,start:number,end:number,color?:string)=>void;items:Element[];number:number;linked:boolean;highlight?:Reference;quote:(ref:Reference,source?:SVGSVGElement)=>void;apply:(changes:ElementPatch[])=>void;fail:(text:string)=>void;imageTools:(item:Extract<Element,{kind:'image'}>)=>React.ReactNode;
+  animations?:Animation[];animate:(animation:Animation|null)=>void}
 type Gesture={x:number;y:number;mode:'select'|'move'|'resize';initial?:Box;hit?:Element;toggle:boolean}
 type Region={box:Box;ids:string[];horizontal?:number;vertical?:number}
 const names={text:'文字',image:'图片',chart:'图表',rect:'色块',table:'表格'}
-export function SelectionLayer({format,items,number,linked,highlight,quote,apply,fail,imageTools}:Props){
+export function SelectionLayer({format,items,number,linked,highlight,quote,apply,fail,imageTools,animations,animate}:Props){
   const root=useRef<SVGSVGElement>(null),drag=useRef<Gesture|undefined>(undefined)
   const [region,set]=useState<Region>(),[hover,over]=useState<Element>(),[moving,move]=useState(false)
   const [node,choose]=useState(0),[excerpt,select]=useState(''),[startOffset,offset]=useState(0),[textMode,edit]=useState(false)
@@ -132,6 +134,16 @@ export function SelectionLayer({format,items,number,linked,highlight,quote,apply
         </>}
       </>}
       {single&&'color' in single&&!textMode&&<label className="element-color" title="元素颜色"><span aria-hidden="true">A</span><input aria-label="元素颜色" type="color" defaultValue={'#'+single.color} key={'color'+single.id} onBlur={event=>{const color=event.target.value.slice(1);if(color.toLowerCase()!==single.color.toLowerCase())apply([{id:single.id!,color}])}}/></label>}
+      {single&&!textMode&&!node&&<select aria-label="元素动画" title="入场动画" value={animations?.find(a=>a.target===single.id)?.effect??''} onChange={event=>{
+        const value=event.target.value
+        if(value==='remove'){animate(null);return}
+        const effect=value as AnimationEffect,prior=animations?.find(a=>a.target===single.id)
+        animate({target:single.id!,effect,trigger:prior?.trigger??'click',...(prior?.direction?{direction:prior.direction}:{})})
+      }}>
+        <option value="" disabled>添加动画</option>
+        {animations?.some(a=>a.target===single.id)&&<option value="remove">移除动画</option>}
+        {Object.entries(animationEffects).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+      </select>}
       {!!nodes.length&&<select aria-label="SVG 节点" value={node} onChange={event=>choose(+event.target.value)}>{nodes.map((item,index)=><option key={index} value={index}>{index?index+' '+item.tagName+' '+(item.getAttribute('id')??item.textContent?.slice(0,12)??''):'整张 SVG'}</option>)}</select>}
       {node>0&&selectedNode&&<>
         {['text','tspan'].includes(selectedNode.tagName)&&<input key={node} aria-label="节点文字" defaultValue={selectedNode.textContent??''} onKeyDown={event=>{if(event.key==='Enter')apply([{id:single!.id!,nodeEdit:{node,text:event.currentTarget.value}}])}}/>}

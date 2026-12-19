@@ -11,6 +11,8 @@ const bundle=await build({stdin:{resolveDir:process.cwd(),contents:[
   "export * from './src/studio/actions'",
   "export * from './src/studio/pivot'",
   "export * from './src/studio/chart-options'",
+  "export * from './src/studio/animations'",
+  "export * from './src/studio/timing'",
   "export * from './src/pptx/zip'",
 ].join('\n')},platform:'node',format:'esm',bundle:true,write:false,plugins:[{
   name:'without-database',setup(builder){
@@ -18,7 +20,7 @@ const bundle=await build({stdin:{resolveDir:process.cwd(),contents:[
     builder.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:'export function storeProject(){throw Error()}'}))
   }
 }]})
-const {layout,drawables,parseBackup,markdown,parseMarkdown,fromCourse,assetPath,courseFolders,readProject,createPlanner,ZipArchive,pivotRows,checkPivot,checkChart,sortSeries,formatValue}=
+const {layout,drawables,parseBackup,markdown,parseMarkdown,fromCourse,assetPath,courseFolders,readProject,createPlanner,ZipArchive,pivotRows,checkPivot,checkChart,sortSeries,formatValue,checkAnimations,timingXml}=
   await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
 const page=(body,type='reference')=>'<!-- L2-P04 S0 '+type+' | 1min | 来源: 测试 -->\n## 1.1 演示\n'+body
 const data='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGBbnRc7QAAAABJRU5ErkJggg=='
@@ -474,4 +476,67 @@ test('图表排序、千分位与百分比格式、非法参数拒绝',()=>{
   assert.deepEqual(checkChart({type:'line',sort:'asc',gap:80,grid:true,colors:['204A77','3B7DD8']}),{type:'line',sort:'asc',gap:80,grid:true,colors:['204A77','3B7DD8']})
   const neg=chartDeck('|a|b|\n|---|---|\n|x|-2|')
   assert.match(layout(neg,0).errors.join(),/非负/)
+})
+
+const animPage=()=>fromCourse(page('要点一\n要点二\n要点三\n**结论**'),'')
+const textIds=deck=>{const texts=layout(deck,0).items.filter(i=>i.kind==='text');return value=>texts.find(t=>t.value===value).id}
+
+test('逐元素动画导出 timing 树：分组、触发、presetID 与 subtype，对象按元素命名',async()=>{
+  const deck=animPage(),id=textIds(deck)
+  deck.pages[0].animations=[
+    {target:id('1.1　演示'),effect:'fly',trigger:'click',direction:'left'},
+    {target:id('要点一'),effect:'wipe',trigger:'with',direction:'bottom'},
+    {target:id('要点二'),effect:'fade',trigger:'after',duration:.75},
+    {target:id('要点三'),effect:'zoom',trigger:'click',duration:.6},
+    {target:id('结论'),effect:'appear',trigger:'with'},
+  ]
+  const zip=await JSZip.loadAsync(await renderPptx(deck))
+  const xml=await zip.file('ppt/slides/slide1.xml').async('string')
+  // Every drawn object carries its own element id as name.
+  assert.equal((xml.match(/name="coach-/g)??[]).length,layout(deck,0).items.length)
+  assert.ok(xml.includes('name="coach-'+id('要点一')+'"'))
+  // Two click groups; with follows in the same sub-group; after opens a delayed sub-group.
+  const groups=xml.match(/<p:par><p:cTn id="\d+" fill="hold"><p:stCondLst><p:cond delay="indefinite"\/>/g)??[]
+  assert.equal(groups.length,2)
+  assert.match(xml,/presetID="2" presetClass="entr" presetSubtype="8"[^>]*nodeType="clickEffect"/)
+  assert.match(xml,/presetID="22" presetClass="entr" presetSubtype="1"[^>]*nodeType="withEffect"[\s\S]*?wipe\(up\)/)
+  assert.match(xml,/presetID="10" presetClass="entr" presetSubtype="0"[^>]*nodeType="afterEffect"/)
+  assert.ok(new RegExp('<p:cTn id="\\d+" fill="hold"><p:stCondLst><p:cond delay="500"/></p:stCondLst><p:'+'child'+'TnLst'+'>').test(xml))
+  assert.match(xml,/presetID="23" presetClass="entr" presetSubtype="16"[^>]*nodeType="clickEffect"/)
+  assert.match(xml,/presetID="1" presetClass="entr" presetSubtype="0"[^>]*nodeType="withEffect"/)
+  assert.equal((xml.match(/<p:bldP spid="\d+" grpId="0"\/>/g)??[]).length,5)
+  // Transition and timing are siblings in CT_Slide order.
+  deck.pages[0].effect='fade'
+  const withTransition=await JSZip.loadAsync(await renderPptx(deck))
+  const slide=await withTransition.file('ppt/slides/slide1.xml').async('string')
+  assert.ok(slide.indexOf('</p:clrMapOvr>')<slide.indexOf('<p:transition')&&slide.indexOf('</p:transition>')<slide.indexOf('<p:timing>'))
+  // All cTn ids are unique.
+  const ids=[...slide.matchAll(/<p:cTn id="(\d+)"/g)].map(m=>m[1])
+  assert.equal(new Set(ids).size,ids.length)
+})
+
+test('动画校验、Markdown 往返、失效目标与 batch 提交',async()=>{
+  assert.deepEqual(checkAnimations([{target:'text-a-0',effect:'fly',direction:'top'}]),[{target:'text-a-0',effect:'fly',trigger:'click',direction:'top'}])
+  assert.deepEqual(checkAnimations([{target:'text-a-0',effect:'fade',trigger:'with'},{target:'text-b-0',effect:'fade',trigger:'after',duration:1}]),
+    [{target:'text-a-0',effect:'fade',trigger:'click'},{target:'text-b-0',effect:'fade',trigger:'after',duration:1}])
+  for(const bad of [[],[{target:'nope',effect:'fade'}],[{target:'text-a-0',effect:'spin'}],[{target:'text-a-0',effect:'fade',direction:'left'}],
+    [{target:'text-a-0',effect:'fly',direction:'up'}],[{target:'text-a-0',effect:'fade',duration:4}],[{target:'text-a-0',effect:'fade',extra:1}],
+    [{target:'text-a-0',effect:'fade'},{target:'text-a-0',effect:'fade'}],'x'])
+    assert.throws(()=>checkAnimations(bad))
+  const deck=animPage(),id=textIds(deck)
+  deck.pages[0].animations=[{target:id('要点一'),effect:'fly',trigger:'click',direction:'right',duration:.8}]
+  const restored=parseMarkdown(markdown(deck))
+  assert.deepEqual(restored.pages[0].animations,deck.pages[0].animations)
+  deck.pages[0].body='别的正文'
+  assert.match(layout(deck,0).errors.join(),/动画目标已不存在/)
+  await assert.rejects(renderPptx(deck),/动画目标已变化|动画目标已不存在/)
+  const table=fromCourse(page('<!-- _class: table -->\n|地区|销售额|\n|---|---|\n|华东|7450|\n'),'')
+  const tableId=layout(table,0).items.find(i=>i.kind==='table').id
+  table.pages[0].animations=[{target:tableId,effect:'wipe',direction:'left'}]
+  const zip=await JSZip.loadAsync(await renderPptx(table))
+  assert.match(await zip.file('ppt/slides/slide1.xml').async('string'),new RegExp('name="coach-'+tableId+'"'))
+  // timingXml is deterministic and builds a two-group tree for click/click.
+  const tree=timingXml([{spid:'2',effect:'appear',trigger:'click',duration:.5},{spid:'3',effect:'fade',trigger:'click',duration:.5}])
+  assert.equal((tree.match(/delay="indefinite"/g)??[]).length,2)
+  assert.equal((tree.match(/<p:bldP /g)??[]).length,2)
 })

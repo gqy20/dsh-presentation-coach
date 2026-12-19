@@ -274,6 +274,18 @@
   .draft-pivot {flex-wrap:wrap;gap:6px}
   .draft-pivot label {display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:12px;font-weight:500;color:#43544d}
   .draft-pivot :is(input:not([type=checkbox]),select) {width:auto;min-width:86px;height:32px;margin:0;font-size:12px}
+  .draft-animations {display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--wash);border-radius:6px;font-size:12px}
+  .draft-animations-head {display:flex;justify-content:space-between;align-items:center;font-weight:600;color:#43544d}
+  .draft-play {border:0;border-radius:4px;padding:4px 10px;background:#146c54;color:#fff;font-size:12px;cursor:pointer}
+  .draft-play[aria-pressed="true"] {background:#0e4a3a}
+  .draft-animations ol {list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+  .draft-animations li {display:grid;grid-template-columns:18px minmax(60px,1.2fr) minmax(60px,1fr) 92px 70px 54px 72px 22px;align-items:center;gap:4px}
+  .draft-animations li :is(select,input) {width:100%;height:28px;margin:0;font-size:12px;padding:0 4px}
+  .draft-animation-index {color:#8a9a92;text-align:right}
+  .draft-animation-target {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .draft-animation-effect {color:#146c54;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .draft-animations li button {border:0;background:transparent;color:#8a9a92;font-size:16px;cursor:pointer;padding:0}
+  .draft-animations li button:hover {color:#b03a2e}
   .draft-spacing {display:flex;align-items:center;gap:6px;font-size:12px;font-weight:400;color:var(--subtle)}
   .draft-spacing select {width:auto;margin:0;height:26px;padding-inline:6px;font-size:12px}
   [role=alert] {border-radius:var(--coach-control);padding:9px 14px;background:#fff3ea;color:#873e1d;overflow-wrap:anywhere}

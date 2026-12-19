@@ -18,17 +18,17 @@ export function drawables(items:Element[]):Drawable[]{
       continue
     }
     if(node.kind!=='table'){result.push(node);continue}
-    if(node.three)for(const y of [node.y,node.y+node.h])result.push({kind:'rect',x:node.x,y:y-1,w:node.w,h:2,color:node.line})
+    if(node.three)for(const y of [node.y,node.y+node.h])result.push({kind:'rect',id:node.id,x:node.x,y:y-1,w:node.w,h:2,color:node.line})
     let top=node.y
     for(const [index,row] of node.cells.entries()){
       const height=node.heights[index]
-      if(index>0&&(!node.three||index===1))result.push({kind:'rect',x:node.x,y:top-.75,w:node.w,h:1.5,color:node.line})
+      if(index>0&&(!node.three||index===1))result.push({kind:'rect',id:node.id,x:node.x,y:top-.75,w:node.w,h:1.5,color:node.line})
       let left=node.x
       for(const [column,cell] of row.entries()){
         const pitch=cell.size*1.4
         const start=top+(height-cell.lines.length*pitch)/2
         for(const [line,value] of cell.lines.entries()){
-          result.push({kind:'text',font:node.font,x:left+(node.paddingX??10),y:start+line*pitch,w:node.widths[column]-2*(node.paddingX??10),h:pitch,
+          result.push({kind:'text',id:node.id,font:node.font,x:left+(node.paddingX??10),y:start+line*pitch,w:node.widths[column]-2*(node.paddingX??10),h:pitch,
             size:cell.size,value,runs:cell.runs?.[line],color:cell.color,bold:cell.bold,align:cell.align})
         }
         left+=node.widths[column]
@@ -43,13 +43,13 @@ function drawChart(node:Extract<Element,{kind:'chart'}>,result:Drawable[]){
   const type=node.chartType??'bar',fmt=node.format,labelPos=node.labelPos??'outEnd'
   const text=(value:string,left:number,top:number,width:number,size=20,color=typography.ink,bold=false)=>{
     const fitted=Math.min(size,width/Math.max(units(value),1))
-    result.push({kind:'text',x:left,y:top,w:width,h:fitted*1.4,value,size:fitted,color,bold})
+    result.push({kind:'text',id:node.id,x:left,y:top,w:width,h:fitted*1.4,value,size:fitted,color,bold})
   }
   const legend=(top:number)=>{
     if(series.length<2)return
     let left=x
     for(const s of series){
-      result.push({kind:'rect',x:left,y:top+4,w:14,h:14,color:s.color})
+      result.push({kind:'rect',id:node.id,x:left,y:top+4,w:14,h:14,color:s.color})
       text(s.name,left+20,top,120,16)
       left+=20+Math.min(120,units(s.name)*16)+24
     }
@@ -61,7 +61,7 @@ function drawChart(node:Extract<Element,{kind:'chart'}>,result:Drawable[]){
     let angle=-Math.PI/2
     values.forEach((value,i)=>{
       const sweep=value/total*Math.PI*2,end=angle+sweep,color=pieColor(i,node.colors)
-      result.push({kind:'rect',...arcSlice(cx,cy,r,inner,angle,end),color,solid:true})
+      result.push({kind:'rect',id:node.id,...arcSlice(cx,cy,r,inner,angle,end),color,solid:true})
       const mid=angle+sweep/2,labelR=r+22
       const pct=(value/total*100).toFixed(1)+'%'
       text(pct,cx+labelR*Math.cos(mid)-30,cy+labelR*Math.sin(mid)-10,60,16)
@@ -77,10 +77,10 @@ function drawChart(node:Extract<Element,{kind:'chart'}>,result:Drawable[]){
     const step=labels.length>1?plotW/(labels.length-1):plotW
     for(const s of series){
       const points:import('./diagram').PathPoint[]=s.values.map((v,i)=>({x:plotX+i*step,y:plotY+plotH*(1-v/max)}))
-      result.push({kind:'rect',x:plotX,y:plotY,w:plotW,h:plotH,color:s.color,path:points,solid:false})
+      result.push({kind:'rect',id:node.id,x:plotX,y:plotY,w:plotW,h:plotH,color:s.color,path:points,solid:false})
       s.values.forEach((v,i)=>{
         const px=plotX+i*step,py=plotY+plotH*(1-v/max)
-        result.push({kind:'rect',x:px-4,y:py-4,w:8,h:8,color:s.color,shape:'circle'})
+        result.push({kind:'rect',id:node.id,x:px-4,y:py-4,w:8,h:8,color:s.color,shape:'circle'})
         if(labelPos!=='none')text(formatValue(v,fmt),px-24,py-22,48,14)
       })
     }
@@ -97,7 +97,7 @@ function drawChart(node:Extract<Element,{kind:'chart'}>,result:Drawable[]){
     labels.forEach((label,i)=>{
       series.forEach((s,j)=>{
         const barH=plotH*s.values[i]/max,bx=plotX+i*groupW+groupW*.15+j*barW,by=plotY+plotH-barH
-        result.push({kind:'rect',x:bx,y:by,w:barW-2,h:barH,color:s.color})
+        result.push({kind:'rect',id:node.id,x:bx,y:by,w:barW-2,h:barH,color:s.color})
         if(labelPos!=='none')text(formatValue(s.values[i],fmt),bx-4,by-20,barW+8,14)
       })
       text(label,plotX+i*groupW,plotY+plotH+8,groupW,14)
@@ -115,7 +115,7 @@ function drawChart(node:Extract<Element,{kind:'chart'}>,result:Drawable[]){
       let left=barStart
       for(const s of series){
         const length=barW*s.values[i]/max
-        result.push({kind:'rect',x:left,y:top-12,w:length,h:24,color:s.color})
+        result.push({kind:'rect',id:node.id,x:left,y:top-12,w:length,h:24,color:s.color})
         left+=length
       }
       const total=series.reduce((sum,s)=>sum+s.values[i],0)
@@ -124,7 +124,7 @@ function drawChart(node:Extract<Element,{kind:'chart'}>,result:Drawable[]){
       const barH=Math.min(28,pitch*.7/series.length)
       series.forEach((s,j)=>{
         const length=barW*s.values[i]/max,by=top-14+j*barH
-        result.push({kind:'rect',x:barStart,y:by,w:length,h:barH-2,color:s.color})
+        result.push({kind:'rect',id:node.id,x:barStart,y:by,w:length,h:barH-2,color:s.color})
         if(labelPos!=='none')text(formatValue(s.values[i],fmt),barStart+length+8,by-2,90,16)
       })
     }

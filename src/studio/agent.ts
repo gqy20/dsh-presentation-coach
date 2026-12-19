@@ -55,7 +55,7 @@ const actions=['templates','rules','status','help','open','create','context','ou
 function parsePayload(payload:string){
   try{return JSON.parse(payload)}catch{throw new CoachError('INVALID_JSON','请检查 payload 的 JSON 格式',{field:'payload'})}
 }
-const readable=['title','body','notes','section','layout','seconds','source','hasPicture','course','clip',...styleKeys,'paragraphGap']
+const readable=['title','body','notes','section','layout','seconds','source','hasPicture','course','clip',...styleKeys,'animations','paragraphGap']
 function sameGrant(previous:Selection,current:Selection){
   return previous.project===current.project&&previous.revision===current.revision&&previous.scope===current.scope&&
     previous.snapshots?.map(row=>row.number).join()===current.snapshots?.map(row=>row.number).join()

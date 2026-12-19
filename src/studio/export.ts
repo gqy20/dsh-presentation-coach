@@ -1,10 +1,11 @@
 import PptxGenJS from 'pptxgenjs'
 import JSZip from 'jszip'
 import {projectFiles,ignores} from './project-files'
-import { validLink, transitions, type Deck } from './model'
+import { validLink, type Deck } from './model'
 import { createPlanner,problems,type Sheet } from './layout'
 import { typography } from './geometry'
 import { defaultPalette } from './chart-options'
+import { enhanceSlide } from './slide-xml'
 
 async function embedVectors(zip:JSZip,sheets:Sheet[]){
   const files=new Map<string,string>()
@@ -45,6 +46,8 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
     if(page.hidden)slide.hidden=true
     for(const node of sheets[i].items){
       const box={x:node.x/96,y:node.y/96,w:node.w/96,h:node.h/96}
+      // Every object is named after its element id so animations can target it by name.
+      const objectName='coach-'+(node.id??page.id)
       if(node.kind==='rect'){
         if(node.path){
           // PptxGenJS 4 supports custom geometry at runtime but omits it in SHAPE_NAME.
@@ -55,17 +58,17 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
             return {...xy,curve:{type:'cubic' as const,x1,y1,x2,y2}}
           })
           if(node.solid)points.push({close:true})
-          slide.addShape('custGeom' as PptxGenJS.SHAPE_NAME,{...box,points,
+          slide.addShape('custGeom' as PptxGenJS.SHAPE_NAME,{...box,objectName,points,
             fill:{color:node.color,transparency:node.solid?0:100},line:node.solid?{transparency:100}:{color:node.color,width:1.875}})
-        }else if(node.radius)slide.addShape(pptx.ShapeType.roundRect,{...box,rectRadius:node.radius/96,line:node.stroke?{color:node.stroke,width:1.125}:{transparency:100},fill:{color:node.color}})
-        else slide.addShape(node.shape==='circle'?pptx.ShapeType.ellipse:node.shape==='diamond'?pptx.ShapeType.diamond:pptx.ShapeType.rect,{...box,line:{transparency:100},fill:{color:node.color}})
+        }else if(node.radius)slide.addShape(pptx.ShapeType.roundRect,{...box,objectName,rectRadius:node.radius/96,line:node.stroke?{color:node.stroke,width:1.125}:{transparency:100},fill:{color:node.color}})
+        else slide.addShape(node.shape==='circle'?pptx.ShapeType.ellipse:node.shape==='diamond'?pptx.ShapeType.diamond:pptx.ShapeType.rect,{...box,objectName,line:{transparency:100},fill:{color:node.color}})
       }else if(node.kind==='image'){
         if(node.data.startsWith('data:image/svg'))throw Error('公式缺少兼容预览图')
         if(node.crop){
           const {x,y,size,sizeY}=node.crop
           const w=box.w/size,h=box.h/sizeY
-          slide.addImage({...box,w,h,data:node.data,sizing:{type:'crop',x:x*w,y:y*h,w:box.w,h:box.h}})
-        }else slide.addImage({...box,data:node.data})
+          slide.addImage({...box,objectName,w,h,data:node.data,sizing:{type:'crop',x:x*w,y:y*h,w:box.w,h:box.h}})
+        }else slide.addImage({...box,objectName,data:node.data})
       }else if(node.kind==='chart'){
         const chartType=node.chartType??'bar'
         const isBar=chartType==='bar'||chartType==='stacked',isColumn=chartType==='column',isLine=chartType==='line',isPie=chartType==='pie'||chartType==='donut'
@@ -75,7 +78,7 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
         const labelPos=node.labelPos??'outEnd',showLabels=labelPos!=='none'
         const formatCode=node.format==='comma'?'#,##0':node.format==='percent'?'0.0%':'General'
         const gridStyle=node.grid?{style:'solid' as const,color:'D9D9D9',size:.5}:{style:'none' as const}
-        const base={...box,chartColors:colors,showTitle:true,title:node.name,titleFontFace:fontFace,titleFontSize:16,titleColor:typography.ink,
+        const base={...box,objectName,chartColors:colors,showTitle:true,title:node.name,titleFontFace:fontFace,titleFontSize:16,titleColor:typography.ink,
           showLegend:node.series.length>1,legendPos:'b' as const,legendFontSize:12,legendFontFace:fontFace,
           dataLabelFontFace:fontFace,dataLabelFontSize:16,dataLabelColor:typography.ink,dataLabelFormatCode:formatCode,showValue:showLabels&&!isPie,showPercent:isPie&&showLabels,showLabel:isPie&&showLabels}
         if(isBar||isColumn){
@@ -101,7 +104,7 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
           }):cell.lines.join('\n'),options:{fontSize:cell.size*.75,color:cell.color,bold:cell.bold,align:cell.align??'left',
             border:[(node.three?index<=1:index>0)?{type:'solid',pt:node.three&&!index?1.5:1,color:node.line}:none,none,
               (node.three?index===0||index===node.cells.length-1:index<node.cells.length-1)?{type:'solid',pt:node.three&&index?1.5:1,color:node.line}:none,none] as PptxGenJS.TableCellProps['border']}
-        }))),{...box,fontFace:node.font??fontFace,autoPage:false,colW:node.widths.map(value=>value/96),rowH:node.heights.map(value=>value/96),
+        }))),{...box,objectName,fontFace:node.font??fontFace,autoPage:false,colW:node.widths.map(value=>value/96),rowH:node.heights.map(value=>value/96),
           margin:[0,(node.paddingX??9.6)/96,0,(node.paddingX??9.6)/96],valign:'middle',align:'left'})
       }else{
         const value=node.runs?.map(run=>({text:run.text,options:{bold:run.bold||node.bold,italic:run.italic,
@@ -110,7 +113,7 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
           fontFace:run.font??node.font??fontFace,fontSize:(run.size??node.size)*.75,color:run.color??node.color}}))??node.value
         slide.addText(value,{...box,fontFace:node.font??fontFace,fontSize:node.size*.75,color:node.color,
           bold:node.bold,margin:0,paraSpaceAfter:0,paraSpaceBefore:0,align:node.align??'left',valign:'top',
-          wrap:false,lang:'zh-CN',charSpacing:node.tracking===undefined?undefined:node.tracking*.75,objectName:'coach-'+page.id})
+          wrap:false,lang:'zh-CN',charSpacing:node.tracking===undefined?undefined:node.tracking*.75,objectName})
       }
     }
     if(page.clip){
@@ -138,7 +141,7 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
       }
     }
   })
-  const enhanced=deck.pages.flatMap((page,i)=>page.link||page.effect?[i]:[])
+  const enhanced=deck.pages.flatMap((page,i)=>page.link||page.effect||page.animations?.length?[i]:[])
   const vectors=sheets.some(sheet=>sheet.items.some(item=>item.kind==='image'&&item.svg))
   if(!vectors&&!covers.length&&!aliases.size&&!enhanced.length)return buffer
   const zip=await JSZip.loadAsync(buffer)
@@ -155,32 +158,15 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
   }
   for(const i of enhanced){
     const page=deck.pages[i],path='ppt/slides/slide'+(i+1)+'.xml'
-    let xml=await zip.file(path)!.async('string')
-    const objects=xml.match(/<p:sp>[\s\S]*?<\/p:sp>|<p:pic>[\s\S]*?<\/p:pic>/g)??[]
-    const texts=objects.filter(s=>s.includes('<a:t>'))
-    const title=texts.find(s=>s.includes('<a:t>'+page.title.replaceAll('&','&amp;').replaceAll('<','&lt;')))??
-      texts[0]??objects.filter(s=>s.startsWith('<p:pic>')).at(-1)
+    if(page.link&&!validLink(page.link))throw Error('请使用有效的 HTTP 或 HTTPS 链接')
+    zip.file(path,enhanceSlide(await zip.file(path)!.async('string'),{title:page.title,link:page.link,
+      transition:page.effect&&page.effect!=='appear'?page.effect:undefined,animations:page.animations,legacyAppear:page.effect==='appear'}))
     if(page.link){
-      if(!title||!validLink(page.link))throw Error('此页没有可链接的标题或图片，或链接无效')
       const relPath='ppt/slides/_rels/slide'+(i+1)+'.xml.rels'
       const rel=await zip.file(relPath)!.async('string')
       const url=new URL(page.link).href.replaceAll('&','&amp;')
       zip.file(relPath,rel.replace('</Relationships>',()=>'<Relationship Id="coachLink" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="'+url+'" TargetMode="External"/></Relationships>'))
-      xml=xml.replace(title,()=>title.replace(/<p:cNvPr ([^>]*?)\s*\/>|<p:cNvPr ([^>]+)>/,(_,a,b)=>
-        '<p:cNvPr '+(a??b)+'><a:hlinkClick r:id="coachLink"/>'+(a?'</p:cNvPr>':'')))
     }
-    const tail:string[]=[]
-    if(page.effect==='appear'){
-      const target=(texts.filter(s=>!/^.*<a:t>\d+<\/a:t>/.test(s)).at(-1)??title)?.match(/<p:cNvPr id="(\d+)"/)?.[1]
-      if(!target)throw Error('此页没有可应用动画的对象')
-      tail.push(appear(target))
-    }else if(page.effect)tail.push('<p:transition spd="med">'+transitions[page.effect].xml+'</p:transition>')
-    if(tail.length){
-      // ECMA-376 CT_Slide order: cSld, clrMapOvr, transition, timing, extLst.
-      if(!xml.includes('</p:clrMapOvr>'))throw Error('幻灯片缺少 clrMapOvr，无法写入转场或动画')
-      xml=xml.replace('</p:clrMapOvr>',()=>'</p:clrMapOvr>'+tail.join(''))
-    }
-    zip.file(path,xml)
   }
   for(const number of covers){
     const path='ppt/slides/slide'+number+'.xml'
@@ -195,16 +181,6 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
       xml.replaceAll('<a:ea typeface="'+typography.latin+'"','<a:ea typeface="'+typography.sans+'"'))
   }
   return zip.generateAsync({type:'arraybuffer',compression:'DEFLATE'})
-}
-
-function appear(id:string){
-  const wait=(delay:string)=>'<p:stCondLst><p:cond delay="'+delay+'"/></p:stCondLst>'
-  const event=(name:string)=>'<p:'+name+'CondLst><p:cond evt="on'+name[0].toUpperCase()+name.slice(1)+'" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:'+name+'CondLst>'
-  const group=(n:number,attrs:string,body:string)=>'<p:par><p:cTn id="'+n+'" '+attrs+'>'+wait(n===3?'indefinite':'0')+'<p:childTnLst>'+body+'</p:childTnLst></p:cTn></p:par>'
-  const action='<p:set><p:cBhvr><p:cTn id="6" dur="1" fill="hold">'+wait('0')+'</p:cTn><p:tgtEl><p:spTgt spid="'+id+'"/></p:tgtEl><p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>'
-  const click=group(5,'presetID="1" presetClass="entr" presetSubtype="0" fill="hold" nodeType="clickEffect"',action)
-  return '<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst><p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>'+
-    group(3,'fill="hold"',group(4,'fill="hold"',click))+'</p:childTnLst></p:cTn>'+event('prev')+event('next')+'</p:seq></p:childTnLst></p:cTn></p:par></p:tnLst><p:bldLst><p:bldP spid="'+id+'" grpId="0"/></p:bldLst></p:timing>'
 }
 
 export async function sourceArchive(deck:Deck){

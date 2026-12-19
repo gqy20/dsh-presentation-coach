@@ -6,6 +6,7 @@ import {clipType,clipData} from './clips'
 import { classify, courseDraft, courseMetadata, paperKinds, type Course } from './course'
 import {checkPivot,type Pivot} from './pivot'
 import {checkChart,type ChartOptions} from './chart-options'
+import {checkAnimations,type Animation} from './animations'
 
 export const layouts = { cover:'封面', points:'要点', compare:'对照', figure:'图文', course:'课程' }
 export const themes = { jade:'松石', indigo:'靛蓝', academic:'学术' }
@@ -54,6 +55,7 @@ export type Page = {
   paragraphGap?:number
   pivot?:Pivot
   chart?:ChartOptions
+  animations?:Animation[]
   font?:string;textSize?:number;textColor?:string;effect?:Transition|'appear';link?:string
   section?:string; chapter?:true; group?:string
 }
@@ -223,6 +225,7 @@ export function checkedPage(input:unknown, base:Page):Page {
     if(t[key]==null)delete page[key]
     else Object.assign(page,{[key]:t[key]})
   }
+  if(Object.hasOwn(t,'animations')){if(t.animations==null)delete page.animations;else page.animations=t.animations as Animation[]}
   if(page.hidden!==undefined&&typeof page.hidden!=='boolean')throw Error('隐藏状态必须为布尔值')
   if(page.figureNotes!==undefined&&!['right','block','left','center'].includes(page.figureNotes))throw Error('未知图下说明布局')
   if(page.headerTracking!==undefined&&(!Number.isInteger(page.headerTracking)||page.headerTracking<0||page.headerTracking>6))throw Error('页眉字距应为 0–6 磅')
@@ -233,6 +236,7 @@ export function checkedPage(input:unknown, base:Page):Page {
   if(page.table!==undefined)checkTable(page.table)
   if(page.pivot!==undefined)page.pivot=checkPivot(page.pivot)
   if(page.chart!==undefined)page.chart=checkChart(page.chart)
+  if(page.animations!==undefined)page.animations=checkAnimations(page.animations)
   if(page.font!==undefined&&!pageFonts.includes(page.font))throw new CoachError('INVALID_FONT','未知字体',{field:'font',allowed:pageFonts})
   if(page.textSize!==undefined&&(!Number.isInteger(page.textSize)||page.textSize<14||page.textSize>32))throw new CoachError('STYLE_SIZE_OUT_OF_RANGE','字号须为 14 至 32 磅',{field:'textSize',actual:typeof page.textSize==='number'?page.textSize:undefined,allowed:[14,32]})
   if(page.textColor!==undefined&&(typeof page.textColor!=='string'||!/^[a-f0-9]{6}$/i.test(page.textColor)))throw new CoachError('INVALID_COLOR','颜色须为六位十六进制',{field:'textColor'})
@@ -343,6 +347,7 @@ export function markdown(d:Deck) {
     '<!-- page '+p.id+' '+p.layout+' '+p.seconds+(p.chapter?' chapter':p.group?' group-'+p.group:'')+' -->','## '+(p.section?p.section+' ':'')+p.title,
     ...(p.clip?['<!-- media: '+p.clip+' -->']:[]),
     ...(p.adjustments||p.vectors?['<!-- elements '+encodeURIComponent(JSON.stringify({adjustments:p.adjustments,vectors:p.vectors}))+' -->']:[]),
+    ...(p.animations?.length?['<!-- animations '+encodeURIComponent(JSON.stringify(p.animations))+' -->']:[]),
     ...(p.imageRef?['<!-- picture '+encodeURIComponent(p.imageRef)+' -->']:[]),
     ...(p.course&&Object.hasOwn(paperKinds,p.course.kind)?[
       '<!-- layout: '+p.course.kind+' -->',...p.course.images.map(image=>'<!-- image: '+JSON.stringify(image).replaceAll('-->', '--\\u003e')+' -->')
@@ -409,6 +414,7 @@ export function parseMarkdown(input:string, fallback='汇报'):Deck {
         p.course.images.push({role:'figure',ref:image[2],caption:image[1]})
       }else if(row.startsWith('<!-- course ')&&row.endsWith(' -->'))p.course=courseMetadata(JSON.parse(decodeURIComponent(row.slice(12,-4))))
       else if(row.startsWith('<!-- elements ')&&row.endsWith(' -->'))loadElements(p,JSON.parse(decodeURIComponent(row.slice(14,-4))))
+      else if(row.startsWith('<!-- animations ')&&row.endsWith(' -->'))p.animations=checkAnimations(JSON.parse(decodeURIComponent(row.slice(16,-4))))
       else if(row.startsWith('<!-- picture ')&&row.endsWith(' -->'))p.imageRef=decodeURIComponent(row.slice(13,-4))
       else if(row.startsWith('<!-- style ')&&row.endsWith(' -->')){
         const style=JSON.parse(decodeURIComponent(row.slice(11,-4)))

@@ -51,7 +51,7 @@ function settings(input:Settings){
   if(name!==undefined&&(typeof name!=='string'||!name.trim()||name.length>120))throw new CoachError('INVALID_NAME','请检查项目名',{field:'name'})
   return {...(input.design!==undefined&&{design:designOf(input.design)}),...(name&&{name}),...(theme&&{theme}),...(footer&&{footer})}
 }
-const editable=[...styleKeys,'paragraphGap','layout','title','body','notes','seconds']
+const editable=[...styleKeys,'animations','paragraphGap','layout','title','body','notes','seconds']
 const newFields=[...editable,'source','clip','section','picture','course']
 function newPage({image,svg,variant,images,layout:layoutName,...fieldsIn}:CreationPage,index:number){
   const input:NewPage={...fieldsIn,...(layoutName!==undefined&&{layout:layoutName as Page['layout']})}
@@ -134,7 +134,7 @@ export function expandBatch(input:Batch & {range?:string;style?:Fields;retry?:bo
   }
   if(input?.range===undefined&&input?.style===undefined)return input
   fields(input,['range','style'])
-  fields(input.style,['latinFont','latinScale','codeFont','bulletShape','bulletSize','bulletGap','table','chart','font','textSize','textColor','paragraphGap','effect'])
+  fields(input.style,['latinFont','latinScale','codeFont','bulletShape','bulletSize','bulletGap','table','chart','animations','font','textSize','textColor','paragraphGap','effect'])
   if(typeof input.range!=='string'||input.range.length>500)throw Error('样式范围请用 all 或 2-5,7')
   if(input.range==='all'&&access.scope!=='all')throw new CoachError('SCOPE_DENIED','全稿样式需要「整份项目」授权',{next:'new_turn'})
   const numbers=input.range==='all'?access.numbers:pageRange(input.range,total)
