@@ -17,10 +17,11 @@ export function Preview({deck,index,sheet,playable,play,onPlayEnd}:{deck:Deck;in
     if(!play?.animations.length||token===undefined)return
     const svg=root.current?.querySelector('svg.draft-canvas') as SVGSVGElement|null
     if(!svg){onPlayEnd?.();return}
-    const run=runPreviewAnimations(svg,play.animations)
+    const run=runPreviewAnimations(svg,play.animations,!!play.manual)
+    if(play.manual)play.manual.current=run.next
     let live=true
     run.finished.then(()=>{if(live)onPlayEnd?.()})
-    return ()=>{live=false;run.cancel()}
+    return ()=>{live=false;if(play.manual)play.manual.current=null;run.cancel()}
   },[play?.token])
   const data=playable&&page.clip&&deck.assets?.[page.clip]?.data
   if(!data)return <div ref={root}>{canvas}</div>
@@ -39,7 +40,7 @@ const Canvas=memo(function Canvas({sheet,title,index}:{sheet:Sheet;title:string;
 
 export function Drawing({items}:{items:Item[]}){
   return <>{drawables(items).map((n,i)=>{
-      const id=n.id?{'data-coach-id':n.id}:{}
+      const id=n.id?{'data-coach-id':n.id,'data-series':n.seriesIndex,'data-category':n.categoryIndex}:{}
       if(n.kind==='image'&&n.crop)return <svg key={i} {...id} x={n.x} y={n.y} width={n.w} height={n.h} overflow="hidden">
         <image x={-n.crop.x*n.w/n.crop.size} y={-n.crop.y*n.h/n.crop.sizeY} width={n.w/n.crop.size} height={n.h/n.crop.sizeY} href={n.data}/>
       </svg>

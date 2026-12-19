@@ -134,11 +134,11 @@ export function SelectionLayer({format,items,number,linked,highlight,quote,apply
         </>}
       </>}
       {single&&'color' in single&&!textMode&&<label className="element-color" title="元素颜色"><span aria-hidden="true">A</span><input aria-label="元素颜色" type="color" defaultValue={'#'+single.color} key={'color'+single.id} onBlur={event=>{const color=event.target.value.slice(1);if(color.toLowerCase()!==single.color.toLowerCase())apply([{id:single.id!,color}])}}/></label>}
-      {single&&!textMode&&!node&&<select aria-label="元素动画" title="入场动画" value={animations?.find(a=>a.target===single.id)?.effect??''} onChange={event=>{
+      {single&&!textMode&&!node&&<select aria-label="元素动画" title="入场与强调动画" value={animations?.find(a=>a.target===single.id)?.effect??''} onChange={event=>{
         const value=event.target.value
         if(value==='remove'){animate(null);return}
         const effect=value as AnimationEffect,prior=animations?.find(a=>a.target===single.id)
-        animate({target:single.id!,effect,trigger:prior?.trigger??'click',...(prior?.direction?{direction:prior.direction}:{})})
+        animate({...prior,target:single.id!,effect,trigger:prior?.trigger??'click',direction:effect==='fly'||effect==='wipe'?prior?.direction:undefined})
       }}>
         <option value="" disabled>添加动画</option>
         {animations?.some(a=>a.target===single.id)&&<option value="remove">移除动画</option>}

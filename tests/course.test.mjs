@@ -13,6 +13,7 @@ const bundle=await build({stdin:{resolveDir:process.cwd(),contents:[
   "export * from './src/studio/chart-options'",
   "export * from './src/studio/animations'",
   "export * from './src/studio/timing'",
+  "export * from './src/studio/preview-animations'",
   "export * from './src/pptx/zip'",
 ].join('\n')},platform:'node',format:'esm',bundle:true,write:false,plugins:[{
   name:'without-database',setup(builder){
@@ -20,7 +21,7 @@ const bundle=await build({stdin:{resolveDir:process.cwd(),contents:[
     builder.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:'export function storeProject(){throw Error()}'}))
   }
 }]})
-const {layout,drawables,parseBackup,markdown,parseMarkdown,fromCourse,assetPath,courseFolders,readProject,createPlanner,ZipArchive,pivotRows,checkPivot,checkChart,sortSeries,formatValue,checkAnimations,timingXml}=
+const {layout,drawables,parseBackup,markdown,parseMarkdown,fromCourse,assetPath,courseFolders,readProject,createPlanner,ZipArchive,pivotRows,checkPivot,checkChart,sortSeries,formatValue,checkAnimations,timingXml,runPreviewAnimations}=
   await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
 const page=(body,type='reference')=>'<!-- L2-P04 S0 '+type+' | 1min | 来源: 测试 -->\n## 1.1 演示\n'+body
 const data='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGBbnRc7QAAAABJRU5ErkJggg=='
@@ -519,7 +520,7 @@ test('动画校验、Markdown 往返、失效目标与 batch 提交',async()=>{
   assert.deepEqual(checkAnimations([{target:'text-a-0',effect:'fly',direction:'top'}]),[{target:'text-a-0',effect:'fly',trigger:'click',direction:'top'}])
   assert.deepEqual(checkAnimations([{target:'text-a-0',effect:'fade',trigger:'with'},{target:'text-b-0',effect:'fade',trigger:'after',duration:1}]),
     [{target:'text-a-0',effect:'fade',trigger:'click'},{target:'text-b-0',effect:'fade',trigger:'after',duration:1}])
-  for(const bad of [[],[{target:'nope',effect:'fade'}],[{target:'text-a-0',effect:'spin'}],[{target:'text-a-0',effect:'fade',direction:'left'}],
+  for(const bad of [[],[{target:'nope',effect:'fade'}],[{target:'text-a-0',effect:'unknown'}],[{target:'text-a-0',effect:'fade',direction:'left'}],
     [{target:'text-a-0',effect:'fly',direction:'up'}],[{target:'text-a-0',effect:'fade',duration:4}],[{target:'text-a-0',effect:'fade',extra:1}],
     [{target:'text-a-0',effect:'fade'},{target:'text-a-0',effect:'fade'}],'x'])
     assert.throws(()=>checkAnimations(bad))
@@ -726,4 +727,59 @@ test('超长类别对照按单词和汉字换行，保留末尾的样地编号',
   assert.ok(text.map(t=>t.value).join('').includes(label))
   assert.ok(text.every(t=>t.size>=14))
   assert.ok(!sheet.findings.some(f=>f.code==='CHART_LABEL_OVERLAP'))
+})
+
+test('小数精度与原生格式同步，手动舍入丢失数据时提醒',async()=>{
+  const raw='|类型|数值|\n|---|---|\n|甲|0.00034|\n|乙|0.00049|'
+  const {draw,xml}=await chartProbe('column',{},raw)
+  for(const value of ['0.00034','0.00049'])assert.ok(draw.some(n=>n.value===value))
+  assert.ok(xml.includes('formatCode="0.#####"'))
+  assert.ok(xml.includes('<c:v>0.00034</c:v>'))
+  assert.equal(formatValue(.00034,'scientific',2),'3.40E-04')
+  assert.equal(formatValue(.00034,'percent',3),'0.034%')
+  assert.throws(()=>checkChart({digits:11}))
+  assert.ok(layout(chartDeck(raw,{type:'column',digits:2}),0).findings.some(f=>f.code==='CHART_PRECISION'))
+  for(const type of ['pie','donut']){
+    const deck=chartDeck(raw.replace(/0\.000\d+/g,'0'),{type})
+    assert.match(layout(deck,0).errors.join(),/合计为零/)
+    await assert.rejects(renderPptx(deck))
+  }
+})
+
+test('原生图表分步与编号说明同步',async()=>{
+  for(const [build,count] of [['series',2],['category',8]]){
+    const deck=chartDeck(stressTable(8,2,true),{type:'column'})
+    const target=layout(deck,0).items.find(n=>n.kind==='chart').id
+    deck.pages[0].animations=[{target,effect:'fade',trigger:'click',build}]
+    const xml=await xmlOf(deck)
+    assert.ok(xml.includes('<a:bldChart bld="'+build+'"'))
+    for(let i=0;i<count;i++)assert.ok(xml.includes(build+'Idx="'+i+'"'))
+    assert.equal(xml.match(/nodeType="clickEffect"/g)?.length,count)
+    assert.equal(xml.match(/nodeType="withEffect"/g)?.length,16)
+  }
+})
+
+test('强调动画支持延迟与重复，超出范围拒绝',()=>{
+  for(const effect of ['spin','pulse','blink']){
+    const [a]=checkAnimations([{target:'text-a-0',effect,repeat:3,delay:.2}])
+    const xml=timingXml([{...a,spid:'4',duration:.6}])
+    for(const part of ['presetClass="emph"','repeatCount="3000"','delay="200"'])assert.ok(xml.includes(part))
+  }
+  for(const bad of [{delay:-1},{repeat:21},{repeat:1.5},{build:'bad'}])
+    assert.throws(()=>checkAnimations([{target:'text-a-0',effect:'fade',...bad}]))
+})
+
+test('手动预览每次只推进一个系列，取消时清理所有动画',async()=>{
+  const log=[]
+  const nodes=[0,1].map(i=>({style:{},getAttribute:()=>String(i),animate:()=>({
+    pause(){},play(){log.push(i)},finish(){log.push('finish'+i)},cancel(){log.push('cancel'+i)},finished:Promise.resolve()
+  })}))
+  const run=runPreviewAnimations({querySelectorAll:()=>nodes},[{target:'chart-a',effect:'fade',build:'series'}],true)
+  assert.deepEqual(log,[])
+  run.next()
+  assert.deepEqual(log,[0])
+  run.next()
+  await run.finished
+  run.cancel()
+  assert.deepEqual(log,[0,'finish0',1,'cancel0','cancel1'])
 })

@@ -1,4 +1,4 @@
-import {formatValue} from './chart-options'
+import {chartStyle} from './chart-options'
 import type {Element} from './geometry'
 
 type Chart=Extract<Element,{kind:'chart'}>
@@ -56,9 +56,9 @@ export function chartFrame(source:Chart){
     let y=source.y+(h-used-spacing*(labels.length-1))/2
     const common={kind:'text' as const,id:source.id,h:lineH,size}
     lines.forEach((rows,i)=>{
-      key.push({...common,x:x+4,y,w:38,value:String(i+1),bold:true,color:'356887',align:'right'})
+      key.push({...common,categoryIndex:i,x:x+4,y,w:38,value:String(i+1),bold:true,color:'356887',align:'right'})
       for(const value of rows){
-        key.push({...common,x:x+52,y,w:panel-54,value,bold:false,color:'192E33'})
+        key.push({...common,categoryIndex:i,x:x+52,y,w:panel-54,value,bold:false,color:'192E33'})
         y+=lineH
       }
       y+=spacing
@@ -81,7 +81,8 @@ export function barLabels(node:Chart,gap:number,max:number){
   const count=stacked?1:node.series.length
   const pitch=(column?plot.width:plot.height)/node.labels.length
   const thickness=pitch/(count+gap/100)
-  const longest=Math.max(...node.series.flatMap(s=>s.values.map(v=>units(formatValue(v,node.format)))))
+  const {display}=chartStyle(node)
+  const longest=Math.max(...node.series.flatMap(s=>s.values.map(v=>units(display(v)))))
   const required=column?longest*14+16:24
   const stride=Math.min(count,Math.max(1,Math.ceil(required/thickness)))
   const size=thickness<required*1.45||stacked?14:18
@@ -94,7 +95,7 @@ export function barLabels(node:Chart,gap:number,max:number){
       const v=node.series[j].values[i]
       const inside=stacked||node.labelPos==='ctr'||node.labelPos==='inEnd'
       const length=(column?plot.height:plot.width)*v/max
-      if(inside&&length<(column?size*1.3:units(formatValue(v,node.format))*size+5))continue
+      if(inside&&length<(column?size*1.3:units(display(v))*size+5))continue
       const center=pitch*(i+.5)+((column?j:count-1-j)-(count-1)/2)*thickness
       if(!stacked&&occupied.some(other=>Math.abs(center-other)<required))continue
       show[j][i]=true
@@ -112,6 +113,7 @@ type Plot={left:number;top:number;width:number;height:number}
 // Positions are relative to the chart box, shared by SVG, PDF and native PPTX labels.
 export function lineLabels(node:Chart,max:number,plot:Plot){
   const {left,top,width,height}=plot
+  const {display}=chartStyle(node)
   const marks=node.series.map(s=>s.values.map((value,i)=>({
     x:left+width*(node.labels.length===1?.5:i/(node.labels.length-1)),
     y:top+height*(1-value/max),value
@@ -125,7 +127,7 @@ export function lineLabels(node:Chart,max:number,plot:Plot){
     // Put the higher series above and the lower series below when values nearly coincide.
     const order=marks.map((row,j)=>({...row[i],j})).sort((a,b)=>coverage[a.j]-coverage[b.j]||a.y-b.y)
     for(const p of order){
-      const w=Math.min(100,Math.max(24,formatValue(p.value,node.format).length*11+6))
+      const w=Math.min(100,Math.max(24,display(p.value).length*11+6))
       const candidates:Label[]=[
         {x:p.x,y:p.y-19,width:w,position:'t'},
         {x:p.x,y:p.y+19,width:w,position:'b'},

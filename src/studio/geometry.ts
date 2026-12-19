@@ -1,12 +1,12 @@
 import {units,legendLayout,chartFrame,barLabels,lineLabels,linePlot,radialLabels} from './chart-labels'
 import theme from './theme.json'
 import type {ChartType,ChartSort,ChartLabelPos,ChartFormat} from './chart-options'
-import {formatValue,chartStyle,labelInk} from './chart-options'
-export type Element = {role?:string;requestedPt?:number;id?:string;asset?:string;tex?:string;origin?:{field:'title'|'body'|'source';offset:number}} & (
+import {chartStyle,labelInk} from './chart-options'
+export type Element = {categoryIndex?:number;seriesIndex?:number;role?:string;requestedPt?:number;id?:string;asset?:string;tex?:string;origin?:{field:'title'|'body'|'source';offset:number}} & (
   | {kind:'text';x:number;y:number;w:number;h:number;value:string;size:number;color:string;bold:boolean;align?:'center'|'right';font?:string;tracking?:number;runs?:Run[]}
   | {kind:'rect';stroke?:string;radius?:number;path?:import('./diagram').PathPoint[];solid?:boolean;shape?:'circle'|'diamond'|'square'|'dash';x:number;y:number;w:number;h:number;color:string}
   | {kind:'image';usage?:'resource'|'figure'|'logo'|'icon'|'background'|'title'|'inset'|'illustration';x:number;y:number;w:number;h:number;data:string;svg?:string;crop?:{x:number;y:number;size:number;sizeY:number}}
-  | {kind:'chart';x:number;y:number;w:number;h:number;name:string;labels:string[];series:{name:string;values:number[];color:string}[];chartType?:ChartType;sort?:ChartSort;labelPos?:ChartLabelPos;format?:ChartFormat;gap?:number;grid?:boolean;colors?:string[]}
+  | {kind:'chart';x:number;y:number;w:number;h:number;name:string;labels:string[];series:{name:string;values:number[];color:string}[];chartType?:ChartType;sort?:ChartSort;labelPos?:ChartLabelPos;format?:ChartFormat;digits?:number;gap?:number;grid?:boolean;colors?:string[]}
   | {kind:'table';paddingX?:number;font?:string;score?:number;three?:boolean;x:number;y:number;w:number;h:number;widths:number[];heights:number[];cells:Cell[][];line:string})
 export type Cell={lines:string[];runs?:(Run[]|undefined)[];size:number;bold:boolean;color:string;align?:'center'|'right'}
 export type Run={text:string;italic?:boolean;doi?:string;bold:boolean;font?:string;color?:string;size?:number;tracking?:number}
@@ -60,7 +60,9 @@ function drawChart(node:Extract<Element,{kind:'chart'}>,result:Drawable[]){
       const left=x+(w-slot*count)/2+i%cols*slot
       const middle=y+h-height+row*30+15
       rect(left,middle-7,14,14,s.color)
+      result.at(-1)!.seriesIndex=i
       text(s.name,left+slot/2+8,middle,slot-24,16)
+      result.at(-1)!.seriesIndex=i
     })
   }
   if(type==='pie'||type==='donut'){
@@ -71,7 +73,7 @@ function drawChart(node:Extract<Element,{kind:'chart'}>,result:Drawable[]){
     const annotations:Drawable[]=[]
     values.forEach((value,i)=>{
       const sweep=value/total*Math.PI*2,end=angle+sweep,color=colors[i]
-      result.push({kind:'rect',id:node.id,...arcSlice(cx,cy,r,inner,angle,end),color,solid:true})
+      result.push({kind:'rect',id:node.id,categoryIndex:i,seriesIndex:0,...arcSlice(cx,cy,r,inner,angle,end),color,solid:true})
       const mid=angle+sweep/2,dist=inside?(inner+r)/2:r+24
       const px=external?x+external[i].x:cx+dist*Math.cos(mid)
       const py=external?y+external[i].y:cy+dist*Math.sin(mid)
@@ -79,15 +81,15 @@ function drawChart(node:Extract<Element,{kind:'chart'}>,result:Drawable[]){
         if(external){
           const sign=px<cx?-1:1
           const startX=cx+r*Math.cos(mid),startY=cy+r*Math.sin(mid)
-          const endGap=10+Math.min(70,Math.max(units(labels[i]),units(formatValue(value/total,'percent')))*8.5)
-          annotations.push({kind:'rect',id:node.id,color:'72818A',x:startX,y:startY,w:0,h:0,
+          const endGap=10+Math.min(70,Math.max(units(labels[i]),units(style.display(value/total)))*8.5)
+          annotations.push({kind:'rect',id:node.id,categoryIndex:i,seriesIndex:0,color:'72818A',x:startX,y:startY,w:0,h:0,
             path:[{x:0,y:0},{x:px-sign*endGap-startX,y:py-startY}],solid:false})
         }
         const ink=inside&&!external?labelInk(color):typography.ink
         const width=inside&&!external?r-inner:140
         text(labels[i],px,py-10,width,17,ink)
-        text(formatValue(value/total,'percent'),px,py+10,width,17,ink)
-        annotations.push(...result.splice(-2))
+        text(style.display(value/total),px,py+10,width,17,ink)
+        annotations.push(...result.splice(-2).map(item=>({...item,categoryIndex:i,seriesIndex:0})))
       }
       angle=end
     })
@@ -103,7 +105,7 @@ function drawChart(node:Extract<Element,{kind:'chart'}>,result:Drawable[]){
       const px=left+ratio*width,py=top+(1-ratio)*height
       if(horizontal)rect(px,top,1,height,'D9D9D9')
       else rect(left,py,width,1,'D9D9D9')
-      text(formatValue(v,node.format),horizontal?px:left-40,horizontal?top+height+18:py,72,14)
+      text(style.tick(v),horizontal?px:left-40,horizontal?top+height+18:py,72,14)
     }
   }
   const pitch=(horizontal?height:width)/labels.length
@@ -115,19 +117,19 @@ function drawChart(node:Extract<Element,{kind:'chart'}>,result:Drawable[]){
     for(const [j,s] of series.entries()){
       // SVG and PDF both translate paths by the shape origin.
       const points=s.values.map((v,i)=>({x:offset+i*dx,y:height*(1-v/max)}))
-      result.push({kind:'rect',id:node.id,x:left,y:top,w:width,h:height,color:s.color,path:points,solid:false})
+      result.push({kind:'rect',id:node.id,x:left,y:top,w:width,h:height,color:s.color,seriesIndex:j,path:points,solid:false})
       points.forEach((p,i)=>{
         const px=left+p.x,py=top+p.y
-        result.push({kind:'rect',id:node.id,x:px-4,y:py-4,w:8,h:8,color:s.color,shape:'circle'})
+        result.push({kind:'rect',id:node.id,x:px-4,y:py-4,w:8,h:8,color:s.color,categoryIndex:i,seriesIndex:j,shape:'circle'})
         const label=plan[j][i]
         if(label){
-          text(formatValue(s.values[i],node.format),x+label.x,y+label.y,label.width,17)
-          annotations.push(result.pop()!)
+          text(style.display(s.values[i]),x+label.x,y+label.y,label.width,17)
+          annotations.push({...result.pop()!,categoryIndex:i,seriesIndex:j})
         }
       })
     }
     result.push(...annotations)
-    labels.forEach((label,i)=>text(label,left+offset+i*dx,top+height+18,pitch,16))
+    labels.forEach((label,i)=>{text(label,left+offset+i*dx,top+height+18,pitch,16);result.at(-1)!.categoryIndex=i})
     return
   }
   const count=stacked?1:series.length
@@ -135,13 +137,15 @@ function drawChart(node:Extract<Element,{kind:'chart'}>,result:Drawable[]){
   labels.forEach((label,i)=>{
     const center=(horizontal?top:left)+pitch*(i+.5)
     text(label,horizontal?left-categoryWidth/2:center,horizontal?center:top+height+18,horizontal?categoryWidth-10:pitch,17)
+    result.at(-1)!.categoryIndex=i
     let start=left
     series.forEach((s,j)=>{
+      const first=result.length
       const value=s.values[i],length=(horizontal?width:height)*value/max
       // PowerPoint lays out horizontal series bottom to top.
       const cross=center+((horizontal?count-1-j:j)-(count-1)/2)*thickness
       const ink=inside?labelInk(s.color):typography.ink
-      const labelText=formatValue(value,node.format)
+      const labelText=style.display(value)
       if(horizontal){
         const cy=stacked?center:cross
         rect(start,cy-thickness/2,length,thickness,s.color)
@@ -155,6 +159,7 @@ function drawChart(node:Extract<Element,{kind:'chart'}>,result:Drawable[]){
         const cy=pos==='ctr'?by+length/2:inside?by+Math.min(15,length/2):by-15
         if(visible[j][i])text(labelText,cross,length?cy:by-15,Math.max(thickness*stride,units(labelText)*size),size,ink)
       }
+      for(const item of result.slice(first)){item.categoryIndex=i;item.seriesIndex=j}
     })
   })
 }

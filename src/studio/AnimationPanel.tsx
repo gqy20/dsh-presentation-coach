@@ -3,7 +3,7 @@ import {animationDirections,animationEffects,animationTriggers,directional} from
 import type {Page} from './model'
 import type {Element} from './geometry'
 
-type Props={page:Page;items:Element[];update:(diff:Partial<Page>)=>void;play:()=>void;playing:boolean}
+type Props={page:Page;items:Element[];update:(diff:Partial<Page>)=>void;play:()=>void;playing:boolean;step:()=>void;manual:boolean}
 const kindNames:Record<string,string>={text:'文字',image:'图片',chart:'图表',rect:'色块',table:'表格'}
 
 export function elementLabel(items:Element[],id:string){
@@ -14,16 +14,24 @@ export function elementLabel(items:Element[],id:string){
   return kind+(text?' · '+text.slice(0,14):'')
 }
 
-export function AnimationPanel({page,items,update,play,playing}:Props){
+export function AnimationPanel({page,items,update,play,playing,step,manual}:Props){
   const list=page.animations??[]
-  const set=(next:Animation[])=>update({animations:next.length?next:undefined})
+  const set=(next:Animation[])=>update({animations:next.length?next.map((a,i)=>i?a:{...a,trigger:'click'}):undefined})
+  const move=(index:number,offset:number)=>{
+    const next=list.slice()
+    const [entry]=next.splice(index,1)
+    next.splice(index+offset,0,entry)
+    set(next)
+  }
   const change=(index:number,patch:Partial<Animation>)=>set(list.map((a,i)=>i===index?{...a,...patch}:a))
   if(!list.length)return null
   return <div className="draft-animations" role="group" aria-label="本页动画">
     <div className="draft-animations-head"><span>本页动画 · {list.length} 个效果</span>
-      <button type="button" className="draft-play" aria-pressed={playing} onClick={play}>{playing?'播放中…':'▶ 播放本页'}</button></div>
+      <button type="button" className="draft-play" onClick={step}>{manual?'下一步':'分步预览'}</button>
+      <button type="button" className="draft-play" aria-pressed={playing} onClick={play}>{playing?'停止':'▶ 播放本页'}</button></div>
     <ol>{list.map((a,index)=>{
       const effect=animationEffects[a.effect]
+      const chart=items.find(item=>item.id===a.target&&item.kind==='chart')
       return <li key={a.target}>
         <span className="draft-animation-index">{index+1}</span>
         <span className="draft-animation-target" title={a.target}>{elementLabel(items,a.target)}</span>
@@ -42,7 +50,21 @@ export function AnimationPanel({page,items,update,play,playing}:Props){
         <select aria-label={'第 '+(index+1)+' 个动画的效果'} value={a.effect} onChange={e=>change(index,{effect:e.target.value as Animation['effect'],direction:undefined})}>
           {Object.entries(animationEffects).map(([key,label])=><option key={key} value={key}>{label}</option>)}
         </select>
-        <button type="button" aria-label={'移除第 '+(index+1)+' 个动画'} onClick={()=>set(list.filter((_,i)=>i!==index))}>×</button>
+        <div className="draft-motion-options">
+          {chart?.kind==='chart'&&!['spin','pulse','blink'].includes(a.effect)&&<label>图表
+            <select aria-label={'第 '+(index+1)+' 个动画的图表播放方式'} value={a.build??'one'} onChange={e=>change(index,{build:e.target.value as Animation['build']})}>
+              <option value="one">整图</option>
+              {chart.series.length>1&&<option value="series">按系列</option>}
+              <option value="category">按类别</option>
+            </select></label>}
+          <label>延迟（秒）<input type="number" min={0} max={30} step={.1} key={'delay'+a.delay} defaultValue={a.delay??0}
+            onBlur={e=>{const v=e.target.valueAsNumber;if(Number.isFinite(v)&&v>=0&&v<=30)change(index,{delay:v});else e.target.value=String(a.delay??0)}}/></label>
+          <label>重复次数<input type="number" min={1} max={20} key={'repeat'+a.repeat} defaultValue={a.repeat??1}
+            onBlur={e=>{const v=e.target.valueAsNumber;if(Number.isInteger(v)&&v>=1&&v<=20)change(index,{repeat:v});else e.target.value=String(a.repeat??1)}}/></label>
+          <button type="button" disabled={!index} aria-label="动画上移" onClick={()=>move(index,-1)}>↑</button>
+          <button type="button" disabled={index===list.length-1} aria-label="动画下移" onClick={()=>move(index,1)}>↓</button>
+        </div>
+        <button type="button" style={{gridColumn:8,gridRow:1}} aria-label={'移除第 '+(index+1)+' 个动画'} onClick={()=>set(list.filter((_,i)=>i!==index))}>×</button>
       </li>
     })}</ol>
   </div>

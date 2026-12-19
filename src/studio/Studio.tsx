@@ -413,7 +413,9 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
   scopeNow.current=grant
   const {cache,exporting,exportError,setExportError,output}=useStudioExport(state,planner,idx,grant,scopeNow)
   const [selection,setSelection]=useState<{deck:Deck;refs:ElementReference[];highlight?:ElementReference}>({deck:draft,refs:[]})
+  const advance=useRef<(()=>void)|null>(null)
   const [playback,setPlayback]=useState<(PreviewPlayback&{done:boolean})|null>(null)
+  useEffect(()=>setPlayback(null),[draft,idx])
   const references=selection.deck===draft?selection.refs:[]
   const focusRequest=useRef<Quotes['focusRequest']['current']>(undefined)
   useEffect(()=>setSelection({deck:draft,refs:[]}),[draft,session?.sessionId])
@@ -840,7 +842,9 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
           {page.layout==='course'&&page.course?.kind==='chart'&&
             <ChartFields key={page.id+JSON.stringify(page.chart)} page={page} update={update} fail={fail}/>}
           <AnimationPanel page={page} items={audit.items} update={update} playing={!!playback&&!playback.done}
-            play={()=>setPlayback({animations:page.animations??[],token:Date.now(),done:false})}/>
+            manual={!!playback?.manual&&!playback.done}
+            step={()=>playback?.manual&&!playback.done?advance.current?.():setPlayback({animations:page.animations??[],token:Date.now(),done:false,manual:advance})}
+            play={()=>setPlayback(playback&&!playback.done?null:{animations:page.animations??[],token:Date.now(),done:false})}/>
           {draft.design?.defense&&page.course&&Object.hasOwn(paperKinds,page.course.kind)&&!frontKinds.includes(page.course.kind)&&
             <label className="draft-inline">本页页眉<select aria-label="本页页眉" value={page.headerMode??''}
               onChange={e=>update({headerMode:(e.target.value||undefined) as Page['headerMode']})}>

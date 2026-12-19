@@ -44,3 +44,14 @@ test('内置试讲保留原生表格行列，缺失图表数据时明确提示',
   const shapes=await open(await zip.generateAsync({type:'arraybuffer'}))
   assert.ok(shapes.some(n=>n.unavailable&&n.paragraphs.length===0))
 })
+
+test('内置试讲重新打开导出图表时保留科学计数和指定小数位',async()=>{
+  for(const [format,digits] of [['scientific',2],['percent',3],['comma',0]]){
+    const deck=sample('chart')
+    deck.pages[0].chart={type:'column',format,digits}
+    const {chart}=(await open(await renderPptx(deck))).find(n=>n.chart)
+    assert.equal(chart.format,format)
+    assert.equal(chart.digits,digits)
+    assert.deepEqual(chart.series[0].values,[40,60])
+  }
+})

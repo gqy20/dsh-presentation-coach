@@ -67,10 +67,12 @@ export function readChart(xml:string,scheme:ColorScheme):ImportedChart|undefined
   const visible=attrOf(findDescendant(dl,circular?'showPercent':'showVal'),'val')
   const pos=attrOf(findDescendant(dl,'dLblPos'),'val')
   const format=attrOf(findDescendant(dl,'numFmt'),'formatCode')??''
+  const fixed=/^(?:#,##)?0(?:\.(0{1,10}))?(?:%|E\+00)?$/i.exec(format)
   const gap=Number(val('gapWidth')??60)
   if(horizontal){labels.reverse();for(const s of series)s.values.reverse()}
   return {kind:'chart',chartType:type,name,series,colors,labels,x:0,y:0,w:1080,h:520,
-    format:format.includes('%')?'percent':format.includes(',')?'comma':'general',
+    ...(fixed?{digits:fixed[1]?.length??0}:{}),
+    format:/E\+00$/i.test(format)?'scientific':format.includes('%')?'percent':format.includes(',')?'comma':'general',
     labelPos:visible!=='1'&&visible!=='true'?'none':pos==='ctr'||pos==='inEnd'?pos:'outEnd',
     grid:!!findDescendant(plot,'majorGridlines'),gap:Number.isFinite(gap)?Math.max(0,Math.min(gap,200)):60}
 }

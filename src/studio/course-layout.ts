@@ -169,9 +169,12 @@ export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],er
     if((chartType==='pie'||chartType==='donut')&&cols>2){errors.push('饼图和环形图只用一个数值列');return}
     const labels=dataRows.map(r=>r[0])
     const series=table[0].slice(1).map((name,j)=>({name,values:dataRows.map(r=>+r[j+1]),color:opts.colors?.[j]??defaultPalette[j%defaultPalette.length]}))
+    if((chartType==='pie'||chartType==='donut')&&!series[0].values.some(v=>v>0)){
+      errors.push('数值合计为零，无法计算占比。请修改数据或改用柱状图。');return
+    }
     const sorted=sortSeries(labels,series,opts.sort)
     items.push({kind:'chart',...area,name:table[0].slice(1).join(' / '),labels:sorted.labels,series:sorted.series,
-      chartType,sort:opts.sort,labelPos:opts.labelPos,format:opts.format,gap:opts.gap,grid:opts.grid,colors:opts.colors})
+      chartType,sort:opts.sort,labelPos:opts.labelPos,format:opts.format,digits:opts.digits,gap:opts.gap,grid:opts.grid,colors:opts.colors})
     return
   }
   if(kind==='pivot'){

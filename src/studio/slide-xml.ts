@@ -5,7 +5,7 @@ import {transitions,type Transition} from './model'
 
 const NS={p:'http://schemas.openxmlformats.org/presentationml/2006/main',a:'http://schemas.openxmlformats.org/drawingml/2006/main',
   r:'http://schemas.openxmlformats.org/officeDocument/2006/relationships'}
-export type SlideEnhance={title:string;link?:string;transition?:Transition;animations?:Animation[];legacyAppear?:boolean}
+export type SlideEnhance={charts?:Map<string,{series:number;category:number;reverse:boolean;keyRows:number[]}>;title:string;link?:string;transition?:Transition;animations?:Animation[];legacyAppear?:boolean}
 
 // Post-processes one slide with a real DOM: object ids are renumbered so animation targets
 // resolve reliably, and transition/timing are inserted in CT_Slide order (cSld, clrMapOvr,
@@ -54,7 +54,20 @@ export function enhanceSlide(xml:string,opts:SlideEnhance):string{
   for(const a of opts.animations??[]){
     const spid=nameToId.get('coach-'+a.target)
     if(!spid){missing.push(a.target);continue}
-    resolved.push({spid,effect:a.effect,trigger:a.trigger??'click',direction:a.direction,duration:a.duration??.5,isChart:a.target.startsWith('chart-'),build:a.build})
+    const info=opts.charts?.get(a.target)
+    const build=info&&a.build&&a.build!=='one'&&!['spin','pulse','blink'].includes(a.effect)?a.build:undefined
+    const steps=info&&build?info[build]:1
+    for(let i=0;i<steps;i++){
+      const part=build==='category'&&info?.reverse?steps-1-i:i
+      const effect:ResolvedAnimation={spid,effect:a.effect,trigger:i?'click':a.trigger??'click',direction:a.direction,
+        duration:a.duration??.5,delay:a.delay,repeat:a.repeat,isChart:a.target.startsWith('chart-'),build,part:build?part:undefined}
+      resolved.push(effect)
+      info?.keyRows.forEach((row,k)=>{
+        if(build==='category'?row!==i:i!==0)return
+        const key=nameToId.get('coach-'+a.target+'-key-'+k)
+        if(key&&!['spin','pulse','blink'].includes(a.effect))resolved.push({spid:key,effect:'fade',duration:effect.duration,trigger:'with',delay:a.delay})
+      })
+    }
   }
   if(missing.length)throw Error('动画目标已变化：'+missing.join('、')+'，请重新选择元素')
   if(opts.legacyAppear){

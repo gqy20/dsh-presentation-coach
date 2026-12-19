@@ -1,13 +1,13 @@
 import {CoachError} from '../issues'
 
-export const animationEffects={appear:'出现',fade:'淡入',fly:'飞入',wipe:'擦除',zoom:'放大'} as const
+export const animationEffects={appear:'出现',fade:'淡入',fly:'飞入',wipe:'擦除',zoom:'放大',spin:'旋转',pulse:'呼吸',blink:'闪烁'} as const
 export type AnimationEffect=keyof typeof animationEffects
 export const animationTriggers={click:'单击',with:'与上一同时',after:'上一之后'} as const
 export type AnimationTrigger=keyof typeof animationTriggers
 export const animationDirections={left:'从左',right:'从右',top:'从上',bottom:'从下'} as const
 export type AnimationDirection=keyof typeof animationDirections
 // target is a composed element id (text-…, image-…, chart-…, table-…, rect-…, vector-…).
-export type Animation={target:string;effect:AnimationEffect;trigger?:AnimationTrigger;direction?:AnimationDirection;duration?:number;build?:'one'|'series'|'category'}
+export type Animation={target:string;effect:AnimationEffect;trigger?:AnimationTrigger;direction?:AnimationDirection;duration?:number;delay?:number;repeat?:number;build?:'one'|'series'|'category'}
 
 export const directional=(effect:AnimationEffect)=>effect==='fly'||effect==='wipe'
 
@@ -18,20 +18,22 @@ export function checkAnimations(input:unknown):Animation[]{
     const field='animations.'+index
     if(!item||typeof item!=='object'||Array.isArray(item))throw new CoachError('INVALID_ANIMATION','每项动画须为对象',{field})
     const a=item as Record<string,unknown>
-    if(Object.keys(a).some(k=>!['target','effect','trigger','direction','duration','build'].includes(k)))throw new CoachError('INVALID_ANIMATION','动画只接受 target、effect、trigger、direction、duration、build',{field})
+    if(Object.keys(a).some(k=>!['target','effect','trigger','direction','duration','build','repeat','delay'].includes(k)))throw new CoachError('INVALID_ANIMATION','动画只接受 target、effect、trigger、direction、duration、build、delay、repeat',{field})
     if(typeof a.target!=='string'||!/^(text|image|chart|table|rect|vector)-[\w-]{1,100}$/.test(a.target))throw new CoachError('INVALID_ANIMATION','动画目标须为元素 id',{field})
     if(typeof a.effect!=='string'||!Object.hasOwn(animationEffects,a.effect))throw new CoachError('INVALID_ANIMATION','效果可选 '+Object.keys(animationEffects).join('、'),{field})
     const effect=a.effect as AnimationEffect
     if(a.trigger!==undefined&&(typeof a.trigger!=='string'||!Object.hasOwn(animationTriggers,a.trigger)))throw new CoachError('INVALID_ANIMATION','触发可选 '+Object.keys(animationTriggers).join('、'),{field})
     if(a.direction!==undefined&&(typeof a.direction!=='string'||!Object.hasOwn(animationDirections,a.direction)))throw new CoachError('INVALID_ANIMATION','方向可选 '+Object.keys(animationDirections).join('、'),{field})
     if(a.direction!==undefined&&!directional(effect))throw new CoachError('INVALID_ANIMATION','只有飞入和擦除支持方向',{field})
-    if(a.duration!==undefined&&(typeof a.duration!=='number'||a.duration<.25||a.duration>3))throw new CoachError('INVALID_ANIMATION','时长须为 0.25–3 秒',{field})
+    if(a.duration!==undefined&&(typeof a.duration!=='number'||!Number.isFinite(a.duration)||a.duration<.25||a.duration>3))throw new CoachError('INVALID_ANIMATION','时长须为 0.25–3 秒',{field})
+    if(a.delay!==undefined&&(typeof a.delay!=='number'||!Number.isFinite(a.delay)||a.delay<0||a.delay>30))throw new CoachError('INVALID_ANIMATION','延迟须为 0–30 秒',{field})
+    if(a.repeat!==undefined&&(typeof a.repeat!=='number'||!Number.isInteger(a.repeat)||a.repeat<1||a.repeat>20))throw new CoachError('INVALID_ANIMATION','重复次数须为 1–20',{field})
     if(a.build!==undefined&&!['one','series','category'].includes(a.build as string))throw new CoachError('INVALID_ANIMATION','build 可选 one、series、category',{field})
     if(seen.has(a.target))throw new CoachError('INVALID_ANIMATION','同一元素只能有一个动画',{field})
     seen.add(a.target)
     // PowerPoint's main sequence must start with a click effect.
     const trigger=index===0?'click':(a.trigger as AnimationTrigger|undefined)??'click'
-    return {target:a.target,effect,trigger,...(a.direction!==undefined?{direction:a.direction as AnimationDirection}:{}),
+    return {target:a.target,effect,trigger,...(a.delay!==undefined&&{delay:a.delay}),...(a.repeat!==undefined&&{repeat:a.repeat}),...(a.direction!==undefined?{direction:a.direction as AnimationDirection}:{}),
       ...(a.duration!==undefined?{duration:a.duration}:{}),...(a.build!==undefined?{build:a.build as 'one'|'series'|'category'}:{})}
   })
 }

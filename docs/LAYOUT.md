@@ -83,6 +83,6 @@ PowerPoint 命令只读打开新导出的 PPTX，输出逐页 PNG 和 overflow.j
 
 ### 图表
 
-课程版式「图表」把表格画成原生图表。正文放一张竖线表格：首列类别，其余每列一个数值系列，首行表头。两列为单系列，三列及以上为多系列。页面参数 `chart` 指定 `type`（bar 条形、column 柱状、line 折线、pie 饼图、donut 环形、stacked 堆积条形，默认 bar）、`sort`（none、desc、asc）、`colors`（最多 8 个六位十六进制系列色）、`labelPos`（outEnd 条尾、inEnd 条内、ctr 居中、none 隐藏）、`format`（general、comma 千分位、percent 百分比）、`gap`（条间距 0–200，默认 60）和 `grid`（显示网格线，默认关）。饼图和环形只用一个数值列、最多 8 行；折线最多 20 行；其余最多 10 行。数值须非负。
+课程版式「图表」把表格画成原生图表。正文放一张竖线表格：首列类别，其余每列一个数值系列，首行表头。两列为单系列，三列及以上为多系列。页面参数 `chart` 指定 `type`（bar 条形、column 柱状、line 折线、pie 饼图、donut 环形、stacked 堆积条形，默认 bar）、`sort`（none、desc、asc）、`colors`（最多 8 个六位十六进制系列色）、`labelPos`（outEnd 条尾、inEnd 条内、ctr 居中、none 隐藏）、`format`（general、comma 千分位、percent 百分比、scientific 科学计数）、`digits`（0–10 位小数，省略时自动选择）、`gap`（条间距 0–200，默认 60）和 `grid`（显示网格线，默认关）。饼图和环形只用一个数值列、合计须大于零、最多 8 行；折线最多 20 行；其余最多 10 行。数值须非负。
 
 预览、PDF 与 PPTX 共用同一套参数。PPTX 导出为 PowerPoint 原生图表，可编辑数据，默认不带网格线、轴线和绘图区边框，标题与标签跟随主题字号和文字色。制作页的图表参数即时生效，智能体用法见 `help structure`。

@@ -81,9 +81,9 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
         const isBar=chartType==='bar'||chartType==='stacked',isColumn=chartType==='column',isLine=chartType==='line',isPie=chartType==='pie'||chartType==='donut'
         const pptxType=isLine?pptx.ChartType.line:isPie?(chartType==='donut'?pptx.ChartType.doughnut:pptx.ChartType.pie):pptx.ChartType.bar
         const data=isBar?node.series.map(s=>({name:s.name,labels:[...node.labels].reverse(),values:[...s.values].reverse()})):node.series.map(s=>({name:s.name,labels:[...node.labels],values:[...s.values]}))
-        const {colors,pos,show:showLabels,format:formatCode,gap,max,step}=chartStyle(node)
+        const {colors,pos,show:showLabels,format:formatCode,axisFormat,gap,max,step}=chartStyle(node)
         const bars=isBar||isColumn?barLabels(node,gap,max):undefined
-        const axis={valAxisMinVal:0,valAxisMaxVal:max,valAxisMajorUnit:step,valAxisLabelFormatCode:formatCode}
+        const axis={valAxisMinVal:0,valAxisMaxVal:max,valAxisMajorUnit:step,valAxisLabelFormatCode:axisFormat}
         const gridStyle=node.grid?{style:'solid' as const,color:'D9D9D9',size:.5}:{style:'none' as const}
         const base={...box,objectName,chartColors:colors,showTitle:!!node.name,title:node.name,titleFontFace:fontFace,titleFontSize:16,titleColor:typography.ink,
           showLegend:node.series.length>1,legendPos:'b' as const,legendFontSize:12,legendFontFace:fontFace,
@@ -167,6 +167,8 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
     const page=deck.pages[i],path='ppt/slides/slide'+(i+1)+'.xml'
     if(page.link&&!validLink(page.link))throw Error('请使用有效的 HTTP 或 HTTPS 链接')
     zip.file(path,enhanceSlide(await zip.file(path)!.async('string'),{title:page.title,link:page.link,
+      charts:new Map(sheets[i].items.flatMap(n=>n.kind==='chart'&&n.id?[[n.id,{series:n.series.length,category:n.labels.length,
+        reverse:n.chartType==='bar'||n.chartType==='stacked',keyRows:chartFrame(n).key.map(row=>row.categoryIndex!)}] as const]:[])),
       transition:page.effect&&page.effect!=='appear'?page.effect:undefined,animations:page.animations,legacyAppear:page.effect==='appear'}))
     if(page.link){
       const relPath='ppt/slides/_rels/slide'+(i+1)+'.xml.rels'

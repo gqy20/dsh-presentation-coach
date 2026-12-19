@@ -28,8 +28,17 @@ export function inspectLayout(page:number,items:Element[],policy?:Scale){
     }
     if(node.kind==='chart'){
       const {chart}=chartFrame(node)
+      const style=chartStyle(chart)
+      if(style.show){
+        const raw=chart.series.flatMap(s=>s.values)
+        const total=raw.reduce((sum,v)=>sum+v,0)
+        const values=chart.chartType==='pie'||chart.chartType==='donut'?raw.map(v=>v/(total||1)):raw
+        const lost=new Set(values).size-new Set(values.map(style.display)).size
+        const zeros=values.filter(v=>v!==0&&style.display(v)===style.display(0)).length
+        if(lost||zeros)add('CHART_PRECISION','不同数值显示相同或非零值显示为零，请增加小数位或改用科学计数',Math.max(lost,zeros),0)
+      }
       if(chart.labelPos!=='none'&&chart.chartType!=='pie'&&chart.chartType!=='donut'){
-        const {max,gap}=chartStyle(chart)
+        const {max,gap}=style
         const plan=chart.chartType==='line'?lineLabels(chart,max,linePlot(chart)):barLabels(chart,gap,max).show
         const skipped=plan.flat().filter(p=>!p).length
         const missing=plan.filter(row=>!row.some(Boolean)).length

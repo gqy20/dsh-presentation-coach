@@ -284,6 +284,11 @@
   .draft-animation-index {color:#8a9a92;text-align:right}
   .draft-animation-target {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .draft-animation-effect {color:#146c54;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .draft-motion-options {grid-row:2;grid-column:2/-1;display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:12px}
+  .draft-motion-options label {display:flex;align-items:center;gap:5px;white-space:nowrap}
+  .draft-animations li .draft-motion-options input {width:58px}
+  .draft-animations li .draft-motion-options select {width:88px}
+  .draft-animations li .draft-motion-options button {min-width:24px;min-height:26px}
   .draft-animations li button {border:0;background:transparent;color:#8a9a92;font-size:16px;cursor:pointer;padding:0}
   .draft-animations li button:hover {color:#b03a2e}
   .draft-spacing {display:flex;align-items:center;gap:6px;font-size:12px;font-weight:400;color:var(--subtle)}

@@ -20,6 +20,8 @@ export function ChartFields({page,update,fail}:Props){
       {Object.entries(positions).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
     {!isPie&&<label>格式<select aria-label="图表数值格式" value={saved.format??'general'} onChange={event=>set({format:event.target.value==='general'?undefined:event.target.value as ChartOptions['format']})}>
       {Object.entries(chartFormats).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>}
+    <label>小数位<select aria-label="图表小数位" value={saved.digits??''} onChange={e=>set({digits:e.target.value===''?undefined:Number(e.target.value)})}>
+      <option value="">自动</option>{Array.from({length:11},(_,i)=><option value={i} key={i}>{i}</option>)}</select></label>
     {!isPie&&!isLine&&<label>间距<input aria-label="图表条间距" inputMode="numeric" key={'gap'+(saved.gap??'')} defaultValue={saved.gap??''} placeholder="60"
       onBlur={event=>{const raw=event.currentTarget.value.trim();if(raw===(saved.gap??'').toString())return;set({gap:raw?Number(raw):undefined})}}
       onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur()}}/></label>}

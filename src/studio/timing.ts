@@ -1,16 +1,20 @@
 import type {AnimationDirection,AnimationEffect,AnimationTrigger} from './animations'
 
-export type ResolvedAnimation={spid:string;effect:AnimationEffect;trigger:AnimationTrigger;direction?:AnimationDirection;duration:number;isChart?:boolean;build?:'one'|'series'|'category'}
+export type ResolvedAnimation={spid:string;effect:AnimationEffect;trigger:AnimationTrigger;direction?:AnimationDirection;duration:number;delay?:number;repeat?:number;part?:number;isChart?:boolean;build?:'one'|'series'|'category'}
 
 // presetID/presetSubtype as PowerPoint writes them (verified by reading back PowerPoint's own files).
-const presets:Record<AnimationEffect,[number,number]>={appear:[1,0],fade:[10,0],fly:[2,0],wipe:[22,0],zoom:[23,16]}
+const presets:Record<AnimationEffect,[number,number]>={appear:[1,0],fade:[10,0],fly:[2,0],wipe:[22,0],zoom:[23,16],spin:[8,0],pulse:[6,0],blink:[26,0]}
 const flySubtype:Record<AnimationDirection,number>={left:8,right:2,top:1,bottom:4}
 // Wipe subtypes are the motion direction, opposite to the "from" side.
 const wipeSubtype:Record<AnimationDirection,number>={left:2,right:8,top:4,bottom:1}
 const wipeFilter:Record<AnimationDirection,string>={left:'right',right:'left',top:'down',bottom:'up'}
 
 const wait=(delay:string|number)=>'<p:stCondLst><p:cond delay="'+delay+'"/></p:stCondLst>'
-const target=(spid:string)=>'<p:tgtEl><p:spTgt spid="'+spid+'"/></p:tgtEl>'
+function target(a:ResolvedAnimation){
+  const step=a.part===undefined?'':'<p:graphicEl><a:chart bldStep="'+a.build+'" '+(a.build==='series'?'seriesIdx':'categoryIdx')+'="'+a.part+'"/></p:graphicEl>'
+  return '<p:tgtEl><p:spTgt spid="'+a.spid+'"'+(step?'>'+step+'</p:spTgt>':'/>')+'</p:tgtEl>'
+}
+const emphasis=(a:ResolvedAnimation)=>['spin','pulse','blink'].includes(a.effect)
 // Built from parts so the tag name never appears as a literal in source.
 const CTL='child'+'Tn'+'Lst'
 
@@ -29,14 +33,20 @@ export function timingXml(list:ResolvedAnimation[]):string{
   }
   const behaviors=(a:ResolvedAnimation)=>{
     const dur=durationOf(a),out:string[]=[]
-    out.push('<p:set><p:cBhvr><p:cTn id="'+next()+'" dur="1" fill="hold">'+wait(0)+'</p:cTn>'+target(a.spid)+
+    if(emphasis(a)){
+      const common='<p:cBhvr><p:cTn id="'+next()+'" dur="'+(a.effect==='spin'?dur:Math.round(dur/2))+'" fill="hold"/>'+target(a)
+      if(a.effect==='spin')return '<p:animRot by="21600000">'+common+'<p:attrNameLst><p:attrName>r</p:attrName></p:attrNameLst></p:cBhvr></p:animRot>'
+      if(a.effect==='pulse')return '<p:animScale>'+common+'</p:cBhvr><p:by x="115000" y="115000"/></p:animScale>'
+      return '<p:animEffect transition="out" filter="fade">'+common+'</p:cBhvr></p:animEffect>'
+    }
+    out.push('<p:set><p:cBhvr><p:cTn id="'+next()+'" dur="1" fill="hold">'+wait(0)+'</p:cTn>'+target(a)+
       '<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>')
     const motion=(attr:string,from:string,to:string,additive=true)=>'<p:anim calcmode="lin" valueType="num"><p:cBhvr'+(additive?' additive="base"':'')+'><p:cTn id="'+next()+'" dur="'+dur+'" fill="hold"/>'+
-      target(a.spid)+'<p:attrNameLst><p:attrName>'+attr+'</p:attrName></p:attrNameLst></p:cBhvr>'+
+      target(a)+'<p:attrNameLst><p:attrName>'+attr+'</p:attrName></p:attrNameLst></p:cBhvr>'+
       '<p:tavLst><p:tav tm="0"><p:val>'+from+'</p:val></p:tav><p:tav tm="100000"><p:val>'+to+'</p:val></p:tav></p:tavLst></p:anim>'
     const str=(v:string)=>'<p:strVal val="'+v+'"/>'
-    if(a.effect==='fade')out.push('<p:animEffect transition="in" filter="fade"><p:cBhvr><p:cTn id="'+next()+'" dur="'+dur+'"/>'+target(a.spid)+'</p:cBhvr></p:animEffect>')
-    else if(a.effect==='wipe')out.push('<p:animEffect transition="in" filter="wipe('+wipeFilter[a.direction??'bottom']+')"><p:cBhvr><p:cTn id="'+next()+'" dur="'+dur+'"/>'+target(a.spid)+'</p:cBhvr></p:animEffect>')
+    if(a.effect==='fade')out.push('<p:animEffect transition="in" filter="fade"><p:cBhvr><p:cTn id="'+next()+'" dur="'+dur+'"/>'+target(a)+'</p:cBhvr></p:animEffect>')
+    else if(a.effect==='wipe')out.push('<p:animEffect transition="in" filter="wipe('+wipeFilter[a.direction??'bottom']+')"><p:cBhvr><p:cTn id="'+next()+'" dur="'+dur+'"/>'+target(a)+'</p:cBhvr></p:animEffect>')
     else if(a.effect==='fly'){
       const dir=a.direction??'left'
       out.push(motion('ppt_x',str(dir==='left'?'0-#ppt_w/2':dir==='right'?'1+#ppt_w/2':'#ppt_x'),str('#ppt_x')))
@@ -50,8 +60,8 @@ export function timingXml(list:ResolvedAnimation[]):string{
   const effectXml=(a:ResolvedAnimation)=>{
     const [pid,sub]=presets[a.effect]
     const subtype=a.effect==='fly'?flySubtype[a.direction??'left']:a.effect==='wipe'?wipeSubtype[a.direction??'bottom']:sub
-    return '<p:par><p:cTn id="'+next()+'" presetID="'+pid+'" presetClass="entr" presetSubtype="'+subtype+'" fill="hold" grpId="0" nodeType="'+a.trigger+'Effect">'+
-      wait(0)+'<p:'+CTL+'>'+behaviors(a)+'</p:'+CTL+'></p:cTn></p:par>'
+    return '<p:par><p:cTn id="'+next()+'" presetID="'+pid+'" presetClass="'+(emphasis(a)?'emph':'entr')+'" presetSubtype="'+subtype+'" fill="hold" '+(a.repeat&&a.repeat>1?'repeatCount="'+a.repeat*1000+'" ':'')+(a.effect==='pulse'||a.effect==='blink'?'autoRev="1" ':'')+'grpId="0" nodeType="'+a.trigger+'Effect">'+
+      wait(Math.round((a.delay??0)*1000))+'<p:'+CTL+'>'+behaviors(a)+'</p:'+CTL+'></p:cTn></p:par>'
   }
   const groupXml=(group:ResolvedAnimation[])=>{
     const subs:ResolvedAnimation[][]=[]
@@ -61,14 +71,14 @@ export function timingXml(list:ResolvedAnimation[]):string{
     }
     const subXml=subs.map((sub,i)=>{
       // after-previous starts once the previous effect has finished.
-      const delay=i===0?0:durationOf(subs[i-1][subs[i-1].length-1])
+      const delay=i===0?0:Math.max(...subs[i-1].map(a=>durationOf(a)*(a.repeat??1)+Math.round((a.delay??0)*1000)))
       return '<p:par><p:cTn id="'+next()+'" fill="hold">'+wait(delay)+'<p:'+CTL+'>'+sub.map(effectXml).join('')+'</p:'+CTL+'></p:cTn></p:par>'
     }).join('')
     return '<p:par><p:cTn id="'+next()+'" fill="hold">'+wait('indefinite')+'<p:'+CTL+'>'+subXml+'</p:'+CTL+'></p:cTn></p:par>'
   }
   const seen=new Set<string>()
   const targets=list.filter(a=>{if(seen.has(a.spid))return false;seen.add(a.spid);return true})
-    .map(a=>a.isChart?'<p:bldGraphic spid="'+a.spid+'" grpId="0"><p:bldAsOne/></p:bldGraphic>':'<p:bldP spid="'+a.spid+'" grpId="0"/>').join('')
+    .map(a=>a.isChart?'<p:bldGraphic spid="'+a.spid+'" grpId="0">'+(a.part===undefined?'<p:bldAsOne/>':'<p:bldSub><a:bldChart bld="'+a.build+'" animBg="0"/></p:bldSub>')+'</p:bldGraphic>':'<p:bldP spid="'+a.spid+'" grpId="0"/>').join('')
   const event=(name:string)=>'<p:'+name+'CondLst><p:cond evt="on'+name[0].toUpperCase()+name.slice(1)+'" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:'+name+'CondLst>'
   return '<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:'+CTL+'><p:seq concurrent="1" nextAc="seek">'+
     '<p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:'+CTL+'>'+groups.map(groupXml).join('')+'</p:'+CTL+'></p:cTn>'+
