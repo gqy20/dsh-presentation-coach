@@ -68,7 +68,8 @@
     "pack:check": "pnpm run check && pnpm pack --pack-destination .pack",
     "check:visual": "node scripts/compare-layout.mjs",
     "check:layout": "pnpm run check:examples",
-    "check:powerpoint": "pnpm run build && node scripts/check-examples.mjs --office"
+    "check:powerpoint": "pnpm run build && node scripts/check-examples.mjs --office",
+    "check:transitions": "pnpm run build && node scripts/check-transitions.mjs"
   },
   "dependencies": {
     "elkjs": "0.12.2",

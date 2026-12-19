@@ -1,6 +1,6 @@
 import {spanWidth} from './measure'
 import { blocks, richLines, tableNode, type Group } from './course-blocks'
-import { palettes, typography as style, units, type Element } from './geometry'
+import { palettes, paperStyle, typography as style, units, type Element } from './geometry'
 import { box, drawCode, drawContext, drawCoverText, type Box, type Line } from './course-panels'
 import type { Deck, Page, Picture } from './model'
 import type { Course } from './course'
@@ -172,7 +172,12 @@ export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],er
         const matrix=pivotRows(table,spec)
         if(matrix.length>20||matrix[0].length>10)errors.push('透视结果 '+matrix.length+' 行 × '+matrix[0].length+' 列，超过 20 行、10 列，请换更粗的字段或拆页')
         else{
-          const node=tableNode(matrix,box(margin,top,width,area.h),style.table,accent,style.bodyInk,wash,errors,false,['left',...Array(matrix[0].length-1).fill('right')])
+          // Same options as paper-table: width, density, columns, cellAlign and tableStyle apply to the result.
+          const options={...deck.design?.table,...page.table}
+          const design={...deck.design,table:options,latinFont:page.latinFont??deck.design?.latinFont,
+            latinScale:page.latinScale??deck.design?.latinScale,codeFont:page.codeFont??deck.design?.codeFont}
+          const node=tableNode(matrix,box(margin,top,width,area.h),page.textSize?page.textSize/.75:style.table,accent,style.bodyInk,
+            (options.tableStyle??design.tableStyle)==='rows'?paperStyle.tableLine:'000000',errors,false,[],design,undefined,page.font,warnings)
           if(node)items.push(node)
         }
       }catch(error){errors.push((error as Error).message)}

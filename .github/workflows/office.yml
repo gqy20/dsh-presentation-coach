@@ -1,0 +1,29 @@
+name: Office check
+# Needs a self-hosted Windows runner with labels [self-hosted, windows, office]
+# and desktop PowerPoint installed. Queued jobs wait for such a runner.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'src/studio/export.ts'
+      - 'src/studio/model.ts'
+      - 'scripts/check-powerpoint.ps1'
+      - 'scripts/check-transitions.mjs'
+      - 'scripts/transitions-probe.mjs'
+      - '.github/workflows/office.yml'
+concurrency:
+  group: office-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  powerpoint:
+    runs-on: [self-hosted, windows, office]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: pnpm/action-setup@v6
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run check:transitions

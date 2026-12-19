@@ -5,15 +5,9 @@ import {resolve} from 'node:path'
 import {build} from 'esbuild'
 import JSZip from 'jszip'
 import {chromium} from 'playwright-core'
-import {parseBackup,createPlanner,renderPptx,withFallbacks,transitions} from '../workspace-assets/studio.js'
+import {parseBackup,createPlanner,renderPptx,withFallbacks} from '../workspace-assets/studio.js'
+import {expectPage,transitionProbe} from './transitions-probe.mjs'
 
-// PpEntryEffect codes PowerPoint 365 reports for the ECMA-376 transitions we emit.
-const officeEffects={fade:3849,dissolve:1537,cut:257,'push-u':3855,'push-d':3852,'push-l':3853,'push-r':3854,
-  'wipe-u':2818,'wipe-d':2820,'wipe-l':2817,'wipe-r':2819,'cover-l':1281,'cover-r':1283,'cover-u':1282,'cover-d':1284,
-  'split-in':3586,'split-out':3585,'zoom-in':3074,'zoom-out':3073,circle:3845,diamond:3846,plus:3851,wedge:3856,wheel:3860,
-  'blinds-h':769,'blinds-v':770,'checker-h':1025,'checker-v':1026,newsflash:3850,random:513}
-assert.deepEqual(Object.keys(officeEffects).sort(),Object.keys(transitions).sort(),'officeEffects 须与模型转场表同步')
-const expectPage=page=>({effect:page.effect??null,code:officeEffects[page.effect]??0,animations:page.effect==='appear'?1:0})
 const expectations={}
 
 // Private examples stay outside the repository. Never overwrite the source or exports.
@@ -145,11 +139,9 @@ for(const [name,count,tables] of examples){
 }finally{await browser.close()}
 
 if(office){
-  // One slide per transition plus a click animation: PowerPoint must recognize each of them.
-  const probe={name:'转场与动画探针',theme:'jade',footer:'page',pages:[...Object.keys(transitions),'appear'].map((effect,index)=>({
-    id:'probe-'+index,layout:'points',title:effect,body:'第一点\n第二点\n**结论**',notes:'',source:'',seconds:60,effect}))}
-  await writeFile(resolve(output,'transitions.pptx'),new Uint8Array(await renderPptx(probe)))
-  expectations.transitions=probe.pages.map(expectPage)
+  const probe=transitionProbe()
+  await writeFile(resolve(output,'transitions.pptx'),new Uint8Array(await renderPptx(probe.deck)))
+  expectations.transitions=probe.expectations.transitions
   await writeFile(resolve(output,'expectations.json'),JSON.stringify(expectations))
   const {execFileSync}=await import('node:child_process')
   execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-File',resolve('scripts/check-powerpoint.ps1'),output],{stdio:'inherit',windowsHide:true})

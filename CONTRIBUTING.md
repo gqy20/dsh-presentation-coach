@@ -12,6 +12,10 @@ pnpm run logs:show -- --home <DSH_HOME> --level debug --last 200
 
 `pnpm run check` 串联类型检查、构建和测试，`pnpm test` 也会在运行测试前重新构建。工作区入口为 `../check.ps1 -Plugin coach`。界面变更遵循 [DESIGN.md](docs/DESIGN.md)，后续工作见 [ROADMAP.md](docs/ROADMAP.md)。接手开发先读 [架构与数据流](docs/ARCHITECTURE.md) 和 [兼容矩阵](docs/COMPATIBILITY.md)。
 
+### 真实 PowerPoint 回读
+
+Windows 装有桌面 PowerPoint 时运行 `pnpm run check:transitions`：生成 31 页转场与动画探针，由 `scripts/check-powerpoint.ps1` 在真实 PowerPoint 中回读每页 `EntryEffect` 与动画序列数量，识别码表在 `scripts/transitions-probe.mjs`，与模型转场表同步校验。`pnpm run check:powerpoint` 另带私有示例做溢出检查。CI 的 `office.yml` 在带 `[self-hosted, windows, office]` 标签的 runner 上执行前者；没有这样的 runner 时任务排队等待，不影响 `release.yml`。
+
 ### 隔离 DSH 桌面
 
 Windows 安装 DSH 后运行 `pnpm run check:desktop`。脚本在 `.build-tmp/desktop-*` 中生成安装包，使用独立配置和 Electron 数据目录，离线试装本仓库包，模拟模型只监听随机回环端口。需要本地 pnpm 缓存已有依赖。检查记录会输出实际 DSH 版本。用合成讲稿验证右栏关联、批改、跟页和下载的 PPTX 文件内容，另检查点选文字、定位并移除引用、框选插入静态 SVG、节点改字及导出的矢量资源。不测试真实服务与写盘对话框。

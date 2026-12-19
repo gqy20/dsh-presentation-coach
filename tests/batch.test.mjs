@@ -322,9 +322,13 @@ test('batch 切换数据透视版式并保存 pivot 参数，扩展转场生效�
   assert.equal(next.pages[1].effect,'push-u')
   assert.throws(()=>applyBatch(next,{updates:[{number:1,pivot:null}]},all),/透视参数/)
   assert.equal(applyBatch(next,{updates:[{number:1,variant:'text',pivot:null}]},all).deck.pages[0].pivot,undefined)
-  for(const pivot of [{rows:'季度',value:'季度'},{rows:'季度',value:'人数',agg:'median'},{value:'人数'},{rows:'季度',cols:'季度',value:'人数'},{rows:'季度',value:'人数',extra:true}]){
+  for(const pivot of [{rows:'季度',value:'季度'},{rows:'季度',value:'人数',agg:'median'},{value:'人数'},{rows:'季度',cols:'季度',value:'人数'},{rows:'季度',value:'人数',extra:true},
+    {rows:'季度',value:'人数',sort:'random'},{rows:'季度',value:'人数',limit:21},{rows:'季度',value:'人数',percent:true,agg:'avg'},{rows:'季度',value:'人数',decimals:3}]){
     assert.throws(()=>applyBatch(deck,{updates:[{number:1,variant:'pivot',body,pivot}]},all))
   }
+  const sorted=applyBatch(deck,{updates:[{number:1,variant:'pivot',body,pivot:{rows:'季度',value:'人数',sort:'value',limit:5,percent:true,decimals:1}}]},all).deck
+  assert.deepEqual(layout(sorted,0).errors,[])
+  assert.deepEqual(sorted.pages[0].pivot,{rows:'季度',value:'人数',sort:'value',limit:5,percent:true,decimals:1})
   assert.throws(()=>applyBatch(deck,{updates:[{number:3,effect:'morph'}]},all))
 })
 

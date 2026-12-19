@@ -361,3 +361,42 @@ test('透视 count 统计文本、avg 与 min/max 处理空格，非法字段、
   ragged.pages[0].pivot={rows:'a',value:'b'}
   assert.match(layout(ragged,0).errors.join(),/列数须与表头一致/)
 })
+
+test('透视表沿用科研表格参数：字号、列宽、对齐与线条样式作用于聚合结果',()=>{
+  const deck=pivotDeck('|季度|地区|人数|\n|---|---|---|\n|一|东|8|\n|二|西|6|')
+  const p=deck.pages[0]
+  p.pivot={rows:'季度',cols:'地区',value:'人数'}
+  p.textSize=20
+  let table=layout(deck,0).items.find(item=>item.kind==='table')
+  assert.equal(table.cells[0][0].size,20/.75)
+  assert.equal(table.three,true)
+  assert.equal(table.cells[1][2].align,'right')
+  p.table={cellAlign:['left','center','center','center'],tableStyle:'rows',columns:[1,1,1,1]}
+  table=layout(deck,0).items.find(item=>item.kind==='table')
+  assert.equal(table.cells[1][2].align,'center')
+  assert.equal(table.three,false)
+  assert.ok(Math.max(...table.widths)-Math.min(...table.widths)<1)
+  p.table={cellAlign:['left','center']}
+  assert.match(layout(deck,0).errors.join(),/项数须与表格列数一致/)
+})
+
+test('透视按名称或合计排序、前 N 行并入其他、追加占比列、控制小数位与千分位',()=>{
+  const raw=[['季度','地区','人数'],['一','东',8],['一','西',6],['二','东',10],['二','西',7],['三','东',5]]
+  assert.deepEqual(pivotRows(raw,{rows:'季度',cols:'地区',value:'人数',sort:'value'}),
+    [['季度','东','西','合计'],['二','10','7','17'],['一','8','6','14'],['三','5','0','5'],['合计','23','13','36']])
+  assert.deepEqual(pivotRows(raw,{rows:'季度',cols:'地区',value:'人数',sort:'value',limit:2}),
+    [['季度','东','西','合计'],['二','10','7','17'],['一','8','6','14'],['其他','5','0','5'],['合计','23','13','36']])
+  assert.deepEqual(pivotRows(raw,{rows:'季度',cols:'地区',value:'人数',sort:'value',percent:true}),
+    [['季度','东','西','合计','占比'],['二','10','7','17','47.2%'],['一','8','6','14','38.9%'],['三','5','0','5','13.9%'],['合计','23','13','36','100%']])
+  const labels=[['阶段','数'],['第10',1],['第2',1],['第1',1]]
+  assert.deepEqual(pivotRows(labels,{rows:'阶段',value:'数',sort:'key'}),[['阶段','数（合计）'],['第1','1'],['第2','1'],['第10','1'],['合计','3']])
+  assert.deepEqual(pivotRows([['类别','分值'],['甲',1],['甲',2]],{rows:'类别',value:'分值',agg:'avg',decimals:2,totals:false}),[['类别','分值（平均）'],['甲','1.50']])
+  assert.deepEqual(pivotRows([['类别','分值'],['甲',1],['甲',2]],{rows:'类别',value:'分值',agg:'avg',decimals:0,totals:false}),[['类别','分值（平均）'],['甲','2']])
+  assert.deepEqual(pivotRows([['类别','分值'],['甲',1234],['甲',5678]],{rows:'类别',value:'分值'}),[['类别','分值（合计）'],['甲','6,912'],['合计','6,912']])
+  assert.deepEqual(pivotRows(raw,{rows:'季度',value:'人数',percent:true}),
+    [['季度','人数（合计）','占比'],['一','14','38.9%'],['二','17','47.2%'],['三','5','13.9%'],['合计','36','100%']])
+  assert.deepEqual(pivotRows([['a','b'],['x',0]],{rows:'a',value:'b',percent:true}),[['a','b（合计）','占比'],['x','0','—'],['合计','0','—']])
+  for(const bad of [{sort:'random'},{limit:0},{limit:21},{decimals:3},{percent:true,agg:'avg'},{percent:'yes'}])
+    assert.throws(()=>checkPivot({rows:'季度',value:'人数',...bad}))
+  assert.deepEqual(checkPivot({rows:'季度',value:'人数',sort:'value',limit:5,percent:true,decimals:1}),{rows:'季度',value:'人数',sort:'value',limit:5,percent:true,decimals:1})
+})
