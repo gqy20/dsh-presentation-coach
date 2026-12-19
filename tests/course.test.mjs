@@ -631,14 +631,42 @@ test('柱状图标签从外侧切换到条内和居中，导出与预览位置�
   }
 })
 
-test('密集折线和小扇区提示标签碰撞，隐藏后解除，正常图表不误报',()=>{
+test('密集折线和小扇区自动避让，保留原生数值和隐藏设置',async()=>{
   const near='|季度|甲|乙|\n|---|---|---|\n|一|100|100|\n|二|88|89|\n|三|111|111|'
   const small='|类别|值|\n|---|---|\n|样本甲|95|\n|样本乙|2|\n|样本丙|2|\n|样本丁|1|'
   const overlaps=(table,options)=>layout(chartDeck(table,options),0).findings.some(f=>f.code==='CHART_LABEL_OVERLAP')
   for(const type of ['line','pie','donut']){
     const table=type==='line'?near:small
-    assert.ok(overlaps(table,{type}))
+    assert.ok(!overlaps(table,{type}))
+    const {xml,draw}=await chartProbe(type,{},table)
+    const hidden=await chartProbe(type,{labelPos:'none'},table)
+    assert.doesNotMatch(hidden.xml,/<c:manualLayout>|<c:showLeaderLines val="1"/)
+    if(type==='line'){
+      assert.equal(draw.filter(n=>n.value==='100').length,2)
+      assert.equal((xml.match(/<c:dLblPos val="b"/g)??[]).length,3)
+      for(const point of xml.match(/<c:dLbl>.*?<\/c:dLbl>/gs)){
+        for(const flag of ['showLegendKey','showCatName','showSerName'])assert.ok(point.includes('<c:'+flag+' val="0"'))
+      }
+      assert.doesNotMatch(xml,/<c:dLbl><c:idx[^>]+><c:delete/)
+    }else{
+      assert.equal(draw.filter(n=>n.path&&!n.solid).length,4)
+      assert.equal(draw.filter(n=>n.value==='2.0%').length,2)
+      assert.equal((xml.match(/<c:manualLayout>/g)??[]).length,4)
+      assert.match(xml,/<c:showLeaderLines val="1"/)
+      assert.match(xml,/<c:v>95<\/c:v>/)
+    }
     assert.ok(!overlaps(table,{type,labelPos:'none'}))
   }
   for(const type of ['bar','column','line','stacked'])assert.ok(!overlaps(multiTable,{type}))
+})
+
+test('折线同点过密时保留每个数据点，提示精简标签数量',async()=>{
+  const raw='|时间|甲|乙|丙|丁|戊|\n|---|---|---|---|---|---|\n|初期|8|8|8|8|8|\n|中期|9|9|9|9|9|'
+  const deck=chartDeck(raw,{type:'line'})
+  const finding=layout(deck,0).findings.find(f=>f.code==='CHART_LABEL_DENSITY')
+  assert.ok(finding?.actual>0)
+  const {xml,draw}=await chartProbe('line',{},raw)
+  assert.equal(draw.filter(n=>n.shape==='circle').length,10)
+  assert.equal((xml.match(/<c:dLbl><c:idx[^>]+><c:delete val="1"/g)??[]).length,finding.actual)
+  assert.equal((xml.match(/<c:ser>/g)??[]).length,5)
 })

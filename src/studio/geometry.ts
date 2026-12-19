@@ -1,3 +1,4 @@
+import {lineLabels,linePlot,radialLabels} from './chart-labels'
 import theme from './theme.json'
 import type {ChartType,ChartSort,ChartLabelPos,ChartFormat} from './chart-options'
 import {formatValue,chartStyle,labelInk} from './chart-options'
@@ -61,16 +62,25 @@ function drawChart(node:Extract<Element,{kind:'chart'}>,result:Drawable[]){
   if(type==='pie'||type==='donut'){
     const values=series[0].values,total=values.reduce((a,b)=>a+b,0)||1
     const cx=x+w/2,cy=y+h/2+18,r=Math.min(w-180,h-110)/2,inner=type==='donut'?r*.55:0
+    const external=radialLabels(node)
     let angle=-Math.PI/2
     const annotations:Drawable[]=[]
     values.forEach((value,i)=>{
       const sweep=value/total*Math.PI*2,end=angle+sweep,color=colors[i]
       result.push({kind:'rect',id:node.id,...arcSlice(cx,cy,r,inner,angle,end),color,solid:true})
       const mid=angle+sweep/2,dist=inside?(inner+r)/2:r+24
-      const px=cx+dist*Math.cos(mid),py=cy+dist*Math.sin(mid)
+      const px=external?x+external[i].x:cx+dist*Math.cos(mid)
+      const py=external?y+external[i].y:cy+dist*Math.sin(mid)
       if(show){
-        const ink=inside?labelInk(color):typography.ink
-        const width=inside?r-inner:140
+        if(external){
+          const sign=px<cx?-1:1
+          const startX=cx+r*Math.cos(mid),startY=cy+r*Math.sin(mid)
+          const endGap=10+Math.min(70,Math.max(units(labels[i]),units(formatValue(value/total,'percent')))*8.5)
+          annotations.push({kind:'rect',id:node.id,color:'72818A',x:startX,y:startY,w:0,h:0,
+            path:[{x:0,y:0},{x:px-sign*endGap-startX,y:py-startY}],solid:false})
+        }
+        const ink=inside&&!external?labelInk(color):typography.ink
+        const width=inside&&!external?r-inner:140
         text(labels[i],px,py-10,width,17,ink)
         text(formatValue(value/total,'percent'),px,py+10,width,17,ink)
         annotations.push(...result.splice(-2))
@@ -82,8 +92,9 @@ function drawChart(node:Extract<Element,{kind:'chart'}>,result:Drawable[]){
   }
   const horizontal=type==='bar'||type==='stacked',stacked=type==='stacked'
   const categoryWidth=Math.min(160,Math.max(...labels.map(label=>units(label)*17))+22)
-  const left=x+(horizontal?categoryWidth:node.grid?80:38),top=y+62
-  const width=x+w-left-(horizontal?24:38),height=h-(series.length>1?134:104)
+  const plot=linePlot(node)
+  const left=x+(horizontal?categoryWidth:plot.left),top=y+plot.top
+  const width=horizontal?x+w-left-24:plot.width,height=plot.height
   if(node.grid){
     for(let i=0;i<=Math.round(max/step);i++){
       const v=i*step,ratio=v/max
@@ -97,16 +108,23 @@ function drawChart(node:Extract<Element,{kind:'chart'}>,result:Drawable[]){
   if(type==='line'){
     const dx=labels.length>1?width/(labels.length-1):0
     const offset=labels.length===1?width/2:0
-    for(const s of series){
+    const plan=lineLabels(node,max,plot)
+    const annotations:Drawable[]=[]
+    for(const [j,s] of series.entries()){
       // SVG and PDF both translate paths by the shape origin.
       const points=s.values.map((v,i)=>({x:offset+i*dx,y:height*(1-v/max)}))
       result.push({kind:'rect',id:node.id,x:left,y:top,w:width,h:height,color:s.color,path:points,solid:false})
       points.forEach((p,i)=>{
         const px=left+p.x,py=top+p.y
         result.push({kind:'rect',id:node.id,x:px-4,y:py-4,w:8,h:8,color:s.color,shape:'circle'})
-        if(show)text(formatValue(s.values[i],node.format),px,py-18,76,17)
+        const label=plan[j][i]
+        if(label){
+          text(formatValue(s.values[i],node.format),x+label.x,y+label.y,label.width,17)
+          annotations.push(result.pop()!)
+        }
       })
     }
+    result.push(...annotations)
     labels.forEach((label,i)=>text(label,left+offset+i*dx,top+height+18,pitch,16))
     return
   }

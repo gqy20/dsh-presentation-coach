@@ -1,3 +1,4 @@
+import {lineLabels,linePlot,radialLabels} from './chart-labels'
 import {DOMParser,XMLSerializer} from '@xmldom/xmldom'
 import type JSZip from 'jszip'
 import type {Sheet} from './layout'
@@ -11,10 +12,11 @@ export async function styleCharts(zip:JSZip,sheets:Sheet[]){
   const parts=zip.file(/^ppt\/charts\/chart\d+\.xml$/).sort((a,b)=>id(a.name)-id(b.name))
   if(parts.length!==nodes.length)throw Error('导出图表数量与排版不一致')
   for(const [i,node] of nodes.entries()){
-    const {inside,show,colors,gap,pos}=chartStyle(node)
+    const {inside,show,colors,gap,pos,max}=chartStyle(node)
     const circular=node.chartType==='pie'||node.chartType==='donut'
     const outside=(node.chartType==='bar'||node.chartType==='column'||!node.chartType)&&pos==='outEnd'
-    if(!outside&&!circular&&!(inside&&show)&&!(node.chartType==='stacked'&&gap===0))continue
+    const line=node.chartType==='line'&&show
+    if(!line&&!outside&&!circular&&!(inside&&show)&&!(node.chartType==='stacked'&&gap===0))continue
     const part=parts[i]
     const doc=new DOMParser({onError:()=>{throw Error('图表 XML 解析失败')}}).parseFromString(await part.async('string'),'application/xml')
     doc.getElementsByTagName('c:gapWidth')[0]?.setAttribute('val',String(gap))
@@ -28,7 +30,51 @@ export async function styleCharts(zip:JSZip,sheets:Sheet[]){
     if(outside||node.chartType==='pie'){
       for(const position of Array.from(doc.getElementsByTagName('c:dLblPos')))position.setAttribute('val','outEnd')
     }
-    if(inside&&show){
+    const tag=(name:string,val?:string)=>{
+      const element=doc.createElementNS('http://schemas.openxmlformats.org/drawingml/2006/chart','c:'+name)
+      if(val!==undefined)element.setAttribute('val',val)
+      return element
+    }
+    if(line){
+      const plan=lineLabels(node,max,linePlot(node))
+      for(const [j,ser] of Array.from(doc.getElementsByTagName('c:ser')).entries()){
+        const labels=ser.getElementsByTagName('c:dLbls')[0]
+        const before=labels.firstChild
+        for(const [index,placement] of plan[j].entries()){
+          if(placement?.position==='t')continue
+          const point=tag('dLbl')
+          point.appendChild(tag('idx',String(index)))
+          if(placement){
+            // Office fills omitted point-level flags with its own defaults, including
+            // category, series name and legend key. Copy the series' label format.
+            for(const child of Array.from(labels.childNodes)){
+              if(child.nodeName==='c:dLblPos')point.appendChild(tag('dLblPos',placement.position))
+              else if(['c:numFmt','c:spPr','c:txPr','c:showLegendKey','c:showVal','c:showCatName',
+                'c:showSerName','c:showPercent','c:showBubbleSize'].includes(child.nodeName)){
+                point.appendChild(child.cloneNode(true))
+              }
+            }
+          }else point.appendChild(tag('delete','1'))
+          labels.insertBefore(point,before)
+        }
+      }
+    }
+    const external=circular?radialLabels(node):undefined
+    if(external){
+      for(const flag of Array.from(doc.getElementsByTagName('c:showLeaderLines')))flag.setAttribute('val','1')
+      for(const label of Array.from(doc.getElementsByTagName('c:dLbl'))){
+        const index=label.getElementsByTagName('c:idx')[0]
+        const point=external[Number(index.getAttribute('val'))]
+        const layout=tag('layout'),manual=tag('manualLayout')
+        for(const axis of ['x','y'])manual.appendChild(tag(axis+'Mode','edge'))
+        // Office anchors the top left of the native two-line label, not its center.
+        manual.appendChild(tag('x',String(point.x/node.w-.045)))
+        manual.appendChild(tag('y',String((point.y-26)/node.h)))
+        layout.appendChild(manual)
+        label.insertBefore(layout,index.nextSibling)
+      }
+    }
+    if(inside&&show&&!external){
       const donut=node.chartType==='donut'
       const scopes=doc.getElementsByTagName(donut?'c:dLbl':'c:ser')
       for(const scope of Array.from(scopes)){

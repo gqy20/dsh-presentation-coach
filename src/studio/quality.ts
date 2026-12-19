@@ -1,3 +1,5 @@
+import {lineLabels,linePlot} from './chart-labels'
+import {chartStyle} from './chart-options'
 import {drawables,units} from './geometry'
 import type {Element} from './geometry'
 import type {Sheet} from './layout'
@@ -25,6 +27,10 @@ export function inspectLayout(page:number,items:Element[],policy?:Scale){
       if(size<scale.minTable)add('TABLE_SMALL','调整列宽或拆表',size,scale.minTable)
     }
     if(node.kind==='chart'){
+      if(node.chartType==='line'&&node.labelPos!=='none'){
+        const skipped=lineLabels(node,chartStyle(node).max,linePlot(node)).flat().filter(p=>!p).length
+        if(skipped)add('CHART_LABEL_DENSITY','部分标签因空间不足未显示，可拆分系列查看全部数值',skipped,0)
+      }
       const labels=drawables([node]).flatMap(item=>{
         if(item.kind!=='text'||!item.value)return []
         const width=Math.min(item.w,units(item.value)*item.size)
