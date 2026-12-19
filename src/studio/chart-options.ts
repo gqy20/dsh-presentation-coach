@@ -42,3 +42,38 @@ export function sortSeries(labels:string[],series:{name:string;values:number[];c
   const order=labels.map((_,i)=>i).sort((a,b)=>sort==='desc'?totals[b]-totals[a]:totals[a]-totals[b])
   return {labels:order.map(i=>labels[i]),series:series.map(s=>({...s,values:order.map(i=>s.values[i])}))}
 }
+
+type ChartNode=Extract<import('./geometry').Element,{kind:'chart'}>
+
+export function labelPosition(type:ChartType,pos:ChartLabelPos='outEnd'){
+  if(pos==='none')return pos
+  if(type==='stacked')return pos==='inEnd'?'inEnd':'ctr'
+  if(type==='line'||type==='pie'||type==='donut')return 'outEnd'
+  return pos
+}
+
+// Pick the higher contrast of black and white using relative sRGB luminance.
+export function labelInk(fill:string){
+  const linear=(i:number)=>{
+    const c=parseInt(fill.slice(i,i+2),16)/255
+    return c<=.04045?c/12.92:((c+.055)/1.055)**2.4
+  }
+  return .2126*linear(0)+.7152*linear(2)+.0722*linear(4)>.179?'000000':'FFFFFF'
+}
+
+export function chartStyle(node:ChartNode){
+  const type=node.chartType??'bar',pie=type==='pie'||type==='donut'
+  const pos=labelPosition(type,node.labelPos)
+  const palette=node.colors?.length?node.colors:defaultPalette
+  const colors=pie?node.labels.map((_,i)=>palette[i%palette.length]):node.series.map(s=>s.color)
+  const inside=type==='donut'||pos==='ctr'||pos==='inEnd'
+  const peak=type==='stacked'?Math.max(...node.labels.map((_,i)=>node.series.reduce((sum,s)=>sum+s.values[i],0))):Math.max(...node.series.flatMap(s=>s.values))
+  const unit=10**Math.max(-307,Math.floor(Math.log10((peak||1)/5)))
+  const step=([1,2,2.5,5,10].find(n=>n*unit*5>=peak)??10)*unit
+  // Leave room for extrema labels above columns and to the right of bars.
+  const headroom=pos==='outEnd'?1.12:1
+  const max=Math.ceil((peak||1)/step*headroom)*step
+  const decimals=node.series.some(s=>s.values.some(v=>!Number.isInteger(v)))
+  const format=pie||node.format==='percent'?'0.0%':(node.format==='comma'?'#,##0':'0')+(decimals?'.##':'')
+  return {pos,colors,inside,format,step,max,gap:node.gap??60,show:pos!=='none'}
+}

@@ -1,6 +1,6 @@
 import theme from './theme.json'
 import type {ChartType,ChartSort,ChartLabelPos,ChartFormat} from './chart-options'
-import {formatValue} from './chart-options'
+import {formatValue,chartStyle,labelInk} from './chart-options'
 export type Element = {role?:string;requestedPt?:number;id?:string;asset?:string;tex?:string;origin?:{field:'title'|'body'|'source';offset:number}} & (
   | {kind:'text';x:number;y:number;w:number;h:number;value:string;size:number;color:string;bold:boolean;align?:'center'|'right';font?:string;tracking?:number;runs?:Run[]}
   | {kind:'rect';stroke?:string;radius?:number;path?:import('./diagram').PathPoint[];solid?:boolean;shape?:'circle'|'diamond'|'square'|'dash';x:number;y:number;w:number;h:number;color:string}
@@ -40,100 +40,102 @@ export function drawables(items:Element[]):Drawable[]{
 }
 function drawChart(node:Extract<Element,{kind:'chart'}>,result:Drawable[]){
   const {x,y,w,h,labels,series}=node
-  const type=node.chartType??'bar',fmt=node.format,labelPos=node.labelPos??'outEnd'
-  const text=(value:string,left:number,top:number,width:number,size=20,color=typography.ink,bold=false)=>{
+  const type=node.chartType??'bar',style=chartStyle(node)
+  const {max,step,pos,show,colors,gap,inside}=style
+  const text=(value:string,cx:number,cy:number,width:number,size=18,color=typography.ink,bold=false)=>{
     const fitted=Math.min(size,width/Math.max(units(value),1))
-    result.push({kind:'text',id:node.id,x:left,y:top,w:width,h:fitted*1.4,value,size:fitted,color,bold})
+    result.push({kind:'text',id:node.id,x:cx-width/2,y:cy-fitted*.7,w:width,h:fitted*1.4,value,size:fitted,color,bold,align:'center'})
   }
-  const legend=(top:number)=>{
-    if(series.length<2)return
-    let left=x
-    for(const s of series){
-      result.push({kind:'rect',id:node.id,x:left,y:top+4,w:14,h:14,color:s.color})
-      text(s.name,left+20,top,120,16)
-      left+=20+Math.min(120,units(s.name)*16)+24
-    }
+  const rect=(left:number,top:number,width:number,height:number,color:string)=>{
+    result.push({kind:'rect',id:node.id,x:left,y:top,w:width,h:height,color})
+  }
+  text(node.name,x+w/2,y+16,w,21,typography.ink,true)
+  if(series.length>1){
+    const slot=Math.min(w/series.length,Math.max(...series.map(s=>units(s.name)*16))+38)
+    series.forEach((s,i)=>{
+      const left=x+(w-slot*series.length)/2+i*slot
+      rect(left,y+h-21,14,14,s.color)
+      text(s.name,left+slot/2+8,y+h-14,slot-24,16)
+    })
   }
   if(type==='pie'||type==='donut'){
     const values=series[0].values,total=values.reduce((a,b)=>a+b,0)||1
-    const cx=x+w/2,cy=y+h/2+16,r=Math.min(w,h-48)/2-30,inner=type==='donut'?r*.55:0
-    text(node.name,x,y,w,20,typography.ink,true)
+    const cx=x+w/2,cy=y+h/2+18,r=Math.min(w-180,h-110)/2,inner=type==='donut'?r*.55:0
     let angle=-Math.PI/2
+    const annotations:Drawable[]=[]
     values.forEach((value,i)=>{
-      const sweep=value/total*Math.PI*2,end=angle+sweep,color=pieColor(i,node.colors)
+      const sweep=value/total*Math.PI*2,end=angle+sweep,color=colors[i]
       result.push({kind:'rect',id:node.id,...arcSlice(cx,cy,r,inner,angle,end),color,solid:true})
-      const mid=angle+sweep/2,labelR=r+22
-      const pct=(value/total*100).toFixed(1)+'%'
-      text(pct,cx+labelR*Math.cos(mid)-30,cy+labelR*Math.sin(mid)-10,60,16)
+      const mid=angle+sweep/2,dist=inside?(inner+r)/2:r+24
+      const px=cx+dist*Math.cos(mid),py=cy+dist*Math.sin(mid)
+      if(show){
+        const ink=inside?labelInk(color):typography.ink
+        const width=inside?r-inner:140
+        text(labels[i],px,py-10,width,17,ink)
+        text(formatValue(value/total,'percent'),px,py+10,width,17,ink)
+        annotations.push(...result.splice(-2))
+      }
       angle=end
     })
-    legend(y+h-24)
+    result.push(...annotations)
     return
   }
+  const horizontal=type==='bar'||type==='stacked',stacked=type==='stacked'
+  const categoryWidth=Math.min(160,Math.max(...labels.map(label=>units(label)*17))+22)
+  const left=x+(horizontal?categoryWidth:node.grid?80:38),top=y+62
+  const width=x+w-left-(horizontal?24:38),height=h-(series.length>1?134:104)
+  if(node.grid){
+    for(let i=0;i<=Math.round(max/step);i++){
+      const v=i*step,ratio=v/max
+      const px=left+ratio*width,py=top+(1-ratio)*height
+      if(horizontal)rect(px,top,1,height,'D9D9D9')
+      else rect(left,py,width,1,'D9D9D9')
+      text(formatValue(v,node.format),horizontal?px:left-40,horizontal?top+height+18:py,72,14)
+    }
+  }
+  const pitch=(horizontal?height:width)/labels.length
   if(type==='line'){
-    const max=Math.max(...series.flatMap(s=>s.values))||1
-    const plotX=x+60,plotY=y+48,plotW=w-80,plotH=h-100
-    text(node.name,x,y,w,20,typography.ink,true)
-    const step=labels.length>1?plotW/(labels.length-1):plotW
+    const dx=labels.length>1?width/(labels.length-1):0
+    const offset=labels.length===1?width/2:0
     for(const s of series){
-      const points:import('./diagram').PathPoint[]=s.values.map((v,i)=>({x:plotX+i*step,y:plotY+plotH*(1-v/max)}))
-      result.push({kind:'rect',id:node.id,x:plotX,y:plotY,w:plotW,h:plotH,color:s.color,path:points,solid:false})
-      s.values.forEach((v,i)=>{
-        const px=plotX+i*step,py=plotY+plotH*(1-v/max)
+      // SVG and PDF both translate paths by the shape origin.
+      const points=s.values.map((v,i)=>({x:offset+i*dx,y:height*(1-v/max)}))
+      result.push({kind:'rect',id:node.id,x:left,y:top,w:width,h:height,color:s.color,path:points,solid:false})
+      points.forEach((p,i)=>{
+        const px=left+p.x,py=top+p.y
         result.push({kind:'rect',id:node.id,x:px-4,y:py-4,w:8,h:8,color:s.color,shape:'circle'})
-        if(labelPos!=='none')text(formatValue(v,fmt),px-24,py-22,48,14)
+        if(show)text(formatValue(s.values[i],node.format),px,py-18,76,17)
       })
     }
-    labels.forEach((label,i)=>text(label,plotX+i*step-30,plotY+plotH+8,60,14))
-    legend(y+h-24)
+    labels.forEach((label,i)=>text(label,left+offset+i*dx,top+height+18,pitch,16))
     return
   }
-  const stacked=type==='stacked'
-  const max=stacked?Math.max(...labels.map((_,i)=>series.reduce((sum,s)=>sum+s.values[i],0)))||1:Math.max(...series.flatMap(s=>s.values))||1
-  if(type==='column'){
-    const plotX=x+50,plotY=y+48,plotW=w-70,plotH=h-100
-    text(node.name,x,y,w,20,typography.ink,true)
-    const groupW=plotW/labels.length,barW=groupW*.7/series.length
-    labels.forEach((label,i)=>{
-      series.forEach((s,j)=>{
-        const barH=plotH*s.values[i]/max,bx=plotX+i*groupW+groupW*.15+j*barW,by=plotY+plotH-barH
-        result.push({kind:'rect',id:node.id,x:bx,y:by,w:barW-2,h:barH,color:s.color})
-        if(labelPos!=='none')text(formatValue(s.values[i],fmt),bx-4,by-20,barW+8,14)
-      })
-      text(label,plotX+i*groupW,plotY+plotH+8,groupW,14)
-    })
-    legend(y+h-24)
-    return
-  }
-  const pitch=(h-48)/labels.length
-  text(node.name,x,y,w,20,typography.ink,true)
-  const labelW=200,barStart=x+labelW+20,barW=w-labelW-120
+  const count=stacked?1:series.length,thickness=pitch/(count+gap/100)
   labels.forEach((label,i)=>{
-    const top=y+48+pitch*(i+.5)
-    text(label,x,top-14,labelW,18)
-    if(stacked){
-      let left=barStart
-      for(const s of series){
-        const length=barW*s.values[i]/max
-        result.push({kind:'rect',id:node.id,x:left,y:top-12,w:length,h:24,color:s.color})
-        left+=length
+    const center=(horizontal?top:left)+pitch*(i+.5)
+    text(label,horizontal?left-categoryWidth/2:center,horizontal?center:top+height+18,horizontal?categoryWidth-10:pitch,17)
+    let start=left
+    series.forEach((s,j)=>{
+      const value=s.values[i],length=(horizontal?width:height)*value/max
+      // PowerPoint lays out horizontal series bottom to top.
+      const cross=center+((horizontal?count-1-j:j)-(count-1)/2)*thickness
+      const ink=inside?labelInk(s.color):typography.ink
+      const labelText=formatValue(value,node.format)
+      if(horizontal){
+        const cy=stacked?center:cross
+        rect(start,cy-thickness/2,length,thickness,s.color)
+        const size=Math.min(18,thickness*.8),labelW=inside?Math.min(82,length):82
+        const cx=pos==='ctr'?start+length/2:inside?start+length-labelW/2:start+length+42
+        if(show)text(labelText,cx,cy,labelW||32,size,labelW?ink:typography.ink)
+        if(stacked)start+=length
+      }else{
+        const by=top+height-length
+        rect(cross-thickness/2,by,thickness,length,s.color)
+        const cy=pos==='ctr'?by+length/2:inside?by+Math.min(15,length/2):by-15
+        if(show)text(labelText,cross,length?cy:by-15,thickness,18,length?ink:typography.ink)
       }
-      const total=series.reduce((sum,s)=>sum+s.values[i],0)
-      if(labelPos!=='none')text(formatValue(total,fmt),left+8,top-14,90,16)
-    }else{
-      const barH=Math.min(28,pitch*.7/series.length)
-      series.forEach((s,j)=>{
-        const length=barW*s.values[i]/max,by=top-14+j*barH
-        result.push({kind:'rect',id:node.id,x:barStart,y:by,w:length,h:barH-2,color:s.color})
-        if(labelPos!=='none')text(formatValue(s.values[i],fmt),barStart+length+8,by-2,90,16)
-      })
-    }
+    })
   })
-  legend(y+h-24)
-}
-function pieColor(index:number,colors?:string[]){
-  const palette=colors?.length?colors:['204A77','3B7DD8','7FB3E0','A8D4F0','5BA08E','8CC5B2','C4A35A','E0C88A']
-  return palette[index%palette.length]
 }
 function arcSlice(cx:number,cy:number,r:number,inner:number,start:number,end:number):{x:number;y:number;w:number;h:number;path:import('./diagram').PathPoint[]}{
   const points:import('./diagram').PathPoint[]=[]

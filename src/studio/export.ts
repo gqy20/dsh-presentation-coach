@@ -4,7 +4,8 @@ import {projectFiles,ignores} from './project-files'
 import { validLink, type Deck } from './model'
 import { createPlanner,problems,type Sheet } from './layout'
 import { typography } from './geometry'
-import { defaultPalette } from './chart-options'
+import {styleCharts} from './chart-xml'
+import {chartStyle} from './chart-options'
 import { enhanceSlide } from './slide-xml'
 
 async function embedVectors(zip:JSZip,sheets:Sheet[]){
@@ -74,25 +75,22 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
         const isBar=chartType==='bar'||chartType==='stacked',isColumn=chartType==='column',isLine=chartType==='line',isPie=chartType==='pie'||chartType==='donut'
         const pptxType=isLine?pptx.ChartType.line:isPie?(chartType==='donut'?pptx.ChartType.doughnut:pptx.ChartType.pie):pptx.ChartType.bar
         const data=isBar?node.series.map(s=>({name:s.name,labels:[...node.labels].reverse(),values:[...s.values].reverse()})):node.series.map(s=>({name:s.name,labels:[...node.labels],values:[...s.values]}))
-        const colors=isPie?node.labels.map((_,i)=>(node.colors?.length?node.colors:defaultPalette)[i%(node.colors?.length||defaultPalette.length)]):node.series.map(s=>s.color)
-        const labelPos=node.labelPos??'outEnd',showLabels=labelPos!=='none'
-        const formatCode=node.format==='comma'?'#,##0':node.format==='percent'?'0.0%':'General'
+        const {colors,pos,show:showLabels,format:formatCode,gap,max,step}=chartStyle(node)
+        const axis={valAxisMinVal:0,valAxisMaxVal:max,valAxisMajorUnit:step,valAxisLabelFormatCode:formatCode}
         const gridStyle=node.grid?{style:'solid' as const,color:'D9D9D9',size:.5}:{style:'none' as const}
         const base={...box,objectName,chartColors:colors,showTitle:true,title:node.name,titleFontFace:fontFace,titleFontSize:16,titleColor:typography.ink,
           showLegend:node.series.length>1,legendPos:'b' as const,legendFontSize:12,legendFontFace:fontFace,
           dataLabelFontFace:fontFace,dataLabelFontSize:16,dataLabelColor:typography.ink,dataLabelFormatCode:formatCode,showValue:showLabels&&!isPie,showPercent:isPie&&showLabels,showLabel:isPie&&showLabels}
         if(isBar||isColumn){
-          // Stacked bars reject outEnd labels; OOXML only allows ctr/inEnd/inBase for stacked grouping.
-          const stackedPos=chartType==='stacked'?(labelPos==='inEnd'?'inEnd':'ctr'):(labelPos==='ctr'?'ctr':labelPos==='inEnd'?'inEnd':'outEnd')
-          slide.addChart(pptxType,data,{...base,barDir:isBar?'bar':'col',barGrouping:chartType==='stacked'?'stacked':'clustered',barGapWidthPct:node.gap??60,
+          slide.addChart(pptxType,data,{...base,...axis,barDir:isBar?'bar':'col',barGrouping:chartType==='stacked'?'stacked':'clustered',barGapWidthPct:gap,
             catAxisLabelFontFace:fontFace,catAxisLabelFontSize:14,catAxisLabelColor:typography.ink,catAxisLineShow:false,catGridLine:{style:'none'},
-            valAxisHidden:!node.grid,valAxisLineShow:false,valGridLine:gridStyle,dataLabelPosition:stackedPos})
+            valAxisHidden:!node.grid,valAxisLineShow:false,valGridLine:gridStyle,dataLabelPosition:pos==='inEnd'?'inEnd':'ctr'})
         }else if(isLine){
-          slide.addChart(pptxType,data,{...base,lineSize:2,lineSmooth:true,lineDataSymbol:'circle',lineDataSymbolSize:6,
+          slide.addChart(pptxType,data,{...base,...axis,lineSize:2,lineSmooth:false,lineDataSymbol:'circle',lineDataSymbolSize:6,
             catAxisLabelFontFace:fontFace,catAxisLabelFontSize:14,catAxisLabelColor:typography.ink,catAxisLineShow:false,catGridLine:{style:'none'},
             valAxisHidden:!node.grid,valAxisLineShow:false,valGridLine:gridStyle,dataLabelPosition:'t'})
         }else{
-          slide.addChart(pptxType,data,{...base,...(chartType==='donut'?{holeSize:55}:{}),firstSliceAng:270,dataLabelPosition:'bestFit'})
+          slide.addChart(pptxType,data,{...base,...(chartType==='donut'?{holeSize:55}:{}),firstSliceAng:0,dataLabelPosition:'outEnd'})
         }
       }else if(node.kind==='table'){
         const none={type:'none' as const,pt:0}
@@ -143,8 +141,10 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
   })
   const enhanced=deck.pages.flatMap((page,i)=>page.link||page.effect||page.animations?.length?[i]:[])
   const vectors=sheets.some(sheet=>sheet.items.some(item=>item.kind==='image'&&item.svg))
-  if(!vectors&&!covers.length&&!aliases.size&&!enhanced.length)return buffer
+  const charts=sheets.some(sheet=>sheet.items.some(n=>n.kind==='chart'))
+  if(!charts&&!vectors&&!covers.length&&!aliases.size&&!enhanced.length)return buffer
   const zip=await JSZip.loadAsync(buffer)
+  if(charts)await styleCharts(zip,sheets)
   if(vectors)await embedVectors(zip,sheets)
   for(const [index,refs] of aliases){
     const path='ppt/slides/_rels/slide'+(index+1)+'.xml.rels'

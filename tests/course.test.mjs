@@ -540,3 +540,93 @@ test('动画校验、Markdown 往返、失效目标与 batch 提交',async()=>{
   assert.equal((tree.match(/delay="indefinite"/g)??[]).length,2)
   assert.equal((tree.match(/<p:bldP /g)??[]).length,2)
 })
+
+async function chartProbe(type,options={},table=multiTable){
+  const deck=chartDeck(table,{type,...options})
+  const {items,errors}=layout(deck,0)
+  assert.deepEqual(errors,[])
+  const chart=items.find(n=>n.kind==='chart')
+  const zip=await JSZip.loadAsync(await renderPptx(deck))
+  const xml=await zip.file(/^ppt\/charts\/chart\d+\.xml$/)[0].async('string')
+  return {draw:drawables([chart]),xml}
+}
+
+test('饼图与环形图同步显示类别和一位小数占比，隐藏时不绘制标签',async()=>{
+  const raw='|地区|人数|\n|---|---|\n|华东|1|\n|华南|2|'
+  for(const type of ['pie','donut']){
+    const {draw,xml}=await chartProbe(type,{colors:['000000','FFFFFF']},raw)
+    for(const value of ['华东','华南','33.3%','66.7%'])assert.ok(draw.some(n=>n.value===value))
+    assert.match(xml,/formatCode="0.0%"/)
+    assert.match(xml,/firstSliceAng val="0"/)
+    if(type==='donut'){
+      for(const [i,value,color] of [[0,'33.3%','FFFFFF'],[1,'66.7%','000000']]){
+        assert.equal(draw.find(n=>n.value===value).color,color)
+        assert.ok(xml.match(/<c:dLbl>.*?<\/c:dLbl>/gs)[i].includes('a:srgbClr val="'+color+'"'))
+      }
+    }else assert.match(xml,/dLblPos val="outEnd"/)
+    const hidden=await chartProbe(type,{labelPos:'none'},raw)
+    assert.deepEqual(hidden.draw.filter(n=>n.kind==='text').map(n=>n.value),['人数'])
+    assert.doesNotMatch(hidden.xml,/<c:show(?:Percent|CatName|Val) val="1"/)
+  }
+})
+
+test('条形、柱状和堆积按系列宽度计算间距，原生图表保留零间距和深浅标签',async()=>{
+  for(const type of ['column','bar','stacked']){
+    const probe=gap=>chartProbe(type,{gap,labelPos:'ctr',colors:['000000','FFFFFF']})
+    const a=await probe(0),b=await probe(200)
+    const bar=draw=>draw.find(n=>n.kind==='rect'&&n.color==='000000'&&n.w!==14)
+    const dim=type==='column'?'w':'h'
+    assert.equal(Math.round(bar(a.draw)[dim]/bar(b.draw)[dim]),type==='stacked'?3:2)
+    assert.match(a.xml,/<c:gapWidth val="0"/)
+    assert.match(b.xml,/<c:gapWidth val="200"/)
+    const series=a.xml.match(/<c:ser>.*?<\/c:ser>/gs)
+    for(const [i,value,color] of [[0,'8','FFFFFF'],[1,'5','000000']]){
+      const label=a.draw.find(n=>n.value===value)
+      assert.equal(label.color,color)
+      const shape=a.draw.filter(n=>n.kind==='rect'&&n.w!==14)[i]
+      assert.ok(Math.abs(label.x+label.w/2-shape.x-shape.w/2)<.001)
+      assert.ok(Math.abs(label.y+label.h/2-shape.y-shape.h/2)<.001)
+      assert.ok(series[i].match(/<c:dLbls>.*?<\/c:dLbls>/s)[0].includes('a:srgbClr val="'+color+'"'))
+    }
+  }
+})
+
+test('四类直角坐标图同步切换网格线，折线路径与标记重合且不平滑',async()=>{
+  for(const type of ['line','bar','column','stacked']){
+    const {draw,xml}=await chartProbe(type,{grid:true})
+    const off=await chartProbe(type,{grid:false})
+    const grid=n=>n.kind==='rect'&&n.color==='D9D9D9'
+    assert.ok(draw.filter(grid).length>2)
+    assert.ok(!off.draw.some(grid))
+    assert.match(xml,/<c:majorGridlines>/)
+    assert.doesNotMatch(off.xml,/<c:majorGridlines>/)
+    if(type!=='line')continue
+    assert.match(xml,/<c:smooth val="0"/)
+    assert.doesNotMatch(xml,/<c:smooth val="1"/)
+    for(const line of draw.filter(n=>n.path)){
+      const markers=draw.filter(n=>n.shape==='circle'&&n.color===line.color)
+      line.path.forEach((p,i)=>{
+        assert.equal(line.x+p.x,markers[i].x+markers[i].w/2)
+        assert.equal(line.y+p.y,markers[i].y+markers[i].h/2)
+      })
+    }
+  }
+})
+
+test('柱状图标签从外侧切换到条内和居中，导出与预览位置一致',async()=>{
+  for(const labelPos of ['outEnd','inEnd','ctr','none']){
+    const {draw,xml}=await chartProbe('column',{labelPos})
+    const bar=draw.find(n=>n.kind==='rect'&&n.w!==14)
+    const label=draw.find(n=>n.value==='8')
+    if(labelPos==='none'){
+      assert.equal(label,undefined)
+      assert.doesNotMatch(xml,/<c:showVal val="1"/)
+      continue
+    }
+    assert.ok(xml.includes('<c:dLblPos val="'+labelPos+'"'))
+    const cy=label.y+label.h/2
+    if(labelPos==='ctr')assert.ok(Math.abs(cy-bar.y-bar.h/2)<.001)
+    else if(labelPos==='inEnd')assert.ok(cy>bar.y&&cy<bar.y+bar.h/2)
+    else assert.ok(cy<bar.y)
+  }
+})
