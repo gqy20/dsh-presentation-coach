@@ -26,7 +26,7 @@ export function speechAt(lines:Line[],position:number){
   for(const line of lines)if(line.begin<=position&&(!active||line.begin>=active.begin))active=line
   return active
 }
-export type Report = { portable?:boolean; studio?:import('../studio/model').Binding; id: string; title: string; lines: Line[]; visits: Visit[]; snapshot?: string; format?: number; interrupted?: boolean }
+export type Report = { portable?:boolean; studio?:import('../studio/model').Binding; id: string; title: string; lines: Line[]; visits: Visit[]; reveals?:Record<number,{at:number;text:string}[]>; snapshot?: string; format?: number; interrupted?: boolean }
 export function stamp(ms: number) {
   const seconds = Math.floor(ms / 1000)
   return [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, '0')).join(':')

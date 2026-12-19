@@ -5,7 +5,7 @@ import {useCloudSync} from './CloudPanel'
 import {archive,settings as archiveSettings,syncRecords,decision} from './archive'
 import {discoverProjects} from '../studio/managed'
 import {beginReport,recorder,reportAudio,reportFile} from './recordings'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {Splitter} from './Splitter'
 import {
   Button, IconChevronLeftOutlineMedium, IconChevronRightOutlineMedium, IconClockOutlineRegular,
@@ -327,7 +327,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
       setMaterialError(''); setReadingMaterial(false); setMaterial([]); materialFile.current=undefined; original.current=file; setMaterialName(''); setSample(undefined)
       setStudio(undefined)
       setTexts(pages); setNotes(speakerNotes); setPdf(doc); setTitle(displayTitle)
-      currentPage.current = 1; setPage(1); setStatus('课件就绪')
+      currentPage.current = 1; setStep(0);setPage(1); setStatus('课件就绪')
     } catch (err) { await doc.destroy(); throw err }
   }
   async function openTask(task: () => Promise<void>) {
@@ -342,11 +342,29 @@ export function App({session}:{session?:import('../studio/Conversation').Session
     void save(r.id, structuredClone(r)).catch(warn)
   }
   const slide=useRef<HTMLDivElement>(null)
+  const advance=useRef<(()=>boolean)|null>(null)
+  const visible=useRef({page:0,text:''})
+  const [step,setStep]=useState(0)
+  const rehearsal=useMemo(()=>{
+    const animations=pdf&&'draft' in pdf?pdf.draft.pages[page-1]?.animations:undefined
+    if(!animations?.length||playing||playback!==undefined&&!busy)return
+    return {token:busy?-page:page,animations,manual:advance,onVisible(text:string){
+      visible.current={page,text}
+      const history=report.current?.reveals?.[page]
+      if(started.current&&history&&currentPage.current===page&&history.at(-1)?.text!==text)
+        history.push({at:performance.now()-started.current,text})
+    }}
+  },[pdf,page,playing,playback!==undefined,busy])
+  useEffect(()=>setStep(0),[rehearsal?.token])
+  function progress(){
+    if(rehearsal&&advance.current?.()){setStep(n=>n+1);return}
+    jumpToSlide(page+1)
+  }
   function flip(n: number,fromReplay=false) {
     if (!pdf || !Number.isInteger(n) || n < 1 || n > pdf.numPages) return
     if(!fromReplay){following.current=false;setPlayback(undefined)}
     if(n===currentPage.current)return
-    setPage(n); currentPage.current = n
+    setStep(0);setPage(n); currentPage.current = n
     if (started.current && report.current) { report.current.visits.push({page:n, at:performance.now()-started.current}); refresh(report.current) }
   }
   function jumpToSlide(number:number){
@@ -418,13 +436,14 @@ export function App({session}:{session?:import('../studio/Conversation').Session
     player.current?.pause();following.current=false;setPlayback(undefined);setPlaying(false)
     followCaption.current=true
     slide.current?.focus({preventScroll:true})
-    setCanStop(false); setBusy(true); setError(''); setPartial(''); setStatus('连接千问实时识别…')
+    setStep(0);setCanStop(false); setBusy(true); setError(''); setPartial(''); setStatus('连接千问实时识别…')
 
     try {
       if (file&&(await api('speech-status')).source === 'none') {
         setBusy(false); setStatus(''); setDefinition('speech'); setPane('settings'); return
       }
       const r: Report = { id:crypto.randomUUID(), title, studio, lines:[], visits:[{page:currentPage.current,at:0}], format:reportFormat, interrupted:true }
+      if('draft' in pdf)r.reveals=Object.fromEntries(pdf.draft.pages.flatMap((p,i)=>p.animations?.length?[[i+1,[]]]:[]))
       const deck = deckFile.current
       const ref=materialFile.current, raw=original.current??deck
       const files=[{kind:'deck',file:deck},...(raw!==deck?[{kind:'original',file:raw}]:[]),...(ref?[{kind:'reference',file:ref}]:[])]
@@ -437,6 +456,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
           setHistory(list); report.current = r; setLines([]); setAudioUrl(file?URL.createObjectURL(file):''); setPlaying(false)
           if(!file)liveRecording.current=capture.preview
           started.current=performance.now(); r.visits=[{page:currentPage.current,at:0}]
+          if(visible.current.page===currentPage.current)r.reveals?.[currentPage.current]?.push({at:0,text:visible.current.text})
           setStatus(file?'样音转写中':'录音中')
         },
         caption:ev=>{ setPartial(ev.final?'':ev.text); onCaption(ev, caption => finalLine(r,caption)) },
@@ -625,9 +645,12 @@ export function App({session}:{session?:import('../studio/Conversation').Session
             onClick={event=>event.currentTarget.focus({preventScroll:true})}
             onKeyDown={event=>{
               if(pane||event.defaultPrevented||event.nativeEvent.isComposing||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return
+              if(rehearsal&&['ArrowRight','ArrowDown','PageDown',' '].includes(event.key)){
+                event.preventDefault();event.stopPropagation();if(!event.repeat)progress();return
+              }
               const next={ArrowLeft:page-1,ArrowUp:page-1,ArrowRight:page+1,ArrowDown:page+1,PageUp:page-1,PageDown:page+1,Home:1,End:pdf.numPages}[event.key]
               if(next!==undefined){event.preventDefault();event.stopPropagation();flip(next)}
-            }}><Slide pdf={pdf} page={page}/></div>
+            }}><Slide pdf={pdf} page={page} play={rehearsal}/></div>
           <div className="pagebar">
             <Button size="sm" aria-label="上一页" title="上一页" disabled={page <= 1}
               icon={<IconChevronLeftOutlineMedium/>} onClick={() => jumpToSlide(page-1)}/>
@@ -644,6 +667,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
                 if (Number.isInteger(n) && n >= 1 && n <= pdf.numPages && n !== page) flip(n)
                 else e.currentTarget.value = String(page)
               }}/> / {pdf.numPages}</label>
+            {rehearsal&&<Button size="sm" onClick={progress}>下一步 · 已播放 {step} 步</Button>}
             <Button size="sm" aria-label="下一页" title="下一页" disabled={page >= pdf.numPages}
               icon={<IconChevronRightOutlineMedium/>} onClick={() => jumpToSlide(page+1)}/>
           </div>

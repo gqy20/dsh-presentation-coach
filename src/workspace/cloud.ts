@@ -61,7 +61,7 @@ function indexOf(bytes:Buffer):Index{
 }
 async function validateProject(bytes:Buffer,assets:string){
   const deck=JSON.parse(bytes.toString())
-  const formats:Record<string,string>={png:'image/png',jpg:'image/jpeg',svg:'image/svg+xml',mp3:'audio/mpeg',mp4:'video/mp4'}
+  const formats:Record<string,string>={gif:'image/gif',png:'image/png',jpg:'image/jpeg',svg:'image/svg+xml',mp3:'audio/mpeg',mp4:'video/mp4'}
   let total=bytes.length
   for(const pic of [...Object.values(deck.assets??{}),...deck.pages.map((p:{picture?:unknown})=>p.picture).filter(Boolean)] as {data:string}[]){
     const name=pic.data.slice(7)
@@ -77,7 +77,7 @@ function projectFiles(bytes:Buffer,id:string){
   if(deck.projectId!==id||!Array.isArray(deck.pages)||!deck.pages.length||deck.pages.length>100)throw Error('项目和目录不匹配')
   const names=new Set<string>()
   for(const item of [...Object.values(deck.assets??{}),...deck.pages.map((p:{picture?:unknown})=>p.picture).filter(Boolean)] as {data:string}[]){
-    if(typeof item.data!=='string'||!/^assets\/[a-f0-9]{64}\.(png|jpg|svg|mp3|mp4)$/.test(item.data))throw Error('请先在本机保存项目，确保素材按内容命名')
+    if(typeof item.data!=='string'||!/^assets\/[a-f0-9]{64}\.(png|gif|jpg|svg|mp3|mp4)$/.test(item.data))throw Error('请先在本机保存项目，确保素材按内容命名')
     names.add(item.data.slice(7))
   }
   return names

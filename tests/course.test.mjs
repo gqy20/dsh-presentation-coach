@@ -21,7 +21,7 @@ const bundle=await build({stdin:{resolveDir:process.cwd(),contents:[
     builder.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:'export function storeProject(){throw Error()}'}))
   }
 }]})
-const {layout,drawables,parseBackup,markdown,parseMarkdown,fromCourse,assetPath,courseFolders,readProject,createPlanner,ZipArchive,pivotRows,checkPivot,checkChart,sortSeries,formatValue,checkAnimations,timingXml,runPreviewAnimations}=
+const {layout,drawables,parseBackup,markdown,parseMarkdown,fromCourse,assetPath,courseFolders,readProject,createPlanner,ZipArchive,pivotRows,checkPivot,checkChart,sortSeries,formatValue,checkAnimations,timingXml,runPreviewAnimations,timeline}=
   await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
 const page=(body,type='reference')=>'<!-- L2-P04 S0 '+type+' | 1min | 来源: 测试 -->\n## 1.1 演示\n'+body
 const data='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGBbnRc7QAAAABJRU5ErkJggg=='
@@ -772,7 +772,7 @@ test('强调动画支持延迟与重复，超出范围拒绝',()=>{
 test('手动预览每次只推进一个系列，取消时清理所有动画',async()=>{
   const log=[]
   const nodes=[0,1].map(i=>({style:{},getAttribute:()=>String(i),animate:()=>({
-    pause(){},play(){log.push(i)},finish(){log.push('finish'+i)},cancel(){log.push('cancel'+i)},finished:Promise.resolve()
+    pause(){},set currentTime(t){assert.ok(t<0)},play(){log.push(i)},finish(){log.push('finish'+i)},cancel(){log.push('cancel'+i)},finished:Promise.resolve()
   })}))
   const run=runPreviewAnimations({querySelectorAll:()=>nodes},[{target:'chart-a',effect:'fade',build:'series'}],true)
   assert.deepEqual(log,[])
@@ -782,4 +782,40 @@ test('手动预览每次只推进一个系列，取消时清理所有动画',asy
   await run.finished
   run.cancel()
   assert.deepEqual(log,[0,'finish0',1,'cancel0','cancel1'])
+})
+
+test('透明双帧 GIF 原样写入 PPTX，复用同一媒体文件',async()=>{
+  const sharp=(await import('sharp')).default
+  const bytes=await sharp(Buffer.from([255,0,0,255,0,0,0,0,0,0,0,0,0,255,0,255]),
+    {raw:{width:2,height:2,channels:4,pageHeight:1}}).gif({delay:[100,200],loop:0}).toBuffer()
+  const meta=await sharp(bytes,{animated:true}).metadata()
+  assert.equal(meta.pages,2)
+  assert.ok(meta.hasAlpha)
+  const deck=fromCourse(page('![](assets/icon.gif)','plate'),'')
+  deck.assets={'assets/icon.gif':{ratio:2,data:'data:image/gif;base64,'+bytes.toString('base64')}}
+  deck.pages.push({...deck.pages[0],id:'gif-copy'})
+  const saved=parseBackup(JSON.stringify(deck))
+  const zip=await JSZip.loadAsync(await renderPptx(saved))
+  const files=zip.file(/^ppt\/media\/.*\.gif$/)
+  assert.equal(files.length,1)
+  assert.deepEqual(await files[0].async('nodebuffer'),bytes)
+  assert.ok((await zip.file('ppt/slides/_rels/slide2.xml.rels').async('string')).includes(files[0].name.split('/').pop()))
+  deck.assets['assets/icon.gif'].data='data:image/gif;base64,AAAA'
+  assert.throws(()=>parseBackup(JSON.stringify(deck)))
+})
+
+test('组合动画按入场、强调、退出往返，同步导出累积等待时间',async()=>{
+  const deck=animPage(),target=textIds(deck)('要点一')
+  const list=checkAnimations([{target,effect:'fade',delay:.2},{target,effect:'spin',trigger:'after',repeat:2},
+    {target,effect:'fadeOut',trigger:'after'}])
+  deck.pages[0].animations=list
+  assert.deepEqual(parseMarkdown(markdown(deck)).pages[0].animations,list)
+  assert.deepEqual(timeline(list).map(t=>t.start),[200,700,1700])
+  const xml=await xmlOf(deck)
+  assert.deepEqual([...xml.matchAll(/presetClass="(entr|emph|exit)"/g)].map(m=>m[1]),['entr','emph','exit'])
+  assert.equal(xml.match(/<p:cTn [^>]*presetID=[^>]*grpId=/g)?.length,1)
+  assert.ok(xml.includes('delay="1700"')&&xml.includes('val="hidden"'))
+  assert.throws(()=>checkAnimations(list.slice().reverse()))
+  const times=timeline([{...list[0],build:'series'}, {...list[1],trigger:'with'}, list[2]],()=>2)
+  assert.deepEqual(times.map(t=>[t.group,t.start]),[[1,200],[2,200],[2,0],[2,1000]])
 })

@@ -76,7 +76,7 @@ function redundantNotice(text:string){return /(^| · )(请填写标题|请填写
 function ReplaceImage({pick}:{pick:(file:File)=>void}){
   const input=useRef<HTMLInputElement>(null)
   return <>
-    <input hidden ref={input} type="file" accept="image/png,image/jpeg,image/svg+xml" aria-label="替换选中图片文件" onChange={event=>{
+    <input hidden ref={input} type="file" accept="image/png,image/gif,image/jpeg,image/svg+xml" aria-label="替换选中图片文件" onChange={event=>{
       const file=event.target.files?.[0]
       event.target.value=''
       if(file)pick(file)
@@ -194,7 +194,7 @@ export function Studio(props:Props){
       const sourceDeck=command.media?await attachImages(command.deck,ref=>{
         const bytes=command.media?.[ref]
         if(!bytes)return
-        const type=/\.mp4$/i.test(ref)?'video/mp4':/\.mp3$/i.test(ref)?'audio/mpeg':/\.png$/i.test(ref)?'image/png':/\.svg$/i.test(ref)?'image/svg+xml':'image/jpeg'
+        const type=/\.mp4$/i.test(ref)?'video/mp4':/\.mp3$/i.test(ref)?'audio/mpeg':/\.gif$/i.test(ref)?'image/gif':/\.png$/i.test(ref)?'image/png':/\.svg$/i.test(ref)?'image/svg+xml':'image/jpeg'
         return new File([Uint8Array.from(atob(bytes),char=>char.charCodeAt(0))],ref,{type})
       },true):command.deck
       const deck=command.localTemplate?usePreset(sourceDeck,localPreset(command.localTemplate)):sourceDeck
@@ -413,7 +413,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
   scopeNow.current=grant
   const {cache,exporting,exportError,setExportError,output}=useStudioExport(state,planner,idx,grant,scopeNow)
   const [selection,setSelection]=useState<{deck:Deck;refs:ElementReference[];highlight?:ElementReference}>({deck:draft,refs:[]})
-  const advance=useRef<(()=>void)|null>(null)
+  const advance=useRef<(()=>boolean)|null>(null)
   const [playback,setPlayback]=useState<(PreviewPlayback&{done:boolean})|null>(null)
   useEffect(()=>setPlayback(null),[draft,idx])
   const references=selection.deck===draft?selection.refs:[]
@@ -465,7 +465,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
   function chooseKind(kind:keyof typeof courseKinds){
     const course={...page.course,kind,images:page.course?.images??[]}
     if(!(kind.startsWith('figure-')||kind==='defense-roadmap'||kind==='defense-columns')||!page.picture||figures.length)return update({layout:'course',course})
-    const ref='assets/'+crypto.randomUUID()+(page.picture.data.startsWith('data:image/svg')?'.svg':page.picture.data.startsWith('data:image/png')?'.png':'.jpg')
+    const ref='assets/'+crypto.randomUUID()+(page.picture.data.startsWith('data:image/svg')?'.svg':page.picture.data.startsWith('data:image/gif')?'.gif':page.picture.data.startsWith('data:image/png')?'.png':'.jpg')
     const assets={...draft.assets,[ref]:page.picture}
     const next=newDraft(page,{layout:'course',picture:undefined,course:{...course,images:[...course.images,{role:'figure',ref}]}})
     edit({...changePage(draft,page,[next]),assets})
@@ -484,7 +484,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
     if(files.length+images.length-(replace===undefined?0:1)>6)throw Error('每组最多六张图')
     for(const file of files){
       const pic=await picture(file,2400)
-      const ref='assets/'+await assetId(pic)+(pic.data.startsWith('data:image/svg')?'.svg':pic.data.startsWith('data:image/png')?'.png':'.jpg')
+      const ref='assets/'+await assetId(pic)+(pic.data.startsWith('data:image/svg')?'.svg':pic.data.startsWith('data:image/gif')?'.gif':pic.data.startsWith('data:image/png')?'.png':'.jpg')
       assets[ref]=pic
       if(replace===undefined)images.push({role:'figure',ref})
       else images[replace]={...images[replace],ref}
@@ -745,9 +745,11 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
               if(body===undefined)return fail('无法唯一定位这段正文，请在正文编辑框中调整')
               update({body})
             }:undefined} items={audit.items} number={idx+1} linked={!!session&&binding.linked} fail={fail} animations={page.animations}
-            animate={animation=>{
-              const rest=(page.animations??[]).filter(a=>a.target!==animation?.target)
-              update({animations:animation?[...rest,animation]:rest})
+            animate={(animation,removeTarget)=>{
+              const list=page.animations??[]
+              const first=list.findIndex(a=>a.target===animation?.target)
+              const next=!animation?list.filter(a=>a.target!==removeTarget):first<0?[...list,animation]:list.map((a,i)=>i===first?animation:a)
+              update({animations:next.length?next.map((a,i)=>i?a:{...a,trigger:'click'}):undefined})
             }}
             imageTools={item=>{
               if(item.asset==='picture')return <ReplaceImage pick={file=>void run(async()=>{
@@ -854,12 +856,12 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
           <label className="draft-inline">标题<input aria-label="页面标题" maxLength={160} value={page.title} placeholder="这页要讲清什么？"
             onChange={e=>update({title:e.target.value})} onBlur={e=>{const h=heading(e.target.value);if(h.section)update({...h,chapter:undefined,group:undefined})}}/></label>
           {(page.layout==='figure'||page.layout==='course'&&['poster','plate'].includes(page.course?.kind??''))&&<div className="draft-row">配图
-            <InputFile label={page.picture?'更换图片':'添加图片'} accept="image/png,image/jpeg,image/svg+xml" onPick={files=>void run(async()=>update({picture:await picture(files[0])}))}/>
+            <InputFile label={page.picture?'更换图片':'添加图片'} accept="image/png,image/gif,image/jpeg,image/svg+xml" onPick={files=>void run(async()=>update({picture:await picture(files[0])}))}/>
             {page.picture&&<button onClick={()=>update({picture:undefined,imageRef:undefined})}>移除图片</button>}
           </div>}
           {page.layout==='course'&&(page.course?.kind.startsWith('figure-')||['defense-columns','defense-roadmap'].includes(page.course?.kind??''))&&<div>
             <div className="draft-row">科研配图 · {figures.length}
-              <InputFile label="添加科研图片" multiple accept="image/png,image/jpeg,image/svg+xml" onPick={files=>void run(()=>addFigures(files))}/>
+              <InputFile label="添加科研图片" multiple accept="image/png,image/gif,image/jpeg,image/svg+xml" onPick={files=>void run(()=>addFigures(files))}/>
               {page.picture&&!figures.length&&<button onClick={()=>update({picture:undefined})}>移除原图</button>}
             </div>
             {figures.map((image,index)=>{
@@ -868,7 +870,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
               return <div key={index} className="draft-figure">
                 <div className="draft-row">
                   {draft.assets?.[image.ref]&&<img src={draft.assets[image.ref].data} alt={'图 '+(index+1)}/>}
-                  <InputFile label={'替换图 '+(index+1)} accept="image/png,image/jpeg,image/svg+xml" onPick={files=>void run(()=>addFigures(files,index))}/>
+                  <InputFile label={'替换图 '+(index+1)} accept="image/png,image/gif,image/jpeg,image/svg+xml" onPick={files=>void run(()=>addFigures(files,index))}/>
                   {index>0&&<button onClick={()=>{const next=figures.slice();next.splice(index,1);next.splice(index-1,0,image);setFigures(next)}}>前移</button>}
                   {page.course?.kind.startsWith('figure-')&&draft.assets?.[image.ref]&&<button title="按可见内容裁剪，保留原图" onClick={event=>{
                     const img=event.currentTarget.parentElement?.querySelector('img')

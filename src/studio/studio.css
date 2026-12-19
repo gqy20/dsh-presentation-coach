@@ -441,3 +441,10 @@
 .coach-template-picker button {border:none;padding:6px 10px;background:#f1f5f3;color:#28453e;border-radius:16px;cursor:pointer}
 .coach-template-picker :is(button[aria-pressed=true],button.coach-template-apply) {background:#195744;color:white}
 .coach-template-picker svg.draft-canvas {display:block;width:100%;height:auto;border:1px solid #dfe9e5;border-radius:8px}
+
+.draft-timeline {max-height:210px;overflow:auto;padding:6px;background:var(--wash)}
+.draft-timeline summary {cursor:pointer;font-weight:600}
+.draft-timeline label {display:grid;grid-template-columns:100px 1fr 100px 80px;align-items:center;gap:6px;margin:5px 0;font-variant-numeric:tabular-nums}
+.draft-timeline input {min-width:0;width:100%;accent-color:#237965}
+.draft-track {display:block;position:relative;height:9px;border-radius:4px;background:#88999130}
+.draft-track i {position:absolute;height:100%;min-width:2px;border-radius:4px;background:#237965}

@@ -83,12 +83,12 @@ export function TemplateSettings({draft,edit}:{draft:Deck;edit?:(diff:Partial<De
           {brand[role]&&<button type="button" aria-label={'移除'+title} title={'移除'+title} onClick={()=>{const next={...brand};delete next[role];edit?.(changeBrand(draft,next))}}><Icon name="trash"/></button>}
           <button type="button" aria-label={(brand[role]?'替换':'添加')+title} title={(brand[role]?'替换':'添加')+title}
             onClick={e=>(e.currentTarget.nextElementSibling as HTMLInputElement).click()}><Icon name={brand[role]?'reflow':'add'} size={18}/></button>
-          <input hidden type="file" accept="image/png,image/jpeg,image/svg+xml" aria-label={title} onChange={async e=>{
+          <input hidden type="file" accept="image/png,image/gif,image/jpeg,image/svg+xml" aria-label={title} onChange={async e=>{
             const file=e.target.files?.[0];e.target.value=''
             if(!file)return
             try{
               const pic=await picture(file,role==='logo'?640:1400)
-              const ref='assets/'+await assetId(pic)+(pic.data.startsWith('data:image/svg')?'.svg':pic.data.startsWith('data:image/png')?'.png':'.jpg')
+              const ref='assets/'+await assetId(pic)+(pic.data.startsWith('data:image/svg')?'.svg':pic.data.startsWith('data:image/gif')?'.gif':pic.data.startsWith('data:image/png')?'.png':'.jpg')
               edit?.(changeBrand(draft,{...brand,[role]:ref},{[ref]:pic}));status('')
             }catch(err){status((err as Error).message)}
           }}/>

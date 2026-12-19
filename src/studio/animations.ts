@@ -1,6 +1,6 @@
 import {CoachError} from '../issues'
 
-export const animationEffects={appear:'出现',fade:'淡入',fly:'飞入',wipe:'擦除',zoom:'放大',spin:'旋转',pulse:'呼吸',blink:'闪烁'} as const
+export const animationEffects={appear:'出现',fade:'淡入',fly:'飞入',wipe:'擦除',zoom:'放大',spin:'旋转',pulse:'呼吸',blink:'闪烁',fadeOut:'淡出'} as const
 export type AnimationEffect=keyof typeof animationEffects
 export const animationTriggers={click:'单击',with:'与上一同时',after:'上一之后'} as const
 export type AnimationTrigger=keyof typeof animationTriggers
@@ -11,9 +11,32 @@ export type Animation={target:string;effect:AnimationEffect;trigger?:AnimationTr
 
 export const directional=(effect:AnimationEffect)=>effect==='fly'||effect==='wipe'
 
+export const phase=(effect:AnimationEffect)=>effect==='fadeOut'?2:['spin','pulse','blink'].includes(effect)?1:0
+
+export function compatibleEffect(list:Animation[],index:number,effect:AnimationEffect){
+  return list.every((item,i)=>item.target!==list[index].target||i===index||
+    (i<index?phase(item.effect)<phase(effect):phase(item.effect)>phase(effect)))
+}
+
+// Each click starts a local clock. Parallel effects share an origin, after waits for the longest.
+export function timeline(list:Animation[],parts:(a:Animation)=>number=()=>1){
+  let group=0,origin=0,end=0
+  return list.flatMap((a,index)=>{
+    const count=phase(a.effect)===0&&a.build&&a.build!=='one'?Math.max(1,parts(a)):1
+    return Array.from({length:count},(_,part)=>{
+      if(!group||part||!a.trigger||a.trigger==='click'){group++;origin=end=0}
+      else if(a.trigger==='after')origin=end
+      const start=origin+Math.round((a.delay??0)*1000)
+      const duration=Math.round((a.duration??.5)*1000)*(a.repeat??1)
+      end=Math.max(end,start+duration)
+      return {...a,index,group,start,durationMs:duration,part:count>1?part:undefined}
+    })
+  })
+}
+
 export function checkAnimations(input:unknown):Animation[]{
   if(!Array.isArray(input)||!input.length||input.length>32)throw new CoachError('INVALID_ANIMATION','animations 须为 1–32 项的数组',{field:'animations'})
-  const seen=new Set<string>()
+  const seen=new Map<string,number>()
   return input.map((item,index)=>{
     const field='animations.'+index
     if(!item||typeof item!=='object'||Array.isArray(item))throw new CoachError('INVALID_ANIMATION','每项动画须为对象',{field})
@@ -29,8 +52,10 @@ export function checkAnimations(input:unknown):Animation[]{
     if(a.delay!==undefined&&(typeof a.delay!=='number'||!Number.isFinite(a.delay)||a.delay<0||a.delay>30))throw new CoachError('INVALID_ANIMATION','延迟须为 0–30 秒',{field})
     if(a.repeat!==undefined&&(typeof a.repeat!=='number'||!Number.isInteger(a.repeat)||a.repeat<1||a.repeat>20))throw new CoachError('INVALID_ANIMATION','重复次数须为 1–20',{field})
     if(a.build!==undefined&&!['one','series','category'].includes(a.build as string))throw new CoachError('INVALID_ANIMATION','build 可选 one、series、category',{field})
-    if(seen.has(a.target))throw new CoachError('INVALID_ANIMATION','同一元素只能有一个动画',{field})
-    seen.add(a.target)
+    const stage=phase(effect)
+    if((seen.get(a.target)??-1)>=stage)throw new CoachError('INVALID_ANIMATION','同一元素请按入场、强调、退出排列，每类最多一个',{field})
+    if(a.build&&a.build!=='one'&&(stage!==0||!a.target.startsWith('chart-')))throw new CoachError('INVALID_ANIMATION','只有图表入场可按系列或类别播放',{field})
+    seen.set(a.target,stage)
     // PowerPoint's main sequence must start with a click effect.
     const trigger=index===0?'click':(a.trigger as AnimationTrigger|undefined)??'click'
     return {target:a.target,effect,trigger,...(a.delay!==undefined&&{delay:a.delay}),...(a.repeat!==undefined&&{repeat:a.repeat}),...(a.direction!==undefined?{direction:a.direction as AnimationDirection}:{}),

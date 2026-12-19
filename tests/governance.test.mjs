@@ -110,3 +110,14 @@ test('每条核查只能看自己的引文，不能用相邻论断补证',async(
   assert.deepEqual(result.checks.map(c=>c.status),['supports','uncertain','unmatched'])
   assert.equal(result.answer,valid.text+'【P21】')
 })
+
+test('字幕延迟返回只取结束时间前的分步内容，空记录不回退到整页',()=>{
+  const line={page:1,text:'观察',begin:0,end:120}
+  const r={lines:[line],visits:[{at:0,page:1}],reveals:{1:[{at:0,text:'标题'},{at:100,text:'第一组'},{at:121,text:'未展示的结论'}]}}
+  const seen=()=>liveContext(r,line,['完整正文']).seenPages[0].text
+  assert.equal(seen(),'第一组')
+  line.end=50
+  assert.equal(seen(),'标题')
+  r.reveals[1]=[]
+  assert.equal(seen(),'')
+})

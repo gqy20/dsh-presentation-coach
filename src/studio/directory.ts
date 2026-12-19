@@ -33,7 +33,7 @@ async function sourceText(root:Root){
 async function inputs(root:Root,deck:Deck){
   const files=new Map<string,File>()
   for(const ref of imageLimits(deck).keys()){
-    if(!/^assets\/[\w\p{L} .-]+\.(?:png|jpe?g|svg|mp4|mp3)$/iu.test(ref))throw Error('仅支持 assets/ 下的本地素材')
+    if(!/^assets\/[\w\p{L} .-]+\.(?:png|gif|jpe?g|svg|mp4|mp3)$/iu.test(ref))throw Error('仅支持 assets/ 下的本地素材')
     const file=await lookup(await root.getDirectoryHandle('assets'),ref.slice(7))
     if(!file)throw Error('缺少素材：'+ref)
     files.set(ref,file)
@@ -49,12 +49,12 @@ export async function portableDeck(root:Root):Promise<Deck|undefined>{
   if(file.size>40*1024*1024)throw Error('项目过大')
   const deck=JSON.parse(await file.text())
   if(!deck.projectId||!Array.isArray(deck.pages))throw Error('请选择托管项目目录')
-  const types:Record<string,string>={png:'image/png',jpg:'image/jpeg',svg:'image/svg+xml',mp3:'audio/mpeg',mp4:'video/mp4'}
+  const types:Record<string,string>={gif:'image/gif',png:'image/png',jpg:'image/jpeg',svg:'image/svg+xml',mp3:'audio/mpeg',mp4:'video/mp4'}
   let bytes=file.size
   for(const pic of [...Object.values(deck.assets??{}),...deck.pages.map((p:{picture?:unknown})=>p.picture).filter(Boolean)]){
     if(typeof pic.data!=='string')throw Error('素材格式错误')
     if(pic.data.startsWith('data:'))continue
-    const match=/^assets\/([\p{L}\d_. -]+\.(png|jpg|svg|mp3|mp4))$/u.exec(pic.data)
+    const match=/^assets\/([\p{L}\d_. -]+\.(png|gif|jpg|svg|mp3|mp4))$/u.exec(pic.data)
     if(!match)throw Error('无效的素材路径')
     const image=await lookup(await root.getDirectoryHandle('assets'),match[1])
     if(!image)throw Error('缺少素材：'+match[1])

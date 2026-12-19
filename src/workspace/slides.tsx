@@ -1,3 +1,4 @@
+import type {PreviewPlayback} from '../studio/preview-animations'
 import { memo, useEffect, useRef, useState } from 'react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 
@@ -66,11 +67,11 @@ function OfficePage({model, page}: {model: DeckModel; page: number}) {
   </div>
 }
 
-export const Slide=memo(function Slide({pdf, page}: {pdf: SlideDocument; page: number}) {
+export const Slide=memo(function Slide({pdf, page,play}: {pdf: SlideDocument; page: number;play?:PreviewPlayback}) {
   if('draft' in pdf){
     const sheet=layout(pdf.draft,page-1)
     return <div className="coach-draft-slide">
-      <Preview playable deck={pdf.draft} index={page-1} sheet={sheet}/>
+      <Preview playable play={play} deck={pdf.draft} index={page-1} sheet={sheet}/>
       {sheet.errors.length>0&&<small className="slide-warning" title={sheet.errors.join('\n')}>{sheet.errors[0]}</small>}
     </div>
   }

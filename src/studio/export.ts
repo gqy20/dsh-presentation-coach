@@ -137,7 +137,7 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
   sheets.forEach((sheet,i)=>{
     let n=0
     for(const node of sheet.items)if(node.kind==='image'){
-      const path='image-'+(i+1)+'-'+(++n)+'.'+(node.data.startsWith('data:image/png')?'png':'jpeg')
+      const path='image-'+(i+1)+'-'+(++n)+'.'+(node.data.startsWith('data:image/gif')?'gif':node.data.startsWith('data:image/png')?'png':'jpeg')
       const first=images.get(node.data)
       if(!first)images.set(node.data,path)
       else{

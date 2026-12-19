@@ -102,11 +102,12 @@ export function styleReport(pages:number[],get:(index:number)=>Sheet){
 
 // Decode just the header. No disk access, external URLs or image bytes in reports.
 function dimensions(data:string){
-  const match=/^data:image\/(png|jpeg);base64,/.exec(data)
+  const match=/^data:image\/(png|jpeg|gif);base64,/.exec(data)
   if(!match)return
   try{
     const raw=atob(data.slice(match[0].length,match[0].length+65536))
     const bytes=new DataView(Uint8Array.from(raw,c=>c.charCodeAt(0)).buffer)
+    if(match[1]==='gif')return [bytes.getUint16(6,true),bytes.getUint16(8,true)]
     if(match[1]==='png'&&bytes.getUint32(0)===0x89504e47)return [bytes.getUint32(16),bytes.getUint32(20)]
     if(bytes.getUint16(0)!==0xffd8)return
     for(let pos=2;pos+9<bytes.byteLength&&bytes.getUint8(pos)===255;){

@@ -1,60 +1,64 @@
-import type {Animation} from './animations'
+import {phase,timeline,type Animation} from './animations'
 
 const CLICK_GAP=700
 type Running=ReturnType<Element['animate']>
 
-export type PreviewPlayback={animations:Animation[];token:number;manual?:{current:(()=>void)|null}}
+export type PreviewPlayback={animations:Animation[];token:number;manual?:{current:(()=>boolean)|null};onVisible?:(text:string)=>void}
 
 // Mirrors the export grouping: click groups run one after another (a click gap stands in for
 // the click), after-previous effects wait for the previous duration, with-previous run in parallel.
-export function runPreviewAnimations(svg:SVGSVGElement,list:Animation[],manual=false){
-  type Step=Animation&{part?:number}
-  const groups:Step[][]=[]
-  for(const entry of list){
-    const build=entry.build
-    const split=build&&build!=='one'&&!['spin','pulse','blink'].includes(entry.effect)
-    const parts=split?Array.from(svg.querySelectorAll('[data-coach-id="'+entry.target+'"][data-'+build+']'),el=>Number(el.getAttribute('data-'+build))):[]
-    const count=parts.length?Math.max(...parts)+1:1
-    for(let i=0;i<count;i++){
-      const a:Step={...entry,part:count>1?i:undefined,trigger:i?'click':entry.trigger}
-      if(!groups.length||a.trigger==='click')groups.push([a])
-      else groups[groups.length-1].push(a)
+export function runPreviewAnimations(svg:SVGSVGElement,list:Animation[],manual=false,onVisible?:PreviewPlayback['onVisible']){
+  const steps=timeline(list,a=>{
+    const parts=Array.from(svg.querySelectorAll('[data-coach-id="'+a.target+'"][data-'+a.build+']'),el=>Number(el.getAttribute('data-'+a.build)))
+    return parts.length?Math.max(...parts)+1:1
+  })
+  // Read only painted text nodes. Never substitute the draft body for a hidden target.
+  const visible=new Set<SVGTextElement>()
+  function publish(step?:typeof steps[number]){
+    if(!onVisible)return
+    for(const node of svg.querySelectorAll('text')){
+      const target=node.getAttribute('data-coach-id')
+      if(!step){
+        if(!list.some(a=>a.target===target&&phase(a.effect)===0))visible.add(node)
+      }else if(step.target===target){
+        if(step.part!==undefined&&Number(node.getAttribute('data-'+step.build))!==step.part)continue
+        if(step.effect==='fadeOut')visible.delete(node)
+        else if(phase(step.effect)===0)visible.add(node)
+      }
     }
+    onVisible(Array.from(visible,node=>node.textContent??'').join(' ').slice(0,5000))
   }
+  publish()
   const running:Running[]=[]
   const batches:Running[][]=[]
-  let cursor=0
-  for(const group of groups){
-    const subs:Step[][]=[]
-    for(const a of group){
-      if(!subs.length||a.trigger==='after')subs.push([a])
-      else subs[subs.length-1].push(a)
+  let cursor=0,origin=0,live=true
+  for(const step of steps){
+    if(step.group>batches.length){
+      batches.push([])
+      origin=manual?0:cursor
     }
-    const first=running.length
-    let start=manual?0:cursor
-    for(const sub of subs){
-      for(const a of sub)running.push(...apply(svg,a,start+Math.round((a.delay??0)*1000)))
-      start+=Math.max(...sub.map(a=>Math.round(((a.delay??0)+(a.duration??.5)*(a.repeat??1))*1000)))
-    }
-    if(manual){
-      const batch=running.slice(first)
-      for(const effect of batch){effect.pause();effect.currentTime=0}
-      batches.push(batch)
-    }
-    cursor=start+CLICK_GAP
+    const effects=apply(svg,step,origin+step.start)
+    // Pause before time zero so a later exit cannot override an earlier hidden entrance.
+    if(manual)for(const effect of effects){effect.pause();effect.currentTime=-1}
+    if(onVisible&&effects.length)void Promise.all(effects.map(e=>e.finished)).then(()=>{if(live)publish(step)},()=>{})
+    running.push(...effects)
+    batches[step.group-1].push(...effects)
+    cursor=Math.max(cursor,origin+step.start+step.durationMs+CLICK_GAP)
   }
   let complete!:()=>void
   const finished=new Promise<void>(resolve=>{complete=resolve})
   const timer=manual&&batches.length?undefined:setTimeout(complete,cursor)
   let index=0
   function next(){
-    if(index>=batches.length)return
+    if(index>=batches.length)return false
     if(index)for(const effect of batches[index-1])effect.finish()
     const batch=batches[index++]
     for(const effect of batch)effect.play()
     if(index===batches.length)Promise.allSettled(batch.map(a=>a.finished)).then(complete)
+    return true
   }
   return {finished,next,cancel(){
+    live=false
     index=batches.length
     clearTimeout(timer)
     for(const a of running)a.cancel()
@@ -89,6 +93,7 @@ function apply(svg:SVGSVGElement,a:Animation&{part?:number},delay:number):Runnin
     if(a.effect==='pulse')return [node.animate([{scale:'1'},{scale:'1.15'},{scale:'1'}],emphasis)]
     if(a.effect==='blink')return [node.animate([{opacity:1},{opacity:.25},{opacity:1}],emphasis)]
     if(a.effect==='appear')return [node.animate([{opacity:0},{opacity:0,offset:.98},{opacity:1}],{duration:Math.max(40,duration),iterations:a.repeat??1,delay,fill:'both'})]
+    if(a.effect==='fadeOut')return [node.animate([{opacity:1},{opacity:0}],{duration,delay,iterations:a.repeat??1,fill:'forwards'})]
     if(a.effect==='fade')return [node.animate([{opacity:0},{opacity:1}],{duration,delay,iterations:a.repeat??1,fill:'both'})]
     if(a.effect==='zoom')return [node.animate([{transform:'scale(0)',opacity:0},{transform:'scale(1)',opacity:1}],{duration,delay,iterations:a.repeat??1,fill:'both',easing:'ease-out'})]
     if(a.effect==='wipe'){
@@ -97,7 +102,7 @@ function apply(svg:SVGSVGElement,a:Animation&{part?:number},delay:number):Runnin
     }
     const {width,height}=safeBBox(node)
     const dx=dir==='left'?-(width+40):dir==='right'?width+40:0,dy=dir==='top'?-(height+40):dir==='bottom'?height+40:0
-    return [node.animate([{transform:'translate('+dx+'px,'+dy+'px)'},{transform:'translate(0,0)'}],{duration,delay,iterations:a.repeat??1,fill:'both',easing:'ease-out'})]
+    return [node.animate([{opacity:0,transform:'translate('+dx+'px,'+dy+'px)'},{opacity:1,transform:'translate(0,0)'}],{duration,delay,iterations:a.repeat??1,fill:'both',easing:'ease-out'})]
   })
 }
 function safeBBox(node:SVGElement){try{return (node as SVGGraphicsElement).getBBox()}catch{return {width:0,height:0}}}

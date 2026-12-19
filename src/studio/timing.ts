@@ -3,7 +3,7 @@ import type {AnimationDirection,AnimationEffect,AnimationTrigger} from './animat
 export type ResolvedAnimation={spid:string;effect:AnimationEffect;trigger:AnimationTrigger;direction?:AnimationDirection;duration:number;delay?:number;repeat?:number;part?:number;isChart?:boolean;build?:'one'|'series'|'category'}
 
 // presetID/presetSubtype as PowerPoint writes them (verified by reading back PowerPoint's own files).
-const presets:Record<AnimationEffect,[number,number]>={appear:[1,0],fade:[10,0],fly:[2,0],wipe:[22,0],zoom:[23,16],spin:[8,0],pulse:[6,0],blink:[26,0]}
+const presets:Record<AnimationEffect,[number,number]>={appear:[1,0],fade:[10,0],fly:[2,0],wipe:[22,0],zoom:[23,16],spin:[8,0],pulse:[6,0],blink:[26,0],fadeOut:[10,0]}
 const flySubtype:Record<AnimationDirection,number>={left:8,right:2,top:1,bottom:4}
 // Wipe subtypes are the motion direction, opposite to the "from" side.
 const wipeSubtype:Record<AnimationDirection,number>={left:2,right:8,top:4,bottom:1}
@@ -33,6 +33,9 @@ export function timingXml(list:ResolvedAnimation[]):string{
   }
   const behaviors=(a:ResolvedAnimation)=>{
     const dur=durationOf(a),out:string[]=[]
+    if(a.effect==='fadeOut')return '<p:animEffect transition="out" filter="fade"><p:cBhvr><p:cTn id="'+next()+'" dur="'+dur+'"/>'+target(a)+'</p:cBhvr></p:animEffect>'+
+      '<p:set><p:cBhvr><p:cTn id="'+next()+'" dur="1" fill="hold">'+wait(dur)+'</p:cTn>'+target(a)+
+      '<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="hidden"/></p:to></p:set>'
     if(emphasis(a)){
       const common='<p:cBhvr><p:cTn id="'+next()+'" dur="'+(a.effect==='spin'?dur:Math.round(dur/2))+'" fill="hold"/>'+target(a)
       if(a.effect==='spin')return '<p:animRot by="21600000">'+common+'<p:attrNameLst><p:attrName>r</p:attrName></p:attrNameLst></p:cBhvr></p:animRot>'
@@ -57,10 +60,15 @@ export function timingXml(list:ResolvedAnimation[]):string{
     }
     return out.join('')
   }
+  // Office merges repeated whole-object effects carrying the same build group.
+  // Only the first effect and its chart parts belong to the declared build.
+  const built=new Set<string>()
   const effectXml=(a:ResolvedAnimation)=>{
     const [pid,sub]=presets[a.effect]
+    const group=!built.has(a.spid)||a.part!==undefined?'grpId="0" ':''
+    built.add(a.spid)
     const subtype=a.effect==='fly'?flySubtype[a.direction??'left']:a.effect==='wipe'?wipeSubtype[a.direction??'bottom']:sub
-    return '<p:par><p:cTn id="'+next()+'" presetID="'+pid+'" presetClass="'+(emphasis(a)?'emph':'entr')+'" presetSubtype="'+subtype+'" fill="hold" '+(a.repeat&&a.repeat>1?'repeatCount="'+a.repeat*1000+'" ':'')+(a.effect==='pulse'||a.effect==='blink'?'autoRev="1" ':'')+'grpId="0" nodeType="'+a.trigger+'Effect">'+
+    return '<p:par><p:cTn id="'+next()+'" presetID="'+pid+'" presetClass="'+(a.effect==='fadeOut'?'exit':emphasis(a)?'emph':'entr')+'" presetSubtype="'+subtype+'" fill="hold" '+(a.repeat&&a.repeat>1?'repeatCount="'+a.repeat*1000+'" ':'')+(a.effect==='pulse'||a.effect==='blink'?'autoRev="1" ':'')+group+'nodeType="'+a.trigger+'Effect">'+
       wait(Math.round((a.delay??0)*1000))+'<p:'+CTL+'>'+behaviors(a)+'</p:'+CTL+'></p:cTn></p:par>'
   }
   const groupXml=(group:ResolvedAnimation[])=>{
@@ -69,10 +77,11 @@ export function timingXml(list:ResolvedAnimation[]):string{
       if(!subs.length||a.trigger==='after')subs.push([a])
       else subs[subs.length-1].push(a)
     }
+    let elapsed=0
     const subXml=subs.map((sub,i)=>{
       // after-previous starts once the previous effect has finished.
-      const delay=i===0?0:Math.max(...subs[i-1].map(a=>durationOf(a)*(a.repeat??1)+Math.round((a.delay??0)*1000)))
-      return '<p:par><p:cTn id="'+next()+'" fill="hold">'+wait(delay)+'<p:'+CTL+'>'+sub.map(effectXml).join('')+'</p:'+CTL+'></p:cTn></p:par>'
+      if(i>0)elapsed+=Math.max(...subs[i-1].map(a=>durationOf(a)*(a.repeat??1)+Math.round((a.delay??0)*1000)))
+      return '<p:par><p:cTn id="'+next()+'" fill="hold">'+wait(elapsed)+'<p:'+CTL+'>'+sub.map(effectXml).join('')+'</p:'+CTL+'></p:cTn></p:par>'
     }).join('')
     return '<p:par><p:cTn id="'+next()+'" fill="hold">'+wait('indefinite')+'<p:'+CTL+'>'+subXml+'</p:'+CTL+'></p:cTn></p:par>'
   }

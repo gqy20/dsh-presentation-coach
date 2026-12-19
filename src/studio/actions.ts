@@ -58,16 +58,18 @@ async function svgImage(file:File){
   }finally{URL.revokeObjectURL(url)}
 }
 export async function picture(file:File,limit=2000):Promise<Picture>{
-  if(!file.type&&/\.(png|jpe?g)$/i.test(file.name))file=new File([file],file.name,{type:/\.png$/i.test(file.name)?'image/png':'image/jpeg'})
+  if(!file.type&&/\.(gif|png|jpe?g)$/i.test(file.name))file=new File([file],file.name,{type:/\.gif$/i.test(file.name)?'image/gif':/\.png$/i.test(file.name)?'image/png':'image/jpeg'})
   const svg=/\.svg$/i.test(file.name)
-  if((!svg&&!['image/jpeg','image/png'].includes(file.type))||file.size>12*1024*1024)throw Error('请选择 12 MiB 以内的 PNG、JPEG 或 SVG')
+  if((!svg&&!['image/jpeg','image/png','image/gif'].includes(file.type))||file.size>12*1024*1024)throw Error('请选择 12 MiB 以内的 PNG、JPEG、GIF 或 SVG')
   if(svg)return vector(await file.text()).picture
+  const gif=file.type==='image/gif'
+  if(gif&&file.size>4400000)throw Error('请先将 GIF 压缩至 4.4 MB 以内，以保留动画')
   const img=await createImageBitmap(file)
   try{
     if(!img.width||!img.height)throw Error('图片尺寸无效')
     if(file.size<=4400000&&Math.max(img.width,img.height)<=limit){
       const signature=new Uint8Array(await file.slice(0,8).arrayBuffer())
-      const magic=file.type==='image/png'?[137,80,78,71,13,10,26,10]:[255,216,255]
+      const magic=gif?[71,73,70,56]:file.type==='image/png'?[137,80,78,71,13,10,26,10]:[255,216,255]
       if(!magic.every((byte,index)=>signature[index]===byte))throw Error('图片内容与格式不符')
       const data=await new Promise<string>((resolve,reject)=>{
         const reader=new FileReader()
@@ -77,6 +79,7 @@ export async function picture(file:File,limit=2000):Promise<Picture>{
       })
       return {data,ratio:img.width/img.height}
     }
+    if(gif)throw Error('请先将 GIF 长边缩至 '+limit+' 像素以内，以保留动画')
     const canvas=document.createElement('canvas')
     const scale=Math.min(1,limit/Math.max(img.width,img.height))
     canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale))

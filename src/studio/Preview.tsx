@@ -1,5 +1,5 @@
 import {pathData} from './diagram'
-import {memo,useEffect,useRef} from 'react'
+import {memo,useLayoutEffect,useRef} from 'react'
 import {useFormulas} from './math-client'
 import {layout,type Sheet} from './layout'
 import type { Deck } from './model'
@@ -12,17 +12,17 @@ export function Preview({deck,index,sheet,playable,play,onPlayEnd}:{deck:Deck;in
   const root=useRef<HTMLDivElement>(null)
   const sheetNow=sheet&&!(ready&&sheet.mathPending)?sheet:layout(deck,index)
   const canvas=<Canvas sheet={sheetNow} title={page.title} index={index}/>
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     const token=play?.token
     if(!play?.animations.length||token===undefined)return
     const svg=root.current?.querySelector('svg.draft-canvas') as SVGSVGElement|null
     if(!svg){onPlayEnd?.();return}
-    const run=runPreviewAnimations(svg,play.animations,!!play.manual)
+    const run=runPreviewAnimations(svg,play.animations,!!play.manual,play.onVisible)
     if(play.manual)play.manual.current=run.next
     let live=true
     run.finished.then(()=>{if(live)onPlayEnd?.()})
     return ()=>{live=false;if(play.manual)play.manual.current=null;run.cancel()}
-  },[play?.token])
+  },[play?.token,index,deck,sheetNow.mathPending])
   const data=playable&&page.clip&&deck.assets?.[page.clip]?.data
   if(!data)return <div ref={root}>{canvas}</div>
   const Player=data.startsWith('data:video/')?'video':'audio'

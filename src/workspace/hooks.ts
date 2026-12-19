@@ -13,7 +13,11 @@ export function liveContext(r:Report,line:Line,pages:string[]) {
   const questions = previous.filter(l=>l.question)
   return {
     page:line.page, latest:line.text, spoken:previous.slice(-32).map(l=>l.text),
-    seenPages:seen.map(page=>({page,text:pages[page-1]})),
+    seenPages:seen.map(page=>{
+      const history=r.reveals?.[page]
+      const text=history?history.filter(step=>step.at<=line.end).at(-1)?.text??'':pages[page-1]
+      return {page,text}
+    }),
     previousQuestions:questions.slice(-15).map(l=>l.question),
     open:questions.filter(l=>!l.resolved).map(l=>({id:l.id,question:l.question,last:l.replies?.at(-1)?.quote})),
   }

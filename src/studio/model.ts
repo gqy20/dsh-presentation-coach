@@ -276,8 +276,15 @@ export function localEdit(p:Page, input:string):Page[]|undefined {
 
 export function checkedPicture(pic:Picture){
   if(typeof pic?.data==='string'&&pic.data.startsWith(vectorPrefix)&&pic.data.length<2100000)return vector(sourceOf(pic.data)).picture
-  if(!pic||typeof pic.data!=='string' || pic.data.length>6e6 || !/^data:image\/(jpeg|png);base64,[a-zA-Z0-9+/]+=*$/.test(pic.data)
-    || !Number.isFinite(pic.ratio) || pic.ratio<=0) throw Error('仅支持内嵌 PNG / JPEG')
+  if(!pic||typeof pic.data!=='string' || pic.data.length>6e6 || !/^data:image\/(jpeg|png|gif);base64,[a-zA-Z0-9+/]+=*$/.test(pic.data)
+    || !Number.isFinite(pic.ratio) || pic.ratio<=0) throw Error('仅支持内嵌 PNG / JPEG / GIF')
+  if(pic.data.startsWith('data:image/gif;')){
+    const raw=atob(pic.data.slice('data:image/gif;base64,'.length))
+    if(!/^GIF8[79]a/.test(raw)||raw.length<14||!raw.endsWith('\x3b'))throw Error('GIF 内容无效')
+    const w=raw.charCodeAt(6)+256*raw.charCodeAt(7),h=raw.charCodeAt(8)+256*raw.charCodeAt(9)
+    if(!w||!h||w*h>16000000)throw Error('GIF 尺寸无效')
+    return {data:pic.data,ratio:w/h}
+  }
   return {data:pic.data,ratio:pic.ratio}
 }
 export function fromCourse(slides:string,script:string){

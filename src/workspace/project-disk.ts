@@ -6,7 +6,7 @@ import {join,isAbsolute} from 'node:path'
 
 const limit=40*1024*1024
 const digest=(data:string|Buffer)=>createHash('sha256').update(data).digest('hex')
-const formats:Record<string,string>={'image/png':'png','image/jpeg':'jpg','image/svg+xml':'svg','audio/mpeg':'mp3','video/mp4':'mp4'}
+const formats:Record<string,string>={'image/gif':'gif','image/png':'png','image/jpeg':'jpg','image/svg+xml':'svg','audio/mpeg':'mp3','video/mp4':'mp4'}
 const missing=(e:unknown)=>(e as NodeJS.ErrnoException).code==='ENOENT'
 async function checked(path:string,folder=false){
   const stat=await lstat(path)
@@ -70,7 +70,7 @@ async function snapshot(dir:string,id:string){
   for(const pic of pictures(deck)){
     if(typeof pic.data!=='string')throw Error('素材格式错误')
     if(pic.data.startsWith('data:'))continue
-    const match=/^assets\/[\p{L}\d_. -]+\.(png|jpg|svg|mp3|mp4)$/u.exec(pic.data)
+    const match=/^assets\/[\p{L}\d_. -]+\.(png|gif|jpg|svg|mp3|mp4)$/u.exec(pic.data)
     if(!match)throw Error('素材必须位于本项目 assets 目录')
     await checked(join(dir,'assets'),true)
     const path=join(dir,pic.data)

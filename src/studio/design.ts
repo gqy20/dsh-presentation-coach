@@ -36,7 +36,7 @@ export const brandRoles=['logo','background'] as const
 export function brandOf(b:Brand){
   if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).some(k=>!['organization',...brandRoles].includes(k))||
     b.organization!==undefined&&(typeof b.organization!=='string'||b.organization.length>80||/[\x00-\x1f]/.test(b.organization))||
-    brandRoles.some(k=>b[k]!==undefined&&(typeof b[k]!=='string'||!/^assets\/[a-zA-Z0-9_-]{1,128}\.(png|jpg|jpeg|svg)$/i.test(b[k]!))))throw Error('课程品牌信息无效')
+    brandRoles.some(k=>b[k]!==undefined&&(typeof b[k]!=='string'||!/^assets\/[a-zA-Z0-9_-]{1,128}\.(png|gif|jpg|jpeg|svg)$/i.test(b[k]!))))throw Error('课程品牌信息无效')
   return b
 }
 export const defenseFields={type:'答辩类型',titleEn:'英文标题',presenter:'答辩人',advisor:'指导老师',date:'答辩日期',degree:'年级与学位',department:'培养单位'}

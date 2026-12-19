@@ -2,7 +2,7 @@ import type {Deck,Picture} from './model'
 
 export function assetPath(folder:string,ref:string){
   if(folder&&(/[/\\:]/.test(folder)||folder.startsWith('.')))return
-  if(!ref||ref.startsWith('/')||/[:?#\\%\x00-\x1f]/.test(ref)||!/\.(png|jpe?g|svg|mp4|mp3)$/i.test(ref))return
+  if(!ref||ref.startsWith('/')||/[:?#\\%\x00-\x1f]/.test(ref)||!/\.(png|gif|jpe?g|svg|mp4|mp3)$/i.test(ref))return
   const parts=folder?[folder]:[]
   for(const segment of ref.split('/')){
     if(segment==='..'){

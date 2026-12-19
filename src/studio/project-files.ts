@@ -27,7 +27,7 @@ export async function projectFiles(deck:Deck){
   const files=new Map<string,string>()
   async function include(pic?:Picture){
     if(!pic)throw Error('缺少源稿素材，请补齐后再保存')
-    const ext=pic.data.startsWith('data:image/svg+xml')?'svg':pic.data.startsWith('data:video/')?'mp4':pic.data.startsWith('data:audio/')?'mp3':pic.data.startsWith('data:image/png')?'png':'jpg'
+    const ext=pic.data.startsWith('data:image/svg+xml')?'svg':pic.data.startsWith('data:video/')?'mp4':pic.data.startsWith('data:audio/')?'mp3':pic.data.startsWith('data:image/gif')?'gif':pic.data.startsWith('data:image/png')?'png':'jpg'
     const path='assets/'+await assetId(pic)+'.'+ext
     files.set(path,pic.data)
     return path

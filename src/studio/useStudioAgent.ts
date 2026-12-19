@@ -86,7 +86,7 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
         if(answer.media)for(const [ref,bytes] of Object.entries(answer.media)){
           if(!bytes)throw Error('没有找到配图')
           if(/\.mp[34]$/i.test(ref)){imported[ref]=clipData(ref,bytes);continue}
-          const type=/\.png$/i.test(ref)?'image/png':/\.svg$/i.test(ref)?'image/svg+xml':'image/jpeg'
+          const type=/\.gif$/i.test(ref)?'image/gif':/\.png$/i.test(ref)?'image/png':/\.svg$/i.test(ref)?'image/svg+xml':'image/jpeg'
           imported[ref]=await picture(new File([Uint8Array.from(atob(bytes),char=>char.charCodeAt(0))],ref,{type}),1800)
         }
         if(!live.current||current.current!==p||scopeNow.current!==grant||autoNow.current!==autoApply)throw new CoachError('REVISION_CONFLICT','项目或权限已变化，请重新发送',{next:'new_turn'})
