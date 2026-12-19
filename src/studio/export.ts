@@ -66,10 +66,14 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
           slide.addImage({...box,w,h,data:node.data,sizing:{type:'crop',x:x*w,y:y*h,w:box.w,h:box.h}})
         }else slide.addImage({...box,data:node.data})
       }else if(node.kind==='chart'){
+        // Match the self-drawn preview: no gridlines, axis lines or plot border; labels and title in body ink.
+        // Do not pass plotArea.border: any object there makes PptxGenJS fall back to its 1pt default frame.
         slide.addChart(pptx.ChartType.bar,[{name:node.name,labels:[...node.labels].reverse(),values:[...node.values].reverse()}],
-          {...box,barDir:'bar',chartColors:[node.color],showValue:true,showLegend:false,
-            showTitle:true,title:node.name,catAxisLabelFontFace:fontFace,catAxisLabelFontSize:16,
-            dataLabelPosition:'outEnd',dataLabelFormatCode:'General',valAxisHidden:true})
+          {...box,barDir:'bar',barGapWidthPct:60,chartColors:[node.color],showValue:true,showLegend:false,
+            showTitle:true,title:node.name,titleFontFace:fontFace,titleFontSize:16,titleColor:typography.ink,
+            catAxisLabelFontFace:fontFace,catAxisLabelFontSize:16,catAxisLabelColor:typography.ink,catAxisLineShow:false,catGridLine:{style:'none'},
+            valAxisHidden:true,valAxisLineShow:false,valGridLine:{style:'none'},
+            dataLabelPosition:'outEnd',dataLabelFormatCode:'General',dataLabelFontFace:fontFace,dataLabelFontSize:16,dataLabelColor:typography.ink})
       }else if(node.kind==='table'){
         const none={type:'none' as const,pt:0}
         slide.addTable(node.cells.map((row,index)=>row.map(cell=>({
