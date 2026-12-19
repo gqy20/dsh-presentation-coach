@@ -1,4 +1,4 @@
-import {lineLabels,linePlot,radialLabels} from './chart-labels'
+import {chartFrame,barLabels,lineLabels,linePlot,radialLabels} from './chart-labels'
 import {DOMParser,XMLSerializer} from '@xmldom/xmldom'
 import type JSZip from 'jszip'
 import type {Sheet} from './layout'
@@ -11,12 +11,14 @@ export async function styleCharts(zip:JSZip,sheets:Sheet[]){
   const id=(name:string)=>Number(name.match(/chart(\d+)\.xml$/)![1])
   const parts=zip.file(/^ppt\/charts\/chart\d+\.xml$/).sort((a,b)=>id(a.name)-id(b.name))
   if(parts.length!==nodes.length)throw Error('导出图表数量与排版不一致')
-  for(const [i,node] of nodes.entries()){
+  for(const [i,source] of nodes.entries()){
+    const {chart:node}=chartFrame(source)
     const {inside,show,colors,gap,pos,max}=chartStyle(node)
     const circular=node.chartType==='pie'||node.chartType==='donut'
     const outside=(node.chartType==='bar'||node.chartType==='column'||!node.chartType)&&pos==='outEnd'
     const line=node.chartType==='line'&&show
-    if(!line&&!outside&&!circular&&!(inside&&show)&&!(node.chartType==='stacked'&&gap===0))continue
+    const bars=!circular&&node.chartType!=='line'&&show?barLabels(node,gap,max):undefined
+    if(!bars&&!line&&!outside&&!circular&&!(inside&&show)&&!(node.chartType==='stacked'&&gap===0))continue
     const part=parts[i]
     const doc=new DOMParser({onError:()=>{throw Error('图表 XML 解析失败')}}).parseFromString(await part.async('string'),'application/xml')
     doc.getElementsByTagName('c:gapWidth')[0]?.setAttribute('val',String(gap))
@@ -34,6 +36,20 @@ export async function styleCharts(zip:JSZip,sheets:Sheet[]){
       const element=doc.createElementNS('http://schemas.openxmlformats.org/drawingml/2006/chart','c:'+name)
       if(val!==undefined)element.setAttribute('val',val)
       return element
+    }
+    if(bars){
+      for(const [j,ser] of Array.from(doc.getElementsByTagName('c:ser')).entries()){
+        const labels=ser.getElementsByTagName('c:dLbls')[0]
+        const before=labels.firstChild
+        const visible=node.chartType==='column'?bars.show[j]:[...bars.show[j]].reverse()
+        visible.forEach((keep,k)=>{
+          if(keep)return
+          const point=tag('dLbl')
+          point.appendChild(tag('idx',String(k)))
+          point.appendChild(tag('delete','1'))
+          labels.insertBefore(point,before)
+        })
+      }
     }
     if(line){
       const plan=lineLabels(node,max,linePlot(node))

@@ -1,4 +1,4 @@
-import {lineLabels,linePlot,radialLabels} from './chart-labels'
+import {units,legendLayout,chartFrame,barLabels,lineLabels,linePlot,radialLabels} from './chart-labels'
 import theme from './theme.json'
 import type {ChartType,ChartSort,ChartLabelPos,ChartFormat} from './chart-options'
 import {formatValue,chartStyle,labelInk} from './chart-options'
@@ -15,7 +15,9 @@ export function drawables(items:Element[]):Drawable[]{
   const result:Drawable[]=[]
   for(const node of items){
     if(node.kind==='chart'){
-      drawChart(node,result)
+      const {chart,key}=chartFrame(node)
+      drawChart(chart,result)
+      result.push(...key)
       continue
     }
     if(node.kind!=='table'){result.push(node);continue}
@@ -50,13 +52,15 @@ function drawChart(node:Extract<Element,{kind:'chart'}>,result:Drawable[]){
   const rect=(left:number,top:number,width:number,height:number,color:string)=>{
     result.push({kind:'rect',id:node.id,x:left,y:top,w:width,h:height,color})
   }
-  text(node.name,x+w/2,y+16,w,21,typography.ink,true)
+  if(node.name)text(node.name,x+w/2,y+16,w,21,typography.ink,true)
   if(series.length>1){
-    const slot=Math.min(w/series.length,Math.max(...series.map(s=>units(s.name)*16))+38)
+    const {cols,slot,height}=legendLayout(node)
     series.forEach((s,i)=>{
-      const left=x+(w-slot*series.length)/2+i*slot
-      rect(left,y+h-21,14,14,s.color)
-      text(s.name,left+slot/2+8,y+h-14,slot-24,16)
+      const row=Math.floor(i/cols),count=Math.min(cols,series.length-row*cols)
+      const left=x+(w-slot*count)/2+i%cols*slot
+      const middle=y+h-height+row*30+15
+      rect(left,middle-7,14,14,s.color)
+      text(s.name,left+slot/2+8,middle,slot-24,16)
     })
   }
   if(type==='pie'||type==='donut'){
@@ -91,10 +95,8 @@ function drawChart(node:Extract<Element,{kind:'chart'}>,result:Drawable[]){
     return
   }
   const horizontal=type==='bar'||type==='stacked',stacked=type==='stacked'
-  const categoryWidth=Math.min(160,Math.max(...labels.map(label=>units(label)*17))+22)
-  const plot=linePlot(node)
-  const left=x+(horizontal?categoryWidth:plot.left),top=y+plot.top
-  const width=horizontal?x+w-left-24:plot.width,height=plot.height
+  const plot=linePlot(node),categoryWidth=plot.left
+  const left=x+plot.left,top=y+plot.top,{width,height}=plot
   if(node.grid){
     for(let i=0;i<=Math.round(max/step);i++){
       const v=i*step,ratio=v/max
@@ -128,7 +130,8 @@ function drawChart(node:Extract<Element,{kind:'chart'}>,result:Drawable[]){
     labels.forEach((label,i)=>text(label,left+offset+i*dx,top+height+18,pitch,16))
     return
   }
-  const count=stacked?1:series.length,thickness=pitch/(count+gap/100)
+  const count=stacked?1:series.length
+  const {show:visible,thickness,size,stride}=barLabels(node,gap,max)
   labels.forEach((label,i)=>{
     const center=(horizontal?top:left)+pitch*(i+.5)
     text(label,horizontal?left-categoryWidth/2:center,horizontal?center:top+height+18,horizontal?categoryWidth-10:pitch,17)
@@ -142,15 +145,15 @@ function drawChart(node:Extract<Element,{kind:'chart'}>,result:Drawable[]){
       if(horizontal){
         const cy=stacked?center:cross
         rect(start,cy-thickness/2,length,thickness,s.color)
-        const size=Math.min(18,thickness*.8),labelW=inside?Math.min(82,length):82
+        const labelW=inside?Math.min(82,length):82
         const cx=pos==='ctr'?start+length/2:inside?start+length-labelW/2:start+length+42
-        if(show)text(labelText,cx,cy,labelW||32,size,labelW?ink:typography.ink)
+        if(visible[j][i])text(labelText,cx,cy,labelW||32,size,ink)
         if(stacked)start+=length
       }else{
         const by=top+height-length
         rect(cross-thickness/2,by,thickness,length,s.color)
         const cy=pos==='ctr'?by+length/2:inside?by+Math.min(15,length/2):by-15
-        if(show)text(labelText,cross,length?cy:by-15,thickness,18,length?ink:typography.ink)
+        if(visible[j][i])text(labelText,cross,length?cy:by-15,Math.max(thickness*stride,units(labelText)*size),size,ink)
       }
     })
   })
@@ -186,9 +189,7 @@ export function fontFamily(face=typography.font){
     '"思源黑体","Source Han Sans CN","Microsoft YaHei","PingFang SC","Hiragino Sans GB",sans-serif'
   return '"'+face+'",'+(face==='Consolas'?'"Menlo",':'')+fallback
 }
-export function units(s:string) {
-  return Array.from(s).reduce((sum,c)=>sum+(/[^\x00-\x7f]/u.test(c)?1.04:/[MW@%]/.test(c)?.94:/[il.,' ]/.test(c)?.36:.64),0)
-}
+export {units} from './chart-labels'
 export function wrap(s:string, width:number, size:number,measure?:(text:string,start:number)=>number) {
   let start=0
   const result:string[]=[]

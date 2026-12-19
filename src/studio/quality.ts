@@ -1,4 +1,4 @@
-import {lineLabels,linePlot} from './chart-labels'
+import {barLabels,chartFrame,lineLabels,linePlot} from './chart-labels'
 import {chartStyle} from './chart-options'
 import {drawables,units} from './geometry'
 import type {Element} from './geometry'
@@ -27,14 +27,22 @@ export function inspectLayout(page:number,items:Element[],policy?:Scale){
       if(size<scale.minTable)add('TABLE_SMALL','调整列宽或拆表',size,scale.minTable)
     }
     if(node.kind==='chart'){
-      if(node.chartType==='line'&&node.labelPos!=='none'){
-        const skipped=lineLabels(node,chartStyle(node).max,linePlot(node)).flat().filter(p=>!p).length
-        if(skipped)add('CHART_LABEL_DENSITY','部分标签因空间不足未显示，可拆分系列查看全部数值',skipped,0)
+      const {chart}=chartFrame(node)
+      if(chart.labelPos!=='none'&&chart.chartType!=='pie'&&chart.chartType!=='donut'){
+        const {max,gap}=chartStyle(chart)
+        const plan=chart.chartType==='line'?lineLabels(chart,max,linePlot(chart)):barLabels(chart,gap,max).show
+        const skipped=plan.flat().filter(p=>!p).length
+        const missing=plan.filter(row=>!row.some(Boolean)).length
+        if(skipped)add('CHART_LABEL_DENSITY','空间不足，已精简数值标签。拆分系列可显示更多数值',skipped,0,'suggestion')
+        if(missing)add('CHART_SERIES_UNLABELED','部分系列没有可见数值，请拆图或改用表格',missing,0)
       }
-      const labels=drawables([node]).flatMap(item=>{
+      const drawing=drawables([node])
+      const smallest=Math.min(...drawing.map(item=>item.kind==='text'&&item.value?pt(item.size):Infinity))
+      if(smallest<10.5)add('CHART_TEXT_SMALL','类别名或图例过长，请缩短名称或拆图',smallest,10.5)
+      const labels=drawing.flatMap(item=>{
         if(item.kind!=='text'||!item.value)return []
         const width=Math.min(item.w,units(item.value)*item.size)
-        return [{x:item.x+(item.w-width)/2,y:item.y,w:width,h:item.size}]
+        return [{x:item.x+(item.align==='center'?(item.w-width)/2:item.align==='right'?item.w-width:0),y:item.y,w:width,h:item.size}]
       })
       const collisions=labels.filter((a,i)=>labels.slice(0,i).some(b=>
         Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x)>2&&

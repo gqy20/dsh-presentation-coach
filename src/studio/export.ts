@@ -1,3 +1,4 @@
+import {chartFrame,barLabels} from './chart-labels'
 import PptxGenJS from 'pptxgenjs'
 import JSZip from 'jszip'
 import {projectFiles,ignores} from './project-files'
@@ -45,7 +46,12 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
   for(const [i,page] of deck.pages.entries()){
     const slide=pptx.addSlide()
     if(page.hidden)slide.hidden=true
-    for(const node of sheets[i].items){
+    const items=sheets[i].items.flatMap((item):Sheet['items']=>{
+      if(item.kind!=='chart')return [item]
+      const {chart,key}=chartFrame(item)
+      return [chart,...key.map((row,k)=>({...row,id:item.id+'-key-'+k}))]
+    })
+    for(const node of items){
       const box={x:node.x/96,y:node.y/96,w:node.w/96,h:node.h/96}
       // Every object is named after its element id so animations can target it by name.
       const objectName='coach-'+(node.id??page.id)
@@ -76,11 +82,12 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
         const pptxType=isLine?pptx.ChartType.line:isPie?(chartType==='donut'?pptx.ChartType.doughnut:pptx.ChartType.pie):pptx.ChartType.bar
         const data=isBar?node.series.map(s=>({name:s.name,labels:[...node.labels].reverse(),values:[...s.values].reverse()})):node.series.map(s=>({name:s.name,labels:[...node.labels],values:[...s.values]}))
         const {colors,pos,show:showLabels,format:formatCode,gap,max,step}=chartStyle(node)
+        const bars=isBar||isColumn?barLabels(node,gap,max):undefined
         const axis={valAxisMinVal:0,valAxisMaxVal:max,valAxisMajorUnit:step,valAxisLabelFormatCode:formatCode}
         const gridStyle=node.grid?{style:'solid' as const,color:'D9D9D9',size:.5}:{style:'none' as const}
-        const base={...box,objectName,chartColors:colors,showTitle:true,title:node.name,titleFontFace:fontFace,titleFontSize:16,titleColor:typography.ink,
+        const base={...box,objectName,chartColors:colors,showTitle:!!node.name,title:node.name,titleFontFace:fontFace,titleFontSize:16,titleColor:typography.ink,
           showLegend:node.series.length>1,legendPos:'b' as const,legendFontSize:12,legendFontFace:fontFace,
-          dataLabelFontFace:fontFace,dataLabelFontSize:16,dataLabelColor:typography.ink,dataLabelFormatCode:formatCode,showValue:showLabels&&!isPie,showPercent:isPie&&showLabels,showLabel:isPie&&showLabels}
+          dataLabelFontFace:fontFace,dataLabelFontSize:bars?.size===14?10.5:isPie&&node.labels.length>=5?11:16,dataLabelColor:typography.ink,dataLabelFormatCode:formatCode,showValue:showLabels&&!isPie,showPercent:isPie&&showLabels,showLabel:isPie&&showLabels}
         if(isBar||isColumn){
           slide.addChart(pptxType,data,{...base,...axis,barDir:isBar?'bar':'col',barGrouping:chartType==='stacked'?'stacked':'clustered',barGapWidthPct:gap,
             catAxisLabelFontFace:fontFace,catAxisLabelFontSize:14,catAxisLabelColor:typography.ink,catAxisLineShow:false,catGridLine:{style:'none'},

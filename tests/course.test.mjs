@@ -670,3 +670,60 @@ test('折线同点过密时保留每个数据点，提示精简标签数量',asy
   assert.equal((xml.match(/<c:dLbl><c:idx[^>]+><c:delete val="1"/g)??[]).length,finding.actual)
   assert.equal((xml.match(/<c:ser>/g)??[]).length,5)
 })
+
+function stressTable(rows,count,long=false){
+  const names=Array.from({length:count},(_,i)=>'长期干旱胁迫处理实验组第'+(i+1)+'组')
+  const values=Array.from({length:rows},(_,r)=>[
+    (long?r%2?'Carex pseudocyperus subsp. pseudocyperus ':'亚热带常绿阔叶林长期干旱胁迫实验样地编号':'组')+(r+1),
+    ...names.map((_,j)=>10000+r*50+j)])
+  return [['类别',...names],Array(count+1).fill('---'),...values].map(row=>'|'+row.join('|')+'|').join('\n')
+}
+
+test('长名称保留完整对照，六种图表的测试样例不低于 10.5 磅',async()=>{
+  for(const [type,n] of [['bar',4],['column',8],['line',20],['pie',6],['donut',6],['stacked',10]]){
+    const deck=chartDeck(stressTable(n,1,true),{type})
+    const sh=layout(deck,0)
+    const chart=sh.items.find(item=>item.kind==='chart')
+    const text=drawables([chart]).filter(t=>t.kind==='text')
+    assert.ok(text.every(t=>t.size>=14),type)
+    assert.ok(chart.labels.every(v=>text.some(t=>t.value===v)),type)
+    assert.ok(!sh.findings.some(f=>f.code==='CHART_LABEL_OVERLAP'),type)
+    if(type==='line'){
+      const xml=await xmlOf(deck)
+      for(const label of chart.labels)assert.ok(xml.includes(label))
+    }
+  }
+})
+
+test('多系列精简标签仍覆盖每个系列，原生标签数量与预览一致',async()=>{
+  for(const [type,n,k] of [['bar',10,8],['column',10,8],['stacked',10,8],['line',20,8],['line',8,4],['column',5,3]]){
+    const raw=stressTable(n,k)
+    const {draw,xml}=await chartProbe(type,{},raw)
+    const findings=layout(chartDeck(raw,{type}),0).findings
+    assert.ok(!findings.some(f=>['CHART_LABEL_OVERLAP','CHART_SERIES_UNLABELED','CHART_TEXT_SMALL'].includes(f.code)),type)
+    const series=xml.match(/<c:ser>.*?<\/c:ser>/gs)
+    assert.equal(series.length,k)
+    const counts=series.map((s,j)=>{
+      const count=n-(s.match(/<c:delete val="1"/g)??[]).length
+      assert.ok(count>0,type+' series '+j)
+      assert.equal(draw.filter(t=>t.kind==='text'&&Number(t.value)%50===j&&Number(t.value)>=10000).length,count)
+      return count
+    })
+    if(type==='line')assert.ok(Math.max(...counts)-Math.min(...counts)<=1)
+    if(k===8){
+      assert.ok(new Set(draw.filter(t=>t.kind==='text'&&t.value.startsWith('长期')).map(t=>t.y)).size>1)
+      assert.ok(!draw.some(t=>t.value?.includes(' / ')))
+    }
+  }
+})
+
+test('超长类别对照按单词和汉字换行，保留末尾的样地编号',()=>{
+  const label='高山湿地不同水分梯度下长期连续监测的群落物种组成与土壤微生物多样性试验区样地编号-Z99'
+  const deck=chartDeck('|类别|个数|\n|---|---|\n|'+label+'|1|\n|对照|2|',{type:'column'})
+  const sheet=layout(deck,0)
+  const text=drawables(sheet.items.filter(i=>i.kind==='chart')).filter(i=>i.kind==='text'&&!i.align)
+  assert.ok(text.length>2)
+  assert.ok(text.map(t=>t.value).join('').includes(label))
+  assert.ok(text.every(t=>t.size>=14))
+  assert.ok(!sheet.findings.some(f=>f.code==='CHART_LABEL_OVERLAP'))
+})
