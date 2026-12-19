@@ -378,7 +378,13 @@
   .draft-native.expanded .draft-side .draft-tabs {margin-top:12px;box-shadow:0 0 0 6px white}
   .draft-native.expanded .draft-pagebar {border:0}
   .draft-native.expanded .draft-side {border-radius:var(--coach-surface) var(--coach-surface) 0 0;border-top:1px solid var(--stroke)}
-  .draft-native:not(.expanded) .draft-side,.draft-native .draft-nav {display:none}
+  .draft-native:not(.expanded) .draft-side,.draft-native:not(.outline-open) .draft-nav {display:none}
+  .draft-native .draft-grid.outline-open .draft-nav {display:flex;flex-direction:row;align-items:center;border-right:0;border-bottom:1px solid var(--stroke);padding:6px 12px;gap:10px;overflow:hidden}
+  .draft-native .draft-grid.outline-open .draft-outline-content {flex-direction:row;min-width:0;overflow:hidden}
+  .draft-native .draft-grid.outline-open .draft-pages {flex-direction:row;overflow:auto}
+  .draft-native .draft-grid.outline-open .draft-pages button {flex:none;padding:6px;align-items:center}
+  .draft-native .draft-grid.outline-open .draft-outline-content>small {display:none}
+  .draft-native.expanded .draft-grid.outline-open {grid-template-rows:auto clamp(180px,var(--split,min(60%,calc(54cqw + 54px))),100% - 180px) 12px minmax(168px,1fr)}
   .draft-native .draft-side {border:0;padding:14px var(--gutter)}
   .draft-native .draft-main,.draft-native .draft-side {overflow:visible}
   .draft-native .draft-main>* {max-width:100%}

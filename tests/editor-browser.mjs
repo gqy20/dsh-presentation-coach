@@ -18,9 +18,11 @@ window.orphans=async()=>recoveries(await window.openSaved())
 async function start(){
 const initial=localStorage.id?await window.openSaved():project({name:'浏览器测试',theme:'jade',pages:[blank('实验一'),blank('实验二')]})
 localStorage.id=initial.id
-createRoot(document.querySelector('.draft-studio')).render(<Editor p={initial} initial={1} list={[]}
-  feedbackProps={{}} blocked={{current:false}} settings={s=>{window.draft=s.draft;return null}}
-  run={async fn=>{try{await fn()}catch(e){window.testError=e.message}}} onSaved={v=>window.saved=v.draft.name}/>)
+const root=createRoot(document.querySelector('.draft-studio'))
+const editorProps={p:initial,initial:1,list:[],feedbackProps:{},blocked:{current:false},settings:s=>{window.draft=s.draft;return null},
+  run:async fn=>{try{await fn()}catch(e){window.testError=e.message}},onSaved:v=>window.saved=v.draft.name}
+root.render(<Editor {...editorProps}/>)
+window.openNative=()=>root.render(<Editor key="native" {...editorProps} session={{sessionId:'browser-test',open(){},publish(){return ()=>{}},watch(){return ()=>{}}}}/>)
 }
 void start()
 `,loader:'tsx',resolveDir:process.cwd()},plugins:[{name:'editor-entry',setup(b){
@@ -191,7 +193,16 @@ try{
   assert.match(await zip.file('ppt/slides/slide1.xml').async('string'),/presetClass="exit"/)
   assert.match(await zip.file('ppt/slides/slide2.xml').async('string'),/<p:cut\s*\/>/)
   assert.equal(await p.evaluate(()=>window.draft.pages[1].effect),'push-l')
+  await p.evaluate(()=>window.openNative())
+  await p.locator('.draft-native').waitFor()
+  const nativeOutline=p.locator('.draft-native .draft-outline-toolbar-toggle')
+  assert.equal(await nativeOutline.isVisible(),true,'侧栏模式应提供展开大纲入口')
+  await nativeOutline.click()
+  assert.equal(await p.locator('.draft-native .draft-grid.outline-open .draft-nav').isVisible(),true,'侧栏模式展开后应显示大纲')
+  await p.getByRole('button',{name:'收起大纲',exact:true}).click()
+  assert.equal(await nativeOutline.isVisible(),true,'侧栏模式收起后应保留顶部恢复入口')
   console.log('100 页连续切页，最多同时挂载缩略图',maxMounted)
   console.log('模拟配额不足、重新加载、确认恢复与草稿清理通过')
   console.log('编辑器快捷键、批量操作、查找替换、截图粘贴、拖入多图和撤销通过')
+  console.log('侧栏模式可展开和收起页面大纲通过')
 }finally{await browser.close()}
