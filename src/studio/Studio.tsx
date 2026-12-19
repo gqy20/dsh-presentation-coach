@@ -406,6 +406,16 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
   const [proposal,preview]=useState<Proposal>()
   const [grant,setGrant]=useState<Grant>({scope:'all'})
   const [expanded,expand]=useState(!session||report?.studio?.project===initial.id)
+  const outlineKey='ppt-outline-collapsed:'+initial.id
+  const [outlineCollapsed,setOutlineCollapsed]=useState(()=>{
+    try{return localStorage.getItem(outlineKey)==='1'}catch{return false}
+  })
+  useEffect(()=>{
+    try{
+      if(outlineCollapsed)localStorage.setItem(outlineKey,'1')
+      else localStorage.removeItem(outlineKey)
+    }catch{}
+  },[outlineCollapsed,outlineKey])
   useEffect(()=>{
     if(fields.current)fields.current.scrollTop=0
   },[tab,expanded,session])
@@ -881,11 +891,16 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
           </section>)}
         </div>
       </div>:
-    <fieldset className="draft-grid" disabled={busy}>
+    <fieldset className={'draft-grid'+(outlineCollapsed?' outline-collapsed':'')} disabled={busy}>
       <nav className="draft-nav" aria-label="页面大纲">
-        <div className="draft-row"><strong>大纲 · {draft.pages.length} 页</strong>
-          <button aria-label="加页" disabled={draft.pages.length>=maxPages} onClick={()=>insert(false)}><Icon name="add"/></button>
+        <div className="draft-row draft-outline-head"><strong>大纲 · {draft.pages.length} 页</strong>
+          <div className="draft-actions">
+            <button className="draft-outline-toggle" aria-label={outlineCollapsed?'展开大纲':'收起大纲'} title={outlineCollapsed?'展开大纲':'收起大纲'} aria-expanded={!outlineCollapsed} aria-controls="draft-outline-pages"
+              onClick={()=>setOutlineCollapsed(value=>!value)}><Icon name="left"/></button>
+            <button className="draft-outline-add" aria-label="加页" disabled={draft.pages.length>=maxPages} onClick={()=>insert(false)}><Icon name="add"/></button>
+          </div>
         </div>
+        <div id="draft-outline-pages" className="draft-outline-content">
         <PageOutline visible={visiblePages} reorder={lockedTools?undefined:(from,before)=>{
           try{
             const {pages,active}=batchPages(draft,[from],'move',before)
@@ -894,6 +909,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
         }} outline={outline} deck={draft} results={results} sections={sections}
           active={page.id} onSelect={go} report={report} projectId={p.id}/>
         <small><Icon name="clock" size={14}/>预计 {duration(total)}</small>
+        </div>
       </nav>
 
       <div className="draft-main">

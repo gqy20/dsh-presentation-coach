@@ -124,7 +124,17 @@
   .draft-nav {border-right:1px solid var(--stroke);padding:12px;gap:10px}
   .draft-nav>.draft-row {padding-inline:4px}
   .draft-nav>.draft-row button {border:0;background:var(--wash);padding-inline:8px}
-  .draft-nav>small {padding:12px 4px 0;border-top:1px solid var(--stroke);font-variant-numeric:tabular-nums}
+  .draft-outline-head {justify-content:space-between}
+  .draft-outline-head .draft-actions {gap:2px}
+  .draft-outline-toggle {transition:transform .16s ease}
+  .draft-outline-content {display:flex;flex-direction:column;min-height:0;flex:1;overflow:hidden}
+  .draft-grid.outline-collapsed {grid-template-columns:48px minmax(0,1fr) clamp(320px,25cqw,400px)}
+  .draft-grid.outline-collapsed .draft-nav {padding:8px 6px;gap:0;align-items:center}
+  .draft-grid.outline-collapsed .draft-outline-head {padding-inline:0}
+  .draft-grid.outline-collapsed .draft-outline-head strong,.draft-grid.outline-collapsed .draft-outline-add,
+  .draft-grid.outline-collapsed .draft-outline-content {display:none}
+  .draft-grid.outline-collapsed .draft-outline-toggle {transform:rotate(180deg);padding-inline:7px}
+  .draft-outline-content>small {padding:12px 4px 0;border-top:1px solid var(--stroke);font-variant-numeric:tabular-nums}
   .draft-pages {display:flex;flex-direction:column;gap:4px;min-height:0;flex:1;overflow:auto;scrollbar-width:thin;padding:2px}
   .draft-pages button {height:auto;flex:none;display:grid;grid-template-columns:2.3ch 1fr;gap:8px;align-items:baseline;
     border-color:transparent;padding:11px 8px;text-align:left;white-space:normal}
@@ -214,7 +224,7 @@
   .draft-main .draft-notes:focus-within {border-color:var(--focus);box-shadow:0 0 0 2px #26725818}
   .draft-pagebar .draft-notes-head small {font-size:12px}
   .draft-notes textarea {line-height:1.75;border-radius:var(--coach-group);margin-top:6px}
-  .draft-main .draft-notes textarea {margin:0;padding:10px 14px;border:0;outline:none;resize:vertical;border-radius:0;background:transparent}
+  .draft-main .draft-notes textarea {margin:0;padding:10px 14px;border:0;outline:none;resize:vertical;border-radius:0;background:transparent;min-height:190px}
   .draft-main .draft-notes textarea:focus-visible {outline:none}
   .draft-notes-head small {gap:5px}
   .draft-warning,.draft-main [role=alert] {margin-top:8px}
