@@ -1,3 +1,4 @@
+import {imageReport} from './quality'
 import {phase} from './animations'
 import {typography,type Run} from './geometry'
 import type {Sheet} from './layout'
@@ -20,14 +21,16 @@ export function localFont(name:string):Availability{
   }catch{return 'unknown'}
 }
 
-export function preflight(deck:Deck,sheets:Sheet[],format:'pptx'|'pdf'|'both',probe=localFont){
+export function preflight(deck:Deck,sheets:Sheet[],format:'pptx'|'pdf'|'both',probe=localFont,numbers?:number[]){
   const cuts:number[]=[]
   let previousExit=false
   const used=new Map<string,Set<number>>()
   const issues:{page:number;level:'error'|'warning'|'suggestion';fix:string}[]=[]
   const seen=new Set<string>()
+  const content=new Map<string,number>()
   sheets.forEach((sheet,i)=>{
-    const page=i+1
+    const page=numbers?.[i]??i+1
+    if(numbers&&i&&page!==numbers[i-1]+1)previousExit=false
     function add(level:'error'|'warning'|'suggestion',fix:string){
       const key=page+'-'+fix
       if(!seen.has(key)){seen.add(key);issues.push({page,level,fix})}
@@ -53,7 +56,17 @@ export function preflight(deck:Deck,sheets:Sheet[],format:'pptx'|'pdf'|'both',pr
       if(item.kind==='table')for(const row of item.cells)for(const cell of row)
         cell.lines.forEach((text,j)=>line(text,item.font,cell.runs?.[j]))
     }
-    const slide=deck.pages[i]
+    const slide=deck.pages[page-1]
+    for(const image of imageReport(sheet.items)){
+      if(image.warning)add('warning','图片 '+image.element+' 有效分辨率仅 '+image.ppi+' PPI，请核对清晰度')
+    }
+    if(slide.body?.trim()&&slide.title?.trim()&&!slide.picture&&!slide.course&&!slide.clip){
+      const key=JSON.stringify([slide.title.trim(),slide.body.trim()])
+      const first=content.get(key)
+      if(first)add('suggestion','标题和正文与第 '+first+' 页相同，请核对是否需要保留')
+      else content.set(key,page)
+    }
+    if(/^(?:点击添加标题|单击此处添加标题|Click to add title)$/i.test(slide.title?.trim()))add('warning','请替换标题占位符')
     if(format!=='pdf'&&!slide.hidden){
       if(previousExit&&slide.effect&&slide.effect!=='appear'&&slide.effect!=='cut'){
         cuts.push(page)

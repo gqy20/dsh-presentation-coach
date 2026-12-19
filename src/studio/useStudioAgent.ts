@@ -1,3 +1,5 @@
+import {preflight} from './preflight'
+import {prepareFormulas} from './math-client'
 import {useMemo,useRef,useState,type RefObject} from 'react'
 import type {Report} from '../workspace/storage'
 import {useConversation,type Quotes,type Session} from './Conversation'
@@ -55,6 +57,15 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
         if(answer.auditPages){
           const pages=answer.auditPages
           if(pages.some(n=>access.scope==='page'?n!==answer.index+1:!access.numbers.includes(n)))throw Error('页面未授权')
+          if(answer.auditFormat){
+            await prepareFormulas(draft)
+            if(!live.current||current.current!==p||scopeNow.current!==grant)throw Error('检查授权已改变')
+            const numbers=[...pages].sort((a,b)=>a-b)
+            const sheets=numbers.map(n=>layout(draft,n-1,sections[n-1]))
+            const report=preflight(draft,sheets,answer.auditFormat,undefined,numbers)
+            return JSON.stringify({...report,format:answer.auditFormat,numbers,totalIssues:report.issues.length,
+              issues:report.issues.slice(0,50),truncated:report.issues.length>50,playbackVerified:false})
+          }
           return JSON.stringify(styleReport(pages,i=>layout(draft,i,sections[i])))
         }
         if(answer.previewPage!==undefined){

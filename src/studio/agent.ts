@@ -1,3 +1,5 @@
+import {existsSync} from 'node:fs'
+import {join,delimiter} from 'node:path'
 import {arrangeGraphs,autoGraph} from './diagram-auto'
 import { createHash, randomUUID } from 'node:crypto'
 import {CoachError,problem} from '../issues'
@@ -23,7 +25,7 @@ export type Selection={
 }
 export type Suggestion=Pick<Selection,'project'|'revision'|'pageId'|'index'> & {
   cursor:number; traceId?:string; media?:Record<string,string>; pages:Editable[]; reason:string; autoApply?:string
-  elementOffset?:number; auditPages?:number[]; previewPage?:number; compact?:boolean; format?:'pptx'|'pdf'|'both'; batch?:import('./batch').Batch; receipt?:string; access?:Access
+  auditFormat?:'pptx'|'pdf'|'both'; elementOffset?:number; auditPages?:number[]; previewPage?:number; compact?:boolean; format?:'pptx'|'pdf'|'both'; batch?:import('./batch').Batch; receipt?:string; access?:Access
 }
 type Focus={consumed?:string[];sessionId:string;token:string;target:Selection;expires:number}
 type Turn=Focus & {read:boolean; submitted:boolean;failed?:Batch}
@@ -51,7 +53,18 @@ export interface ConversationHost{
 }
 const reasons={REF_EXPIRED:'引用已过期，请重新发送',REF_MISSING:'请提供本轮 PPT 引用',REF_REVOKED:'关联已解除，请先重新关联',REF_SUPERSEDED:'请使用新一轮引用',REVISION_CONFLICT:'项目版本已变化，请重新发送',SCOPE_CHANGED:'授权范围已变化，请重新发送',PANEL_OFFLINE:'右栏已断联，请检查面板'}
 type Reason=keyof typeof reasons
-const actions=['capabilities','elements','templates','rules','status','help','open','create','context','outline','read','styles','preview','batch','export','edit','propose']
+function officeEnvironment(){
+  const windows=process.platform==='win32'
+  const roots=[process.env.ProgramFiles,process.env['ProgramFiles(x86)']].filter((v):v is string=>!!v)
+  const dirs=(process.env.PATH??'').split(delimiter).filter(Boolean)
+  const installed=(binary:string,locations:(string|undefined)[])=>[...locations,...dirs.map(dir=>join(dir,binary))]
+    .some(path=>path&&existsSync(path))?'detected':'unknown'
+  return {platform:process.platform,playbackVerified:false,
+    powerpoint:installed(windows?'POWERPNT.EXE':'powerpnt',['/Applications/Microsoft PowerPoint.app',...roots.map(root=>join(root,'Microsoft Office/root/Office16/POWERPNT.EXE'))]),
+    wps:installed(windows?'wpp.exe':'wpp',['/Applications/wpsoffice.app',...roots.map(root=>join(root,'Kingsoft/WPS Office/office6/wpp.exe'))]),
+    libreoffice:installed(windows?'soffice.exe':'soffice',[process.env.LIBREOFFICE_PATH,'/Applications/LibreOffice.app','/usr/bin/libreoffice',...roots.map(root=>join(root,'LibreOffice/program/soffice.exe'))])}
+}
+const actions=['audit','capabilities','elements','templates','rules','status','help','open','create','context','outline','read','styles','preview','batch','export','edit','propose']
 function parsePayload(payload:string){
   try{return JSON.parse(payload)}catch{throw new CoachError('INVALID_JSON','请检查 payload 的 JSON 格式',{field:'payload'})}
 }
@@ -244,7 +257,7 @@ export class SlideBridge {
       exec.signal.throwIfAborted()
       const session=sessionOf(exec.agent)
       this.prune()
-      if(action==='capabilities')return JSON.stringify({actions,readFields:readable,help:Object.keys(promptText.studio.help!),
+      if(action==='capabilities')return JSON.stringify({actions,environment:officeEnvironment(),readFields:readable,help:Object.keys(promptText.studio.help!),
         maxPages:100,workspaceFiles:!!this.workspace,visionService:!!this.vision,exportFormats:['pptx','pdf','both'],exportScope:'all'})
       if(action==='help'){
         const topics:Record<string,string>={...promptText.studio.help!}
@@ -338,13 +351,17 @@ export class SlideBridge {
           autoApply:!!autoApply})
       }
       if(t.submitted)throw new CoachError('ALREADY_SUBMITTED','每轮只能提交一次候选。',{next:'check_status'})
-      if(action==='preview'||action==='elements'||action==='styles'){
+      if(action==='preview'||action==='elements'||action==='styles'||action==='audit'){
         if(payload.length>8*1024*1024)throw new CoachError('PAYLOAD_TOO_LARGE','预览参数过大')
         const params=payload?parsePayload(payload):undefined
         const elementOffset=action==='elements'?params?.offset??0:undefined
         if(elementOffset!==undefined&&(!Number.isSafeInteger(elementOffset)||elementOffset<0))throw Error('offset 须为非负整数')
-        const auditPages=action==='styles'?(payload?params?.pages:access.numbers):undefined
-        if(action==='styles'){
+        const auditFormat=action==='audit'?params?.format??'both':undefined
+        if(auditFormat!==undefined&&!['both','pdf','pptx'].includes(auditFormat))throw Error('请选择 pptx、pdf 或 both')
+        const inspecting=action==='styles'||action==='audit'
+        if(inspecting&&payload&&(!params||typeof params!=='object'||Array.isArray(params)))throw Error('检查参数须为对象')
+        const auditPages=inspecting&&params?.pages!==undefined?params.pages:inspecting?access.numbers:undefined
+        if(inspecting){
           if(!Array.isArray(auditPages)||!auditPages.length||auditPages.length>access.numbers.length||
             new Set(auditPages).size!==auditPages.length)throw Error('请提供不重复的授权页码')
           for(const n of auditPages)allowed(n,access)
@@ -359,7 +376,7 @@ export class SlideBridge {
           if(!Array.isArray(candidate.updates)||!candidate.updates.length||!candidate.updates.some(u=>u?.number===number))throw Error('预览 updates 须包含目标页')
           validateBatch(candidate,access,target.total)
         }
-        const answer:Suggestion={elementOffset,project,revision,pageId,index,access,batch:candidate,compact:params?.compact===true,...(auditPages?{auditPages}:{previewPage:number}),cursor:++this.sequence,pages:[],reason:'预览'}
+        const answer:Suggestion={auditFormat,elementOffset,project,revision,pageId,index,access,batch:candidate,compact:params?.compact===true,...(auditPages?{auditPages}:{previewPage:number}),cursor:++this.sequence,pages:[],reason:'预览'}
         this.answers.set(t.sessionId,answer)
         try{
           const reply=await this.commands.request(t.sessionId,{kind:'batch',token:t.token},exec.signal,traceId)

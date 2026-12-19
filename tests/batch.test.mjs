@@ -981,3 +981,18 @@ test('能力发现不要求关联，元素查询仅授权页且可分页',async(
   assert.equal(elementReport(items,[],60).elements.length,1)
   assert.ok(!JSON.stringify(report).includes('private'))
 })
+
+test('audit 严格限制授权页与导出格式，检查不消耗提交机会',async()=>{
+  const {bridge,target,base,send,run}=host()
+  bridge.focus({...base,target})
+  const ref=await send()
+  await assert.rejects(run('audit',{pages:[1]},ref))
+  await assert.rejects(run('audit',{format:'exe'},ref))
+  const pending=run('audit',{format:'pdf'},ref)
+  const {answer}=bridge.focus(base)
+  assert.deepEqual(answer.auditPages,selected.numbers)
+  assert.equal(answer.auditFormat,'pdf')
+  bridge.commands.reply('session',answer.receipt,'','{"issues":[]}')
+  assert.deepEqual(JSON.parse(await pending).issues,[])
+  assert.equal(JSON.parse(await run('status',undefined,ref)).submitted,false)
+})

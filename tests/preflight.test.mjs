@@ -45,3 +45,19 @@ test('Impress 仅替换退出动画后的可见页动态转场，保留原稿与
   assert.deepEqual(copy.pages.map(p=>p.effect),[undefined,'fade','cut','cut','wipe-r',undefined,'cut',undefined,'appear'])
   assert.deepEqual(preflight(copy,sheets,'pptx').cuts,[])
 })
+
+test('授权页预检使用原页码，跳过未授权间隔的退出转场推断',()=>{
+  const deck={pages:[{animations:[{effect:'fadeOut'}]},{},{effect:'fade'}]}
+  const report=preflight(deck,[sheet,{...sheet,errors:['溢出']}],'pptx',localFont,[1,3])
+  assert.equal(report.issues[0].page,3)
+  assert.deepEqual(report.cuts,[])
+  assert.ok(report.issues.every(issue=>issue.page!==2))
+})
+
+test('检查重复正文和默认标题占位符，仅在本次检查范围内比较',()=>{
+  const p={title:'点击添加标题',body:'相同内容'}
+  const report=preflight({pages:[p,p,p]},[sheet,sheet],'both',localFont,[1,3])
+  assert.equal(report.issues.filter(i=>i.level==='warning').length,2)
+  assert.match(report.issues.at(-1).fix,/第 1 页/)
+  assert.equal(report.issues.at(-1).page,3)
+})
