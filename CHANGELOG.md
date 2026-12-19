@@ -4,7 +4,7 @@
 
 ## [Unreleased]
 
-## [0.5.0] - 2026-12-19
+## [0.5.1] - 2026-12-19
 
 ### 新增
 
@@ -21,7 +21,7 @@
 
 ### 图表与发布
 
-- 同时发布到 GitHub Packages，保留 npm 和 GitHub Release 下载渠道。
+- 增加 GitHub Packages 发布渠道。修复 macOS 临时路径比较和 Linux 中文字体检查环境。0.5.0 仅有 Git 标签，未分发安装包。
 - 页面转场扩展为 30 种 ECMA-376 标准转场（推进、擦除、覆盖、劈裂、缩放、形状与格栅等），用于导出后的 PPTX 放映。同时修正转场元素位置，符合 `cSld → clrMapOvr → transition → timing` 顺序。
 - 新增「数据透视表」版式：读取多列原始数据，按行、列、值字段聚合成交叉表，支持求和、计数、平均、最小、最大与合计，可按名称或合计排序、只留前 N 行并追加占比列，沿用科研表格的列宽、密度与对齐参数，三端共用同一张可编辑表格。
 - 新增 `pnpm run check:transitions` 与 `office.yml` 工作流：在带 PowerPoint 的 self-hosted Windows runner 上回读转场与动画识别码，不依赖私有示例。

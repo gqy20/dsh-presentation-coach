@@ -7,7 +7,7 @@
 - **npm** 选择官方源，输入 `@gqy20/dsh-presentation-coach`。
 - **本地包** 从 [GitHub Releases](https://github.com/gqy20/dsh-presentation-coach/releases/latest) 下载 `.tgz`，填入文件的本地绝对路径。
 
-升级到 0.5.0 前，建议从「导出 → 项目」另存 JSON。旧项目在下次保存时迁移。录音、历史版本和文献原件不在 JSON 中，请保留原 DSH 配置。
+升级到 0.5.1 前，建议从「导出 → 项目」另存 JSON。旧项目在下次保存时迁移。录音、历史版本和文献原件不在 JSON 中，请保留原 DSH 配置。
 
 ## 首页演示与副本
 

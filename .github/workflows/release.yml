@@ -35,8 +35,8 @@ jobs:
       - run: pnpm run check
       - name: LibreOffice headless smoke
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq libreoffice-impress > /dev/null 2>&1
-          pnpm run check:libreoffice
+          sudo apt-get update -qq && sudo apt-get install -y -qq libreoffice-impress fonts-noto-cjk > /dev/null 2>&1
+          pnpm run check:libreoffice --require
       - name: Prepare release notes from CHANGELOG.md
         shell: bash
         run: |

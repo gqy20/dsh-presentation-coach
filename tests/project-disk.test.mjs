@@ -1,14 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {build} from 'esbuild'
-import {rename,mkdtemp,rm,readFile,writeFile,readdir,mkdir} from 'node:fs/promises'
+import {realpath,rename,mkdtemp,rm,readFile,writeFile,readdir,mkdir} from 'node:fs/promises'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {randomUUID} from 'node:crypto'
 const {outputFiles}=await build({stdin:{contents:"export * from './src/workspace/project-disk';export * from './src/studio/model'",resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',write:false})
 const {projectDisk,parseBackup,blank}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
 async function setup(t){
-  const home=await mkdtemp(join(tmpdir(),'coach-test-'))
+  const home=await realpath(await mkdtemp(join(tmpdir(),'coach-test-')))
   const disk=projectDisk(home)
   t.after(async()=>{disk.close();await rm(home,{recursive:true,force:true})})
   const id=randomUUID()
