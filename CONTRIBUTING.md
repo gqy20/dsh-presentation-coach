@@ -46,6 +46,12 @@ node scripts/bench-studio.mjs <启动日志> <报告.json> <示例项目.json> <
 
 提交说明采用 `类型(范围): 说明`。变更包入口或运行资源时，同步核对 package.json 的 exports、files、DSH bundle 声明和 `scripts/package-files.mjs` 的发布白名单，并用生成的 tgz 在独立的桌面配置中试装。
 
+## 案例与放映检查
+
+运行 pnpm run test:examples 检查内置案例。带 --local 时同时检查本机四份快照。宿主只读 DSH_HOME/talk-lab/examples 下的 index.json（数组，每项含 id、count、cover，cover 为单页项目）和对应的 <id>.studio.json，编号仅允许小写字母、数字与连字符。不得将这些私人文件加入仓库或发布包。
+
+Windows 安装 WPS 演示后可运行 pnpm run check:wps。它会生成临时课件，编辑备注，另存并重开，在前台放映约半分钟，核对动画、转场和逐次推进的页码。放映期间请勿手动翻页。像素和动画方向仍需单独观察。
+
 ## 发布
 
 更新日志按使用场景归类，同一功能多次调整只写最终行为。涉及默认授权、数据迁移或模型配置的变化放在「升级须知」最前面。修复说明写用户遇到的问题，内部路径、测试脚本和实现细节留在开发文档。归档后保留空的 `Unreleased` 标题。

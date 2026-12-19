@@ -1,5 +1,4 @@
 import { readFileSync } from 'node:fs'
-import { pathToFileURL } from 'node:url'
 import { channel } from './release-channel.mjs'
 
 // Only level-two version headings delimit entries. Never interpolate the log into shell code.
@@ -46,7 +45,7 @@ export function releaseNotes(text, pkg, tag) {
   ].join('\n\n') + '\n'
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {
   const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8')
   const pkg = JSON.parse(read('package.json'))
   process.stdout.write(releaseNotes(read('CHANGELOG.md'), pkg, process.argv[2] ?? 'v' + pkg.version))
