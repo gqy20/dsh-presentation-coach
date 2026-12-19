@@ -6,7 +6,7 @@ export type UsageSnapshot={
   toolCalls?:number;cost?:number;currency?:string;model?:string;updatedAt?:number;reason?:string
 }
 const compact=(n?:number)=>n===undefined?'—':n<1000?String(n):n<1000000?(n/1000).toFixed(1)+'k':(n/1000000).toFixed(2)+'m'
-const money=(n?:number,c?:string)=>n===undefined?'—':(c??'¥')+n.toFixed(4)
+const money=(n?:number,c?:string)=>n===undefined?'—':(c==='USD'?'$':c??'¥')+n.toFixed(4)
 export function UsageSummary({sessionId}:{sessionId?:string}){
   const [data,setData]=useState<UsageSnapshot>()
   const [error,setError]=useState(false)

@@ -13,6 +13,7 @@ import { questionLimit } from './definitions'
 import WebSocket from 'ws'
 import { evaluate, validateSources } from './evidence'
 import { askWithAgent, investigate, reviewWithAgent, type Native, type Study } from './agent'
+import { readUsage } from './usage'
 
 export const name = 'dsh-presentation-coach'
 export const inject = ['webServer','credentials','agents','tools','agentDefaultModel']
@@ -207,8 +208,7 @@ async function verifySpeech(key: string) {
 }
 
 type Host = Native & Partial<ConversationHost> & {sessionProjections?:{
-  stateOf?:(name:string,sessionId:string)=>unknown
-  get?:(name:string,sessionId:string)=>unknown
+  stateOf:(name:'contextTimeline',sessionId:string)=>unknown
 }} & { credentials: Credentials; effect: (setup: () => () => void) => void; webServer: { register: (route: {
   kind: string; path: string; auth:'required'; handler: (req: IncomingMessage, res: ServerResponse, peer?:{principal:{kind:string}}) => Promise<void>
 }) => () => void } }
@@ -293,13 +293,8 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
       if(op==='usage'){
         const raw=JSON.parse((await body(req,32*1024)).toString())
         const sessionId=typeof raw?.sessionId==='string'&&/^[a-f0-9-]{36}$/.test(raw.sessionId)?raw.sessionId:undefined
-        const service=projections as Host['sessionProjections']
-        if(!sessionId||!service){json({available:false,reason:'宿主未提供 dsh-context 用量服务'});return}
-        const state=service.stateOf?.('contextTimeline',sessionId)??service.get?.('contextTimeline',sessionId)
-        if(!state||typeof state!=='object'){json({available:false,reason:'当前会话暂无用量数据'});return}
-        const value=state as Record<string,any>,total=value.total??value.tokens??value.totalTokens??value.totals?.total
-        const cost=typeof value.cost==='number'?value.cost:undefined
-        json({available:true,input:value.input??value.user??value.humanInputs,cacheRead:value.cacheRead??value.cache?.read,output:value.output??value.generatedAnswerTokens,total,toolCalls:value.toolCalls??value.tools?.count??value.commandStats?.calls,cost,currency:value.currency??'¥',model:value.model??value.lastModel,updatedAt:Date.now()})
+        if(!sessionId){json({available:false,reason:'缺少 DSH 会话标识'});return}
+        json(readUsage(projections,sessionId))
         return
       }
       if(op==='cloud'){
