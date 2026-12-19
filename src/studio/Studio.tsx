@@ -1,3 +1,4 @@
+import {visibleExamples,exampleDeck} from '../workspace/Examples'
 import {ProjectBrowser} from '../workspace/ProjectBrowser'
 import {ExportReview} from './ExportReview'
 import {EditorTools,type EditorTool} from './EditorTools'
@@ -175,6 +176,8 @@ export function Studio(props:Props){
   const [choosingTemplate,chooseTemplate]=useState(false)
   const [creation,stage]=useState<Deck>()
   const blocked=useRef(false)
+  const [sharing,share]=useState<{names:string[];finish:(allow:boolean)=>void}>()
+  useEffect(()=>()=>sharing?.finish(false),[sharing,props.session?.sessionId])
   async function create(d:Deck,source?:Source,generated=false,directory?:Directory){
     const p=await createProject(d,generated?'会话创建':undefined)
     if(source)await save(markdownKey(p.id),source).catch(()=>setError('本次关联有效，重开时需重新选择 Markdown'))
@@ -188,9 +191,42 @@ export function Studio(props:Props){
     return p.id
   }
   useStudioPanel(!busy?props.session?.sessionId:undefined,async command=>{
+    if(command.kind==='projects'||command.kind==='examples'){
+      const entries=command.kind==='projects'?(await projects()).map(({id,name})=>({id,name})):
+        (await visibleExamples()).map(({id,cover})=>({id,name:cover.name}))
+      const matches=entries.filter(entry=>entry.name.toLowerCase().includes(command.query.toLowerCase()))
+      const rows=matches.slice(0,20)
+      const allow=await new Promise<boolean>(resolve=>{
+        const timer=setTimeout(()=>finish(false),20000)
+        function finish(ok:boolean){clearTimeout(timer);share(undefined);resolve(ok)}
+        share({names:rows.map(row=>row.name),finish})
+      })
+      return JSON.stringify(allow?{entries:rows,truncated:matches.length>20}:{state:'declined'})
+    }
     if(command.kind==='templates')return JSON.stringify({templates:readPersonal().map(({id,name})=>({id,name}))})
     if(command.kind==='open')return '已打开本会话的 PPT 制作。新建整稿可继续调用 create。'
     if(blocked.current||creation||courses)throw Error('当前有未保存修改或待确认候选，请先处理')
+    if(command.kind==='openProject'||command.kind==='duplicate'){
+      setBusy(true)
+      try{
+        const item=command.source==='projects'?(await projects()).find(row=>row.id===command.item):undefined
+        const example=command.source==='examples'?(await visibleExamples()).find(row=>row.id===command.item):undefined
+        if(!item&&!example)throw Error('项目或案例已不可用，请重新查询')
+        const project=item?await getProject(item.id):undefined
+        if(command.kind==='openProject'){
+          if(!project||blocked.current)throw Error('无法切换项目，请检查当前编辑状态')
+          linkFolder(undefined);connect(undefined);setSelected(project)
+          return JSON.stringify({state:'opened',name:project.draft.name,next:'new_turn'})
+        }
+        const original=project?.draft??await exampleDeck(example!)
+        const deck={...original,name:original.name+' · 副本'}
+        if(blocked.current)throw Error('请先处理未保存修改')
+        if(!props.autoApply){stage(deck);return creationReceipt(deck,'pending')}
+        await create(deck,undefined,true)
+        return JSON.stringify({state:'saved',name:deck.name,total:deck.pages.length,next:'new_turn'})
+      }finally{setBusy(false)}
+    }
+    if(command.kind!=='create')throw Error('未知项目操作')
     const finish=startMetric('import')
     describe('正在创建汇报')
     setError('')
@@ -298,6 +334,14 @@ export function Studio(props:Props){
   }} onDragLeave={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setDragging(false)}}
     onDrop={event=>{setDragging(false);if(!creation)drop(event);else event.preventDefault()}}>
     <Hints/>
+    {sharing&&<dialog className="draft-multi" aria-label="分享项目名称" ref={node=>{if(node&&!node.open)node.showModal()}}
+      onCancel={()=>sharing.finish(false)} onKeyDown={e=>e.stopPropagation()}>
+      <h2>允许当前对话查看以下名称？</h2>
+      <p>本轮可打开项目或创建副本。正文和讲稿不会随列表发送。</p>
+      <div className="draft-multi-list">{sharing.names.length?sharing.names.map((name,i)=><p key={i}>{name}</p>):'没有匹配结果'}</div>
+      <div className="draft-row"><button autoFocus onClick={()=>sharing.finish(false)}>取消</button>
+        <button onClick={()=>sharing.finish(true)}>仅本轮允许</button></div>
+    </dialog>}
     {choosingTemplate&&<TemplatePicker close={()=>chooseTemplate(false)} apply={deck=>{chooseTemplate(false);void run(()=>create(deck))}}/>}
     {(!selected||creation)&&<Feedback {...feedback}/>}
     {creation&&<div className="draft-diff" role="region" aria-label="整稿候选">

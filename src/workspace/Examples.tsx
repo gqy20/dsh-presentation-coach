@@ -22,6 +22,24 @@ export async function copyProject(deck:Deck){
   return project.id
 }
 
+function builtins(){
+  return demos().map((cover,i)=>({id:i?'motion':'charts',cover,count:cover.pages.length}))
+}
+async function localExamples():Promise<Card[]>{
+  const {text}=await api('project-disk',{action:'example'})
+  return text?JSON.parse(text).map(({id,count,cover}:Card)=>({
+    id:'local-'+id,count,cover:parseBackup(JSON.stringify(cover)),local:true
+  })):[]
+}
+export async function visibleExamples(){
+  const prefs=preferences()
+  return [...await localExamples(),...builtins()].filter(card=>prefs[card.id]!=='hide')
+}
+export async function exampleDeck(card:Card){
+  const raw=card.local?(await api('project-disk',{action:'example',id:card.id.slice(6)})).text:JSON.stringify(card.cover)
+  return parseBackup(raw)
+}
+
 export function Examples({edit,loading}:{edit:(id:string)=>void;loading:boolean}){
   const [cards,setCards]=useState<Card[]>([])
   const [prefs,setPrefs]=useState(preferences)
@@ -31,14 +49,10 @@ export function Examples({edit,loading}:{edit:(id:string)=>void;loading:boolean}
   const [show,present]=useState<Deck>()
   useEffect(()=>{
     let alive=true
-    const built=demos().map((cover,i)=>({id:i?'motion':'charts',cover,count:cover.pages.length}))
+    const built=builtins()
     setCards(built)
-    void api('project-disk',{action:'example'}).then(({text})=>{
-      if(!alive||!text)return
-      const local=JSON.parse(text).map(({id,count,cover}:Card)=>({
-        id:'local-'+id,count,cover:parseBackup(JSON.stringify(cover)),local:true
-      }))
-      setCards([...local,...built])
+    void localExamples().then(local=>{
+      if(alive)setCards([...local,...built])
     }).catch(()=>{if(alive)setError('本机案例目录读取失败，仍可使用内置案例')})
     return ()=>{alive=false}
   },[])
@@ -52,8 +66,7 @@ export function Examples({edit,loading}:{edit:(id:string)=>void;loading:boolean}
   async function open(card:Card,copy=false){
     setBusy(true);setError('')
     try{
-      const raw=card.local?(await api('project-disk',{action:'example',id:card.id.slice(6)})).text:JSON.stringify(card.cover)
-      const deck=parseBackup(raw)
+      const deck=await exampleDeck(card)
       if(!copy){present(deck);return}
       edit(await copyProject(deck))
     }catch(e){setError(e instanceof Error?e.message:'无法读取案例')}

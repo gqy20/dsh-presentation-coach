@@ -64,7 +64,8 @@ function officeEnvironment(){
     wps:installed(windows?'wpp.exe':'wpp',['/Applications/wpsoffice.app',...roots.map(root=>join(root,'Kingsoft/WPS Office/office6/wpp.exe'))]),
     libreoffice:installed(windows?'soffice.exe':'soffice',[process.env.LIBREOFFICE_PATH,'/Applications/LibreOffice.app','/usr/bin/libreoffice',...roots.map(root=>join(root,'LibreOffice/program/soffice.exe'))])}
 }
-const actions=['audit','capabilities','elements','templates','rules','status','help','open','create','context','outline','read','styles','preview','batch','export','edit','propose']
+const libraryActions=['projects','examples','openProject','duplicate']
+const actions=[...libraryActions,'audit','capabilities','elements','templates','rules','status','help','open','create','context','outline','read','styles','preview','batch','export','edit','propose']
 function parsePayload(payload:string){
   try{return JSON.parse(payload)}catch{throw new CoachError('INVALID_JSON','请检查 payload 的 JSON 格式',{field:'payload'})}
 }
@@ -118,7 +119,7 @@ export class SlideBridge {
   vision?:{llm:{resolveModelInfo:(provider:string,model:string)=>Promise<{inputModalities?:string[]}>};attachments:{saveImages:(images:{data:Uint8Array;mediaType:string;name:string}[])=>Promise<unknown[]>}}
   workspace?:WorkspaceFiles
   readonly commands=new Commands()
-  private launchTurns=new Map<string,{expires:number;created:boolean;agent:WeakRef<Agent & {status?:string}>}>()
+  private launchTurns=new Map<string,{expires:number;created:boolean;library?:Map<string,{source:'projects'|'examples';item:string}>;agent:WeakRef<Agent & {status?:string}>}>()
   private active=new Map<string,Focus>()
   private queue=new Map<string,Focus>()
   private turns=new Map<string,Turn>()
@@ -206,7 +207,7 @@ export class SlideBridge {
     const session=sessionOf(exec.agent)
     this.prune()
     if(exec.arguments?.action==='help'||exec.arguments?.action==='capabilities')return
-    if(session&&['templates','open','create','status'].includes(exec.arguments?.action??'')&&this.launchTurns.has(session))return
+    if(session&&[...libraryActions,'templates','open','create','status'].includes(exec.arguments?.action??'')&&this.launchTurns.has(session))return
     if(!this.resolve(session,exec.arguments?.ref)){
       const traceId=randomUUID()
       const report=this.invalid(session,exec.arguments?.ref).report(traceId)
@@ -272,6 +273,30 @@ export class SlideBridge {
         const current=[...this.turns.entries()].find(([,turn])=>turn.sessionId===session&&this.launchTurns.get(session)?.agent.deref()===exec.agent&&!turn.submitted&&turn.token===this.active.get(session)?.token)
         if(current)return JSON.stringify({linked,ref:current[0],next:'用本轮 ref 读取授权页面'})
         return JSON.stringify({linked,next:linked?'带本轮 ref 查询摘要；无 ref 请重新发送':'用 open 打开右栏，选择项目并关联对话'})
+      }
+      if(action==='projects'||action==='examples'||action==='openProject'||action==='duplicate'){
+        const turn=session&&this.launchTurns.get(session)
+        if(!session||!turn||turn.agent.deref()!==exec.agent)throw Error('请在当前用户会话中查询')
+        if(typeof payload!=='string'||payload.length>120)throw Error('请传入 120 字以内的关键词或本轮编号')
+        if(action==='projects'||action==='examples'){
+          const reply=await this.commands.request(session,{kind:action,query:payload.trim()},exec.signal,traceId)
+          if(this.launchTurns.get(session)!==turn)throw Error('目录查询已过期')
+          const {entries,truncated,state}=JSON.parse(reply)
+          if(state==='declined')return JSON.stringify({state,next:'stop'})
+          const library=turn.library??=new Map()
+          return JSON.stringify({truncated,entries:entries.map(({id,name}:{id:string;name:string})=>{
+            const key=randomUUID()
+            library.set(key,{source:action,item:id})
+            return {key,name}
+          })})
+        }
+        const entry=turn.library?.get(payload)
+        if(!entry||action==='openProject'&&entry.source!=='projects')throw Error('请用本轮 projects 返回的 key 打开项目，案例仅可 duplicate')
+        if(turn.created)throw Error('本轮已有新项目或已切换项目，请在下一轮继续')
+        turn.created=true
+        const result=await this.commands.request(session,{kind:action,...entry},exec.signal,traceId)
+        this.retire(session,'REF_SUPERSEDED')
+        return result
       }
       if(action==='templates'||action==='open'||action==='create'){
         const turn=session&&this.launchTurns.get(session)

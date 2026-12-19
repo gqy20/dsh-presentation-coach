@@ -24,7 +24,7 @@ export const readEvents=(buffer)=>[...events(buffer)]
 
 const counters=()=>({requests:0,input:0,cache:0,output:0,total:0,calls:0,ppt:0,errors:0,expired:0,bundleReads:0,bundleChars:0,
   repeatedBatches:0,savedBatches:0,retryBatches:0,recoveredBatches:0,createAttempts:0,savedCreates:0,postCreateCalls:0,postCreateRequests:0,postCreateTokens:0})
-const actions=new Set(['open','create','help','status','read','context','outline','edit','propose','batch','export'])
+const actions=new Set(['projects','examples','openProject','duplicate','capabilities','elements','audit','preview','styles','rules','templates','open','create','help','status','read','context','outline','edit','propose','batch','export'])
 function parse(value){try{return JSON.parse(value)}catch{return null}}
 
 export function analyze(buffer,id){
