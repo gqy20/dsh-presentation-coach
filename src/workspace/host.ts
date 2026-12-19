@@ -206,7 +206,10 @@ async function verifySpeech(key: string) {
   }
 }
 
-type Host = Native & Partial<ConversationHost> & { credentials: Credentials; effect: (setup: () => () => void) => void; webServer: { register: (route: {
+type Host = Native & Partial<ConversationHost> & {sessionProjections?:{
+  stateOf?:(name:string,sessionId:string)=>unknown
+  get?:(name:string,sessionId:string)=>unknown
+}} & { credentials: Credentials; effect: (setup: () => () => void) => void; webServer: { register: (route: {
   kind: string; path: string; auth:'required'; handler: (req: IncomingMessage, res: ServerResponse, peer?:{principal:{kind:string}}) => Promise<void>
 }) => () => void } }
 declare const coachBuild:string
@@ -221,6 +224,7 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
   const bridge=new SlideBridge(logger)
   if(ctx.on && ctx.tools)bridge.install(ctx as Host & ConversationHost)
   const sessions = new Map<string, Recognition>()
+  const projections=ctx.sessionProjections
   const assets: Record<string, [string, string]> = {
     'math.js':['math.js','text/javascript'],
     'studio.js':['studio.js','text/javascript'],
@@ -285,6 +289,18 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
           (origin && origin !== 'dsh-app://app' && origin !== 'http://' + req.headers.host && origin !== 'https://' + req.headers.host)) {
         reqLog.warn('route', 'rejected', { reason: 'origin or method' })
         json({ error: '需要从插件工作区操作' }, 403); return
+      }
+      if(op==='usage'){
+        const raw=JSON.parse((await body(req,32*1024)).toString())
+        const sessionId=typeof raw?.sessionId==='string'&&/^[a-f0-9-]{36}$/.test(raw.sessionId)?raw.sessionId:undefined
+        const service=projections as Host['sessionProjections']
+        if(!sessionId||!service){json({available:false,reason:'宿主未提供 dsh-context 用量服务'});return}
+        const state=service.stateOf?.('contextTimeline',sessionId)??service.get?.('contextTimeline',sessionId)
+        if(!state||typeof state!=='object'){json({available:false,reason:'当前会话暂无用量数据'});return}
+        const value=state as Record<string,any>,total=value.total??value.tokens??value.totalTokens??value.totals?.total
+        const cost=typeof value.cost==='number'?value.cost:undefined
+        json({available:true,input:value.input??value.user??value.humanInputs,cacheRead:value.cacheRead??value.cache?.read,output:value.output??value.generatedAnswerTokens,total,toolCalls:value.toolCalls??value.tools?.count??value.commandStats?.calls,cost,currency:value.currency??'¥',model:value.model??value.lastModel,updatedAt:Date.now()})
+        return
       }
       if(op==='cloud'){
         const input=JSON.parse((await body(req,8*1024*1024)).toString())

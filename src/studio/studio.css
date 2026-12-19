@@ -117,7 +117,7 @@
   .draft-native .draft-theme span {display:none}
   .layout-result {position:absolute;z-index:4;bottom:12px;inset-inline:var(--gutter);max-height:35cqh;overflow:auto;flex-wrap:wrap;background:#edf6f1;color:var(--ink);padding:6px var(--gutter)}
   .draft-pending {display:grid;place-content:center;aspect-ratio:16/9;border-radius:7px;background:#f1f5f3;overflow:hidden;padding:7px;font-size:12px}
-  .draft-grid {display:grid;flex:1;min-height:0;grid-template-columns:clamp(180px,18cqw,270px) minmax(0,1fr) clamp(285px,26cqw,370px)}
+  .draft-grid {display:grid;flex:1;min-height:0;grid-template-columns:clamp(208px,19cqw,300px) minmax(0,1fr) clamp(320px,25cqw,400px)}
   .draft-nav,.draft-side,.draft-main,.draft-diff {min-width:0;min-height:0;overflow:auto;scrollbar-width:thin}
   .draft-nav,.draft-side,.draft-main {display:flex;flex-direction:column}
   .draft-side>*,.draft-main>* {flex-shrink:0}
@@ -221,9 +221,21 @@
   summary {cursor:pointer;font-size:13px}
 
   .draft-side {padding:16px;border-left:1px solid var(--stroke);gap:14px}
+  .coach-usage {border:1px solid var(--stroke);border-radius:12px;padding:11px 12px;background:#f8fbf9}
+  .coach-usage header,.coach-usage footer {display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .coach-usage header small,.coach-usage footer,.coach-usage>p {color:var(--subtle);font-size:11px}
+  .coach-usage-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin-top:10px}
+  .coach-usage-grid div {min-width:0}
+  .coach-usage-grid b {display:block;font-size:17px;line-height:1.2;color:#164c41}
+  .coach-usage-grid small {display:block;margin-top:3px;white-space:nowrap;color:var(--subtle);font-size:11px}
+  .coach-usage footer {margin-top:10px;padding-top:8px;border-top:1px solid #dce8e1;justify-content:flex-start}
+  .coach-usage>p {margin:9px 0 2px}
   .draft-tabs {display:flex;background:#eef2f0;padding:3px;gap:2px;border-radius:var(--coach-pill)}
   .draft-tabs button {border-radius:var(--coach-pill);flex:1;border:0;background:transparent;padding-inline:5px;color:var(--subtle)}
   .draft-tabs button[aria-pressed=true] {background:white;box-shadow:0 1px 4px #192e331a;color:#17523e;font-weight:600}
+  .draft-empty-state {display:grid;gap:5px;padding:18px 16px;border:1px dashed #b8ccc2;border-radius:var(--coach-group);background:#f8fbf9;color:var(--subtle)}
+  .draft-empty-state strong {color:var(--ink);font-size:14px}
+  .draft-empty-state p {margin:0;line-height:1.6}
   .draft-side {container:editor-fields / inline-size}
   .draft-fields {display:grid;gap:8px 14px}
   .draft-fields input:read-only {background:#f5f7f6;color:#536961}
@@ -417,6 +429,8 @@
   .draft-expand[aria-expanded=true] {color:#185742;background:#e0ede6}
   .draft-toolbar>.draft-actions button.draft-primary {width:var(--control);min-width:var(--control);padding:0;border-radius:50%;justify-content:center}
   .draft-side .draft-tabs button {height:32px}
+  .draft-toolbar-back {border:0;background:var(--wash);color:var(--focus);padding:5px 9px;white-space:nowrap;border-radius:var(--coach-control)}
+  .draft-entry-actions>span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .draft-tabs button[aria-pressed=false]:enabled:hover {background:#ffffff85}
   .draft-body-field .draft-typography {justify-content:flex-start;gap:5px}
   .draft-typography :is(select,button,input) {font-size:12px;padding-inline:5px;height:28px;max-width:100%}

@@ -12,12 +12,13 @@ import { applyFeedback } from './host/feedback.mjs'
 import { log, createLogger } from './host/log.mjs'
 
 const { version } = createRequire(import.meta.url)('./package.json')
-export const inject = ['webServer', 'credentials', 'agents', 'tools', 'agentDefaultModel']
+export const inject = ['webServer', 'credentials', 'agents', 'tools', 'agentDefaultModel', 'sessionProjections']
 
 export function apply(ctx) {
   log.info('plugin', 'started', { version, pid: process.pid })
   const metrics = createLogger({performance:true, level:'info', retentionDays:90})
   const { bridge } = workspace.apply(ctx, log.child({pluginVersion:version}), metrics.child({pluginVersion:version}))
+  ctx.inject?.(['sessionProjections'], scope => { bridge.projections = scope.sessionProjections })
   ctx.inject?.(['llm','attachments'], scope => {
     scope.effect(() => {
       bridge.vision = scope

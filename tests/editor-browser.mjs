@@ -37,6 +37,15 @@ try{
   await p.goto('http://localhost/')
   await p.addStyleTag({content:readFileSync('src/studio/studio.css','utf8')})
   await p.addScriptTag({content:bundle.outputFiles[0].text})
+  const sideTabs=p.locator('.draft-tabs')
+  await sideTabs.getByRole('button',{name:'用量',exact:true}).click()
+  await p.getByRole('region',{name:'当前会话用量'}).getByText('仅在 DSH 会话中显示实时用量',{exact:false}).waitFor()
+  assert.equal(await p.locator('.draft-grid').evaluate(el=>el.children.length),3,'编辑器应保持页面、画布、侧栏三栏')
+  if(process.env.COACH_SCREENSHOTS)await p.screenshot({path:'.build-tmp/editor-usage-empty.png'})
+  await sideTabs.getByRole('button',{name:/试讲反馈/}).click()
+  await p.getByRole('status').filter({hasText:'暂无试讲反馈'}).waitFor()
+  if(process.env.COACH_SCREENSHOTS)await p.screenshot({path:'.build-tmp/editor-feedback-empty.png'})
+  await sideTabs.getByRole('button',{name:'编辑',exact:true}).click()
   const paper=p.locator('.draft-paper')
   async function key(name){await paper.focus();await p.keyboard.press(name)}
   async function titles(){return p.evaluate(()=>window.draft.pages.map(p=>p.title))}

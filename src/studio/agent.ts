@@ -119,6 +119,7 @@ export class SlideBridge {
   vision?:{llm:{resolveModelInfo:(provider:string,model:string)=>Promise<{inputModalities?:string[]}>};attachments:{saveImages:(images:{data:Uint8Array;mediaType:string;name:string}[])=>Promise<unknown[]>}}
   workspace?:WorkspaceFiles
   readonly commands=new Commands()
+  projections?:unknown
   private launchTurns=new Map<string,{expires:number;created:boolean;library?:Map<string,{source:'projects'|'examples';item:string}>;agent:WeakRef<Agent & {status?:string}>}>()
   private active=new Map<string,Focus>()
   private queue=new Map<string,Focus>()

@@ -1,5 +1,6 @@
 import {visibleExamples,exampleDeck} from '../workspace/Examples'
 import {ProjectBrowser} from '../workspace/ProjectBrowser'
+import {UsageSummary} from './UsageSummary'
 import {ExportReview} from './ExportReview'
 import {EditorTools,type EditorTool} from './EditorTools'
 import {shortcut,insertImages,batchPages} from './editor-ops'
@@ -295,7 +296,7 @@ export function Studio(props:Props){
   </>
   const picker=<div className="draft-picker">
     <div className="draft-entry-actions">
-      {selected&&<span>本机项目</span>}
+      {selected&&<span title={selected.draft.name}>本机项目 · {selected.draft.name}</span>}
       {!selected&&<h1>{recent?'我的汇报':'PPT 演讲搭子'}</h1>}
       <button className="draft-new" aria-label="新建项目" data-tip="新建项目" onClick={()=>chooseTemplate(true)}><Icon name="add" size={18}/>{!selected&&'新建汇报'}</button>
       {selected?imports:<ToolbarMenu importing="text" disabled={busy} label="导入" tip="导入为独立项目">{imports}</ToolbarMenu>}
@@ -356,7 +357,7 @@ export function Studio(props:Props){
       {courses.folders.map(folder=><button key={folder} onClick={()=>importCourse(courses.files,folder)}>{folder}</button>)}
       <button onClick={()=>chooseCourse(undefined)}>取消</button>
     </div>}
-    {!creation&&(selected?<Editor list={list} key={selected.id} folder={folderLink?.id===selected.id?folderLink.directory:undefined} feedbackProps={feedback} blocked={blocked} source={connection?.id===selected.id?connection.source:undefined} detach={()=>{connect(undefined);void remove(markdownKey(selected.id)).catch(()=>setError('无法移除关联'))}} {...props} renameId={renameId} p={selected} busy={busy} run={run} picker={picker}
+    {!creation&&(selected?<Editor list={list} key={selected.id} folder={folderLink?.id===selected.id?folderLink.directory:undefined} feedbackProps={feedback} blocked={blocked} source={connection?.id===selected.id?connection.source:undefined} detach={()=>{connect(undefined);void remove(markdownKey(selected.id)).catch(()=>setError('无法移除关联'))}} {...props} renameId={renameId} p={selected} busy={busy} run={run} back={()=>{if(!blocked.current)setSelected(undefined)}} picker={picker}
        onSaved={item=>{
          setSelected(item)
          setList(prev=>prev.map(e=>e.id===item.id?{...e,name:item.draft.name}:e))
@@ -376,10 +377,10 @@ type EditorProps=Props & {
   feedbackProps:FeedbackProps
   blocked:React.MutableRefObject<boolean>
   folder?:Directory; p:Project; busy:boolean; picker:React.ReactNode; source?:Source;detach:()=>void
-  onSaved:(p:Project)=>void; run:(fn:()=>Promise<void>,name?:string,propagate?:boolean)=>Promise<void>
+  onSaved:(p:Project)=>void; run:(fn:()=>Promise<void>,name?:string,propagate?:boolean)=>Promise<void>; back?:()=>void
 }
 
-function Editor({renameId,list,folder,source,detach,session,autoApply,settings,settingsOpen,openSettings,feedbackEnabled,p:initial,initial:position,report,revisionLine,clearRevision,link,onClose,onRehearse,busy,picker,onSaved,run,blocked,feedbackProps}:EditorProps){
+function Editor({renameId,list,folder,source,detach,session,autoApply,settings,settingsOpen,openSettings,feedbackEnabled,p:initial,initial:position,report,revisionLine,clearRevision,link,onClose,onRehearse,busy,picker,onSaved,run,blocked,feedbackProps,back}:EditorProps){
   const bodyId=useId()
   const state=useProjectDraft(initial,folder,onSaved,link,position)
   const {p,set,current,persisted,id,select,queue,confirmation,setConfirmation,applied,history,undo,remember,redo,forward,
@@ -390,7 +391,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
     if(session)return
     fields.current?.parentElement?.querySelector('.draft-pages [aria-current=page]')?.scrollIntoView({block:'nearest',inline:'nearest'})
   },[id,session])
-  const [tab,setTab]=useState<'edit'|'review'|'versions'>(!revisionLine&&report?.studio?.project===initial.id?'review':'edit')
+  const [tab,setTab]=useState<'edit'|'review'|'versions'|'usage'>(!revisionLine&&report?.studio?.project===initial.id?'review':'edit')
   const nameInput=useRef<HTMLInputElement>(null)
   const focusName=useRef(renameId===initial.id)
   useEffect(()=>{
@@ -746,6 +747,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
       clearCache:()=>cache.clear(),folder:directory.current?.root.kind==='directory'?folderName:undefined,branch,
       readBranch:async()=>showBranch(await gitHead(directory.current!.root))},p.id)}
     {!proposal&&<header className="draft-toolbar">
+      {back&&<button className="draft-toolbar-back" aria-label="返回项目列表" disabled={busy} onClick={back}>‹ 项目列表</button>}
       {!session&&<Tool icon="left" label="返回演讲" disabled={busy} onClick={()=>void run(async()=>{
         if(pendingSave)await flush(p)
         onClose()
@@ -971,6 +973,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
           <button aria-pressed={tab==='edit'} onClick={()=>setTab('edit')}>编辑</button>
           <button aria-pressed={tab==='review'} onClick={()=>setTab('review')}>试讲反馈{speech.length?' · '+speech.length:''}</button>
           <button aria-pressed={tab==='versions'} onClick={()=>setTab('versions')}>版本</button>
+          <button aria-pressed={tab==='usage'} onClick={()=>setTab('usage')}>用量</button>
         </div>
         {tab==='edit'?<>
           <div className="draft-fields">
@@ -1138,7 +1141,10 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
             onClick={()=>propose(splitPage(page),'拆分预览','讲稿保留在第一页。')}>预览拆页</button>
         </>:tab==='review'?<>
           {original&&<small title={new Date(original.date).toLocaleString()}>试讲于 {compactDate(original.date)}</small>}
-          {!speech.length&&<p>{report?.studio?.project===p.id?'暂无发言':'暂无反馈'}</p>}
+          {!speech.length&&<div className="draft-empty-state" role="status">
+            <strong>{report?.studio?.project===p.id?'本页暂无发言':'暂无试讲反馈'}</strong>
+            <p>{report?.studio?.project===p.id?'翻到这一页并开始讲解后，反馈会出现在这里。':'关联当前会话并开始试讲后，这里会显示逐页反馈。'}</p>
+          </div>}
           {speech.map(l=><div className="draft-feedback" key={l.id}>
             <small>{stamp(l.begin)}{l.page!==idx+1&&' · 原第 '+l.page+' 页'}</small>
             <p>{l.text}</p>
@@ -1151,7 +1157,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
             <strong>引文支持</strong><p>{c.text}</p><small>{c.evidence}</small>
             <button onClick={()=>propose([{...page,body:c.text,layout:'points'}],'替换正文',c.evidence)}>替换正文</button>
           </div>)}
-        </>:<>
+        </>:tab==='versions'?<>
           <div className="draft-row draft-history"><strong>版本 · {p.versions.length}</strong><Tool label="存为版本" icon="add" onClick={()=>change(checkpoint(p,'手动保存'),false)}/></div>
           {p.versions.map((v,i)=>{
             const n=Math.max(0,v.deck.pages.findIndex(s=>s.id===page.id))
@@ -1166,7 +1172,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
                 detail:'恢复整份草稿，当前版本会保留。'+(v.deck.pages[n].id!==page.id?'此版本没有当前页，以首页对照。':'')+'\n相对当前稿：'+changes(draft,v.deck).details.join('；')})} disabled={!diff.details.length}>对比</button>
             </div>
           })}
-        </>}
+        </>:<UsageSummary sessionId={session?.sessionId}/>}
       </div>
     </fieldset>}
     <div className="coach-feedback-anchor">

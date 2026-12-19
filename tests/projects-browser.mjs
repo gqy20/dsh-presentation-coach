@@ -49,6 +49,11 @@ try{
      ]),[cols,true],mode+width)
    }
    if(mode==='studio'){
+     await cards.first().locator('.example-cover').click()
+     await p.getByRole('button',{name:'返回项目列表'}).waitFor()
+     if(process.env.COACH_SCREENSHOTS)await p.screenshot({path:'.build-tmp/project-editor-path.png'})
+     await p.getByRole('button',{name:'返回项目列表'}).click()
+     await cards.first().waitFor()
      await click('导入')
      await p.getByRole('button',{name:'Markdown / JSON'}).waitFor()
      await p.keyboard.press('Escape')
