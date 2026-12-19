@@ -70,7 +70,7 @@ test('外部 PPTX 读取多重强调、退出与图表分类，不认识的效�
     assert.deepEqual(slide.animations.map(a=>a.effect),['fade','fade','spin','pulse','blink',exit])
     assert.deepEqual(slide.animations.slice(0,2).map(a=>a.officePart.index),[0,1])
     assert.ok(slide.animations.every(a=>a.target===slide.shapes.find(s=>s.chart).motionId))
-    assert.equal(slide.animations[2].duration,.6)
+    assert.deepEqual(slide.animations.slice(2,5).map(a=>a.duration),[.6,.6,.6])
     assert.equal(slide.animations[2].delay,.2)
     assert.equal(slide.animations[2].trigger,'after')
     if(exit==='flyOut'||exit==='wipeOut')assert.equal(slide.animations.at(-1).direction,'right')

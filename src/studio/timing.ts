@@ -36,7 +36,9 @@ export function timingXml(list:ResolvedAnimation[]):string{
     const dur=durationOf(a),out:string[]=[]
     const exit=phase(a.effect)===2
     if(emphasis(a)){
-      const common='<p:cBhvr><p:cTn id="'+next()+'" dur="'+(a.effect==='spin'?dur:Math.round(dur/2))+'" fill="hold"/>'+target(a)
+      // Impress holds the final frame when autoRev is set on the parent group.
+      const playback=a.effect==='spin'?'fill="hold"':'autoRev="1" fill="remove"'
+      const common='<p:cBhvr><p:cTn id="'+next()+'" dur="'+(a.effect==='spin'?dur:Math.round(dur/2))+'" '+playback+'/>'+target(a)
       if(a.effect==='spin')return '<p:animRot by="21600000">'+common+'<p:attrNameLst><p:attrName>r</p:attrName></p:attrNameLst></p:cBhvr></p:animRot>'
       if(a.effect==='pulse')return '<p:animScale>'+common+'</p:cBhvr><p:by x="115000" y="115000"/></p:animScale>'
       return '<p:animEffect transition="out" filter="fade">'+common+'</p:cBhvr></p:animEffect>'
@@ -69,7 +71,7 @@ export function timingXml(list:ResolvedAnimation[]):string{
     const group=!built.has(a.spid)||a.part!==undefined?'grpId="0" ':''
     built.add(a.spid)
     const subtype=a.effect.startsWith('fly')?flySubtype[a.direction??'left']:a.effect.startsWith('wipe')?wipeSubtype[a.direction??'bottom']:sub
-    return '<p:par><p:cTn id="'+next()+'" presetID="'+pid+'" presetClass="'+(phase(a.effect)===2?'exit':emphasis(a)?'emph':'entr')+'" presetSubtype="'+subtype+'" fill="hold" '+(a.repeat&&a.repeat>1?'repeatCount="'+a.repeat*1000+'" ':'')+(a.effect==='pulse'||a.effect==='blink'?'autoRev="1" ':'')+group+'nodeType="'+a.trigger+'Effect">'+
+    return '<p:par><p:cTn id="'+next()+'" presetID="'+pid+'" presetClass="'+(phase(a.effect)===2?'exit':emphasis(a)?'emph':'entr')+'" presetSubtype="'+subtype+'" fill="hold" '+(a.repeat&&a.repeat>1?'repeatCount="'+a.repeat*1000+'" ':'')+group+'nodeType="'+a.trigger+'Effect">'+
       wait(Math.round((a.delay??0)*1000))+'<p:'+CTL+'>'+behaviors(a)+'</p:'+CTL+'></p:cTn></p:par>'
   }
   const groupXml=(group:ResolvedAnimation[])=>{

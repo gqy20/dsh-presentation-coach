@@ -51,7 +51,8 @@ export function readAnimations(root:Element,shapes:readonly ShapeModel[]){
     }
     const sub=Number(attrOf(n,'presetSubtype'))
     if(effect.startsWith('fly')||effect.startsWith('wipe'))a.direction=(effect.startsWith('fly')?fly:wipe)[sub]??'left'
-    const dur=Math.max(0,...collectDescendants(n,'cTn').slice(0,128).map(t=>Number(attrOf(t,'dur'))||0))
+    const dur=Math.max(0,...collectDescendants(n,'cTn').slice(0,128).map(t=>
+      (Number(attrOf(t,'dur'))||0)*(attrOf(t,'autoRev')==='1'?2:1)))
     const delay=Number(attrOf(firstChild(firstChild(n,'stCondLst'),'cond'),'delay'))
     const repeat=Number(attrOf(n,'repeatCount'))/1000
     if(dur>0)a.duration=Math.min(60,dur*(attrOf(n,'autoRev')==='1'?2:1)/1000)

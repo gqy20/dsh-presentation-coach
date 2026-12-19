@@ -1127,7 +1127,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
       })} title="将本地稿存为版本，再采用源稿内容">采用源稿</button>:syncError&&<button disabled={busy||pendingSave} onClick={()=>void run(retry)}>重试</button>}
       <button disabled={busy||pendingSave} onClick={disconnect} title="保留本地稿，停止源稿同步">{incoming?'保留本地并断开':'断开'}</button>
     </div>}
-    {exportReview&&<ExportReview report={exportReview} close={closeReport} jump={n=>{closeReport();go(draft.pages[n-1].id)}}/>}
+    {exportReview&&<ExportReview report={exportReview} copy={()=>{closeReport();void output('impress').catch(()=>{})}} close={closeReport} jump={n=>{closeReport();go(draft.pages[n-1].id)}}/>}
     {source&&<LinkedSource source={source} remember={value=>void save(markdownKey(p.id),value).catch(()=>state.fail('无法更新 Markdown 关联'))} draft={draft} blocked={busy||!!proposal||pendingSave||current.current!==p}
       detach={detach} apply={(next,manual,followId)=>{
         const prior=manual?checkpoint(current.current,'外部更新前'):current.current

@@ -763,6 +763,10 @@ test('强调动画支持延迟与重复，超出范围拒绝',()=>{
   for(const effect of ['spin','pulse','blink']){
     const [a]=checkAnimations([{target:'text-a-0',effect,repeat:3,delay:.2}])
     const xml=timingXml([{...a,spid:'4',duration:.6}])
+    if(effect!=='spin'){
+      assert.match(xml,/<p:cBhvr><p:cTn [^>]*dur="300" autoRev="1" fill="remove"/)
+      assert.doesNotMatch(xml,/presetClass="emph"[^>]*autoRev/)
+    }
     for(const part of ['presetClass="emph"','repeatCount="3000"','delay="200"'])assert.ok(xml.includes(part))
   }
   for(const bad of [{delay:-1},{repeat:21},{repeat:1.5},{build:'bad'}])

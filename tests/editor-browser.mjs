@@ -1,3 +1,4 @@
+import JSZip from 'jszip'
 import {chromium} from 'playwright-core'
 import {build} from 'esbuild'
 import {readFileSync} from 'node:fs'
@@ -9,6 +10,8 @@ import {Editor} from './src/studio/Studio'
 import {blank,project} from './src/studio/model'
 import {getProject,storeProject} from './src/studio/library'
 import {recoveries} from './src/studio/journal'
+import {createPlanner} from './src/studio/layout'
+window.createPlanner=createPlanner
 window.writeFixture=storeProject
 window.openSaved=()=>getProject(localStorage.id)
 window.orphans=async()=>recoveries(await window.openSaved())
@@ -149,6 +152,28 @@ try{
     return max
   })
   assert.ok(maxMounted>0&&maxMounted<35,'缩略图数量异常 '+maxMounted)
+  await p.route('**/workspace/studio.js',r=>r.fulfill({path:'workspace-assets/studio.js',contentType:'text/javascript'}))
+  await p.evaluate(async()=>{
+    const project=await window.openSaved()
+    const pages=project.draft.pages.slice(0,2)
+    const draft={...project.draft,pages}
+    const target=window.createPlanner()(draft).sheets[0].items.find(item=>item.kind==='text').id
+    pages[0].animations=[{target,effect:'fadeOut',trigger:'click'}]
+    pages[1].effect='push-l'
+    await window.writeFixture({...project,draft})
+  })
+  await p.reload()
+  await p.addScriptTag({content:bundle.outputFiles[0].text})
+  await p.getByRole('button',{name:'导出',exact:true}).click()
+  await p.getByRole('button',{name:'导出前检查'}).click()
+  const downloading=p.waitForEvent('download',{timeout:15000})
+  await review.getByRole('button',{name:'下载 LibreOffice 兼容副本'}).click()
+  const file=await downloading
+  assert.match(file.suggestedFilename(),/-LibreOffice\.pptx$/)
+  const zip=await JSZip.loadAsync(readFileSync(await file.path()))
+  assert.match(await zip.file('ppt/slides/slide1.xml').async('string'),/presetClass="exit"/)
+  assert.match(await zip.file('ppt/slides/slide2.xml').async('string'),/<p:cut\s*\/>/)
+  assert.equal(await p.evaluate(()=>window.draft.pages[1].effect),'push-l')
   console.log('100 页连续切页，最多同时挂载缩略图',maxMounted)
   console.log('模拟配额不足、重新加载、确认恢复与草稿清理通过')
   console.log('编辑器快捷键、批量操作、查找替换、截图粘贴、拖入多图和撤销通过')

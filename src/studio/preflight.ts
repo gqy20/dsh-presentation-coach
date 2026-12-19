@@ -1,3 +1,4 @@
+import {phase} from './animations'
 import {typography,type Run} from './geometry'
 import type {Sheet} from './layout'
 import type {Deck} from './model'
@@ -20,6 +21,8 @@ export function localFont(name:string):Availability{
 }
 
 export function preflight(deck:Deck,sheets:Sheet[],format:'pptx'|'pdf'|'both',probe=localFont){
+  const cuts:number[]=[]
+  let previousExit=false
   const used=new Map<string,Set<number>>()
   const issues:{page:number;level:'error'|'warning'|'suggestion';fix:string}[]=[]
   const seen=new Set<string>()
@@ -51,6 +54,13 @@ export function preflight(deck:Deck,sheets:Sheet[],format:'pptx'|'pdf'|'both',pr
         cell.lines.forEach((text,j)=>line(text,item.font,cell.runs?.[j]))
     }
     const slide=deck.pages[i]
+    if(format!=='pdf'&&!slide.hidden){
+      if(previousExit&&slide.effect&&slide.effect!=='appear'&&slide.effect!=='cut'){
+        cuts.push(page)
+        add('warning','LibreOffice 转场时可能短暂重现上页已退出的对象，兼容副本会将本页改为切入')
+      }
+      previousExit=slide.animations?.some(a=>phase(a.effect)===2)??false
+    }
     if(motion||slide.clip||slide.animations?.length||slide.effect){
       if(format!=='pptx')add('warning','PDF 只保留静态页面，请核对动画、转场或媒体内容')
       if(format!=='pdf')add('suggestion','请在目标播放软件中核对动画、转场或媒体效果')
@@ -60,5 +70,10 @@ export function preflight(deck:Deck,sheets:Sheet[],format:'pptx'|'pdf'|'both',pr
   const rank={error:0,warning:1,suggestion:2}
   issues.sort((a,b)=>rank[a.level]-rank[b.level]||a.page-b.page)
   const risks=issues.filter(item=>item.level!=='suggestion').length+fonts.filter(f=>f.status!=='available').length
-  return {issues,fonts,risks,pages:sheets.length}
+  return {issues,fonts,risks,cuts,pages:sheets.length}
+}
+
+export function impressCopy(deck:Deck,cuts:number[]):Deck{
+  const pages=new Set(cuts)
+  return {...deck,pages:deck.pages.map((slide,i)=>pages.has(i+1)?{...slide,effect:'cut'}:slide)}
 }

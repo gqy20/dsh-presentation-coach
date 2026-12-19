@@ -111,8 +111,8 @@ function apply(svg:Element,a:Animation&{part?:number},delay:number):Running[]{
     const emphasis={duration,delay,iterations:a.repeat??1,easing:'ease-in-out'}
     if(a.effect==='spin')return [node.animate([{rotate:'0deg'},{rotate:'360deg'}],emphasis)]
     if(a.effect==='pulse')return [node.animate([{scale:'1'},{scale:'1.15'},{scale:'1'}],emphasis)]
-    if(a.effect==='blink')return [node.animate([{opacity:1},{opacity:.25},{opacity:1}],emphasis)]
-    if(a.effect==='appear')return [node.animate([{opacity:0},{opacity:0,offset:.98},{opacity:1}],{duration:Math.max(40,duration),iterations:a.repeat??1,delay,fill:'both'})]
+    if(a.effect==='blink')return [node.animate([{opacity:1},{opacity:0},{opacity:1}],emphasis)]
+    if(a.effect==='appear')return [node.animate([{opacity:0},{opacity:1}],{duration:1,delay,fill:'both'})]
     const exit={duration,delay,iterations:a.repeat??1,fill:'forwards' as const}
     if(a.effect==='disappear')return [node.animate([{opacity:0},{opacity:0}],exit)]
     if(a.effect==='zoomOut')return [node.animate([{scale:'1',opacity:1},{scale:'0',opacity:0}],exit)]

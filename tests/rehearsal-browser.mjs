@@ -40,6 +40,24 @@ try{
     const img=document.querySelector('.dshtl-slide-image')
     return [img.style.left,img.style.width,img.parentElement.style.transform]
   }),['-100%','200%','rotate(90deg) scale(-1, 1)'])
+  assert.deepEqual(await p.evaluate(()=>{
+    const host=document.createElement('div')
+    host.innerHTML='<span data-coach-id="text-a">答案</span>'
+    document.body.append(host)
+    const states=[]
+    for(const effect of ['appear','blink','pulse']){
+      const run=api.runPreviewAnimations(host,[{target:'text-a',effect,duration:1,delay:.2}],true)
+      const [animation]=host.firstChild.getAnimations()
+      for(const ms of [100,700,1250]){
+        animation.currentTime=ms
+        const style=getComputedStyle(host.firstChild)
+        states.push(effect==='pulse'?style.scale:Math.round(Number(style.opacity)*100))
+      }
+      run.cancel()
+    }
+    host.remove()
+    return states
+  }),[0,100,100,100,0,100,'none','1.15','none'])
   const result=await p.evaluate(async()=>{
     const host=document.createElement('div')
     document.body.append(host)
