@@ -134,6 +134,16 @@ export function projectDisk(home=process.env.DSH_HOME||join(homedir(),'.dsh')){
   }
   async function run({action,id,path,text,stamp,format,data,localOnly,previous}:Request){
     await mkdir(state,{recursive:true})
+    if(action==='example'){
+      const folder=join(home,'talk-lab','examples')
+      if(id!==undefined&&(typeof id!=='string'||!/^[a-z0-9-]{1,64}$/.test(id)))throw Error('无效的案例编号')
+      const file=join(folder,id?id+'.studio.json':'index.json')
+      try{
+        await checked(folder,true)
+        await checked(file)
+        return {text:await readFile(file,'utf8')}
+      }catch(error){if(!id&&missing(error))return {};throw error}
+    }
     if(action==='discover')return {projects:await discover()}
     const flag=join(state,'local-artifacts')
     if(action==='artifacts'){

@@ -147,3 +147,15 @@ test('中文、空格和组合字符目录重启后仍能定位，拒绝相对�
   t.after(()=>reopened.close())
   assert.equal((await reopened.run({id,action:'read'})).path,path)
 })
+
+test('本机演示案例只读且不能通过编号越界读取',async t=>{
+  const {home,disk,text}=await setup(t)
+  const folder=join(home,'talk-lab','examples')
+  assert.deepEqual(await disk.run({action:'example'}),{})
+  await mkdir(folder)
+  await writeFile(join(folder,'one.studio.json'),text)
+  await writeFile(join(folder,'index.json'),'[]')
+  assert.equal((await disk.run({action:'example'})).text,'[]')
+  assert.equal((await disk.run({action:'example',id:'one'})).text,text)
+  await assert.rejects(disk.run({action:'example',id:'../one'}),/无效的案例编号/)
+})

@@ -513,6 +513,15 @@ dialog.coach-text-detail pre {max-height:55vh;overflow:auto;white-space:pre-wrap
   .coach-home button:hover {background:#f1f6f4}
   .coach-home .home-new:hover {background:#236153}
   .coach-home button:disabled {opacity:.6;cursor:default}
+  .home-projects article {min-width:0}
+  .example-cover {width:100%}
+  .example-actions,.example-show footer {display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  .example-actions button {font-size:13px;color:inherit}
+  .example-show {background:#111820;color:white;border:0;padding:0;width:min(96vw,149vh);max-width:96vw;max-height:96vh}
+  .example-show::backdrop {background:#080e15ee}
+  .example-show svg.draft-canvas {display:block;width:100%;aspect-ratio:16/9;cursor:pointer}
+  .example-show footer {padding:12px;justify-content:center}
+  .example-show footer button {color:inherit;background:#304051;border-radius:6px;padding:6px 10px}
   .home-projects {margin-bottom:32px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
   .home-projects button {text-align:left;min-width:0;padding:0 0 8px}
   .home-projects svg {display:block;width:100%;aspect-ratio:16/9;border-radius:12px;box-shadow:0 0 0 1px #193c3120,0 2px 8px #193c3110}

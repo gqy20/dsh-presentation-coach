@@ -1,3 +1,4 @@
+import {Examples} from './Examples'
 import { useEffect, useRef, useState } from 'react'
 import { Icon, Tool } from '../studio/Tools'
 import { Preview } from '../studio/Preview'
@@ -90,6 +91,7 @@ export function Home({history,open,edit,review,loading,dragging}:{
       <Icon name="play" size={36}/><strong>{dragging?'松开以打开':'拖入或选择课件'}</strong><small>PPT · PPTX · PDF</small>
     </button>}
 
+    {!dragging&&<Examples edit={edit} loading={loading}/>}
     {!!history.length&&<>
       <h2>最近试讲</h2>
       <div className="home-reports">{history.slice(0,5).map(item=>{
