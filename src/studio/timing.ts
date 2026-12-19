@@ -1,6 +1,6 @@
 import type {AnimationDirection,AnimationEffect,AnimationTrigger} from './animations'
 
-export type ResolvedAnimation={spid:string;effect:AnimationEffect;trigger:AnimationTrigger;direction?:AnimationDirection;duration:number}
+export type ResolvedAnimation={spid:string;effect:AnimationEffect;trigger:AnimationTrigger;direction?:AnimationDirection;duration:number;isChart?:boolean;build?:'one'|'series'|'category'}
 
 // presetID/presetSubtype as PowerPoint writes them (verified by reading back PowerPoint's own files).
 const presets:Record<AnimationEffect,[number,number]>={appear:[1,0],fade:[10,0],fly:[2,0],wipe:[22,0],zoom:[23,16]}
@@ -66,7 +66,9 @@ export function timingXml(list:ResolvedAnimation[]):string{
     }).join('')
     return '<p:par><p:cTn id="'+next()+'" fill="hold">'+wait('indefinite')+'<p:'+CTL+'>'+subXml+'</p:'+CTL+'></p:cTn></p:par>'
   }
-  const targets=[...new Set(list.map(a=>a.spid))].map(spid=>'<p:bldP spid="'+spid+'" grpId="0"/>').join('')
+  const seen=new Set<string>()
+  const targets=list.filter(a=>{if(seen.has(a.spid))return false;seen.add(a.spid);return true})
+    .map(a=>a.isChart?'<p:bldGraphic spid="'+a.spid+'" grpId="0"><p:bldAsOne/></p:bldGraphic>':'<p:bldP spid="'+a.spid+'" grpId="0"/>').join('')
   const event=(name:string)=>'<p:'+name+'CondLst><p:cond evt="on'+name[0].toUpperCase()+name.slice(1)+'" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:'+name+'CondLst>'
   return '<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:'+CTL+'><p:seq concurrent="1" nextAc="seek">'+
     '<p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:'+CTL+'>'+groups.map(groupXml).join('')+'</p:'+CTL+'></p:cTn>'+

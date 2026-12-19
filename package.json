@@ -69,7 +69,8 @@
     "check:visual": "node scripts/compare-layout.mjs",
     "check:layout": "pnpm run check:examples",
     "check:powerpoint": "pnpm run build && node scripts/check-examples.mjs --office",
-    "check:transitions": "pnpm run build && node scripts/check-transitions.mjs"
+    "check:transitions": "pnpm run build && node scripts/check-transitions.mjs",
+    "check:libreoffice": "pnpm run build:client && node scripts/check-libreoffice.mjs"
   },
   "dependencies": {
     "elkjs": "0.12.2",

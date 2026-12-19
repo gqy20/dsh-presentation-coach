@@ -348,6 +348,7 @@ export function markdown(d:Deck) {
     ...(p.clip?['<!-- media: '+p.clip+' -->']:[]),
     ...(p.adjustments||p.vectors?['<!-- elements '+encodeURIComponent(JSON.stringify({adjustments:p.adjustments,vectors:p.vectors}))+' -->']:[]),
     ...(p.animations?.length?['<!-- animations '+encodeURIComponent(JSON.stringify(p.animations))+' -->']:[]),
+    ...(p.pivot?['<!-- pivot '+Object.entries(p.pivot).map(([k,v])=>k+'='+v).join(' ')+' -->']:[]),
     ...(p.imageRef?['<!-- picture '+encodeURIComponent(p.imageRef)+' -->']:[]),
     ...(p.course&&Object.hasOwn(paperKinds,p.course.kind)?[
       '<!-- layout: '+p.course.kind+' -->',...p.course.images.map(image=>'<!-- image: '+JSON.stringify(image).replaceAll('-->', '--\\u003e')+' -->')
@@ -415,6 +416,14 @@ export function parseMarkdown(input:string, fallback='汇报'):Deck {
       }else if(row.startsWith('<!-- course ')&&row.endsWith(' -->'))p.course=courseMetadata(JSON.parse(decodeURIComponent(row.slice(12,-4))))
       else if(row.startsWith('<!-- elements ')&&row.endsWith(' -->'))loadElements(p,JSON.parse(decodeURIComponent(row.slice(14,-4))))
       else if(row.startsWith('<!-- animations ')&&row.endsWith(' -->'))p.animations=checkAnimations(JSON.parse(decodeURIComponent(row.slice(16,-4))))
+      else if(row.startsWith('<!-- pivot ')&&row.endsWith(' -->')){
+        const params:Record<string,unknown>=Object.fromEntries(row.slice(11,-4).split(' ').map(pair=>{const eq=pair.indexOf('=');return [pair.slice(0,eq),pair.slice(eq+1)]}))
+        if(params.totals!==undefined)params.totals=params.totals==='true'
+        if(params.percent!==undefined)params.percent=params.percent==='true'
+        if(params.limit!==undefined)params.limit=Number(params.limit)
+        if(params.decimals!==undefined)params.decimals=Number(params.decimals)
+        p.pivot=checkPivot(params)
+      }
       else if(row.startsWith('<!-- picture ')&&row.endsWith(' -->'))p.imageRef=decodeURIComponent(row.slice(13,-4))
       else if(row.startsWith('<!-- style ')&&row.endsWith(' -->')){
         const style=JSON.parse(decodeURIComponent(row.slice(11,-4)))

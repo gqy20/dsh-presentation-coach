@@ -54,7 +54,7 @@ export function enhanceSlide(xml:string,opts:SlideEnhance):string{
   for(const a of opts.animations??[]){
     const spid=nameToId.get('coach-'+a.target)
     if(!spid){missing.push(a.target);continue}
-    resolved.push({spid,effect:a.effect,trigger:a.trigger??'click',direction:a.direction,duration:a.duration??.5})
+    resolved.push({spid,effect:a.effect,trigger:a.trigger??'click',direction:a.direction,duration:a.duration??.5,isChart:a.target.startsWith('chart-'),build:a.build})
   }
   if(missing.length)throw Error('动画目标已变化：'+missing.join('、')+'，请重新选择元素')
   if(opts.legacyAppear){
