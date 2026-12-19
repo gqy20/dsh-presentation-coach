@@ -486,3 +486,47 @@
   .draft-timeline .draft-track b {width:11px}
   .draft-timeline label input {grid-column:1/-1;max-width:100%;margin:0}
 }
+
+@scope ([data-presentation-coach] .draft-studio) {
+  .draft-editor {position:relative}
+  .draft-pagebar .draft-actions>button:not(.draft-icon) {padding:0 5px;border:none;font-size:12px;color:var(--focus);height:28px;background:transparent}
+  .draft-batch {width:min(540px,calc(100vw - 24px));max-height:min(680px,90dvh);box-sizing:border-box;padding:14px;margin:auto;overflow:auto;border:1px solid var(--stroke);border-radius:14px;color:var(--ink);background:white;box-shadow:0 14px 60px #12281f25}
+  .draft-batch::backdrop {background:#112a243d}
+  .draft-batch[open] {display:flex;flex-direction:column;gap:12px}
+  .draft-batch header,.batch-row,.batch-list>div {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .draft-batch header {border-bottom:1px solid var(--stroke);padding-bottom:10px}
+  .draft-batch header button:last-child {margin-left:auto;font-size:18px}
+  .draft-batch fieldset {margin:0;padding:0;min-width:0;border:0}
+  .draft-batch button,.draft-batch select {font-size:13px;min-height:32px;height:auto;padding:4px 9px;border-radius:7px;border:1px solid var(--stroke);background:white;color:var(--ink);cursor:pointer}
+  .draft-batch select {width:auto;max-width:100%}
+  .draft-batch button:is(:hover,[aria-pressed=true]) {background:#e3f3e9;color:#174e39}
+  .draft-batch button:disabled {opacity:.45;cursor:default}
+  .draft-batch>input {box-sizing:border-box;width:100%;min-height:36px;flex:none;border:1px solid var(--stroke);border-radius:6px;padding:6px}
+  .draft-batch input[type=checkbox] {appearance:auto;width:16px;height:16px;accent-color:var(--focus);flex:none}
+  .draft-batch label {display:flex;align-items:center;gap:4px;font-size:13px}
+  .draft-batch p {overflow-wrap:anywhere;white-space:pre-wrap;margin:0;line-height:1.7}
+  .draft-batch p[role=alert] {color:#a23222}
+  .batch-list {overflow:auto;min-height:76px;max-height:45dvh}
+  .batch-list>div {cursor:grab;flex-wrap:nowrap;padding:4px;border-top:2px solid transparent}
+  .batch-list>div[data-picked=true] {background:var(--wash)}
+  .batch-list>div[data-drop=true] {border-color:var(--focus)}
+  .batch-list button:first-of-type {text-align:left;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:0;background:transparent}
+}
+
+@scope ([data-presentation-coach] .draft-studio) {
+  .draft-pages button[data-insert=before] {box-shadow:inset 0 3px var(--focus)}
+  .draft-pages button[data-insert=after] {box-shadow:inset 0 -3px var(--focus)}
+  .draft-pages button[draggable=true] img {pointer-events:none}
+}
+
+@scope ([data-presentation-coach] .draft-studio) {
+  .draft-pagebar {container:page-tools / inline-size}
+  @container page-tools (max-width:410px) {
+    .draft-pagebar .draft-layout,.draft-pagebar .draft-notes-head small {display:none}
+    .draft-pagebar .draft-actions .draft-icon {width:25px;min-width:25px;padding:0}
+    .draft-pagebar .draft-actions .tool-lower {margin-right:0}
+  }
+  @container page-tools (max-width:300px) {
+    .draft-pagebar .draft-notes-head {display:none}
+  }
+}

@@ -1,3 +1,5 @@
+import {EditorTools,type EditorTool} from './EditorTools'
+import {shortcut,insertImages,batchPages} from './editor-ops'
 import {manageProject,findBinding,markdownKey} from './managed'
 import {portableDeck,authorize,pickJson,openDirectory,pickRoot,gitHead,type Directory} from './directory'
 import {prepareFormulas,useFormulas} from './math-client'
@@ -339,6 +341,8 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
     fields.current?.parentElement?.querySelector('.draft-pages [aria-current=page]')?.scrollIntoView({block:'nearest',inline:'nearest'})
   },[id,session])
   const [tab,setTab]=useState<'edit'|'review'|'versions'>(!revisionLine&&report?.studio?.project===initial.id?'review':'edit')
+  const [tools,openTools]=useState<EditorTool>()
+  const [over,draggingImages]=useState(false)
   const [proposal,preview]=useState<Proposal>()
   const [grant,setGrant]=useState<Grant>({scope:'all'})
   const [expanded,expand]=useState(!session||report?.studio?.project===initial.id)
@@ -408,7 +412,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
     setConfirmation({text:all.errors.length?'全稿检查 · '+all.errors.length+' 处待调整':'已重排 '+draft.pages.length+' 页'})
   }
   useSessionWork(session,'candidate',proposal?proposal.reason+' · 改稿待确认':'','attention')
-  blocked.current=!!incoming||!!syncError||pendingSave||!!proposal||!!conflict
+  blocked.current=!!tools||!!incoming||!!syncError||pendingSave||!!proposal||!!conflict
   const scopeNow=useRef(grant)
   scopeNow.current=grant
   const {cache,exporting,exportError,setExportError,output}=useStudioExport(state,planner,idx,grant,scopeNow)
@@ -502,7 +506,76 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
       go(next.pages[Math.min(idx,next.pages.length-1)].id)
     }
   }
+  const lockedTools=!!(busy||proposal||conflict||incoming||settingsOpen||exporting)
+  function commitPages(pages:Page[],active:string,text:string){
+    if(lockedTools||current.current.draft!==draft)throw Error('项目已变化，请重新打开编辑工具')
+    const next={...draft,pages}
+    for(const [i,item] of pages.entries()){
+      if(!item.animations?.length||item===draft.pages[i])continue
+      const previous=draft.pages.findIndex(p=>p.id===item.id)
+      if(previous<0)continue
+      const old=draft.pages[previous]
+      if(old.body===item.body&&old.title===item.title&&old.source===item.source)continue
+      const after=layout(next,i).items
+      const prior=layout(draft,previous).items
+      const animations=item.animations.map(a=>{
+        const origin=prior.find(n=>n.id===a.target)
+        if(!origin)return a
+        if(origin.kind!=='text'){
+          if(!after.some(n=>n.id===a.target))throw Error('第 '+(i+1)+' 页会丢失动画目标，请先调整动画')
+          return a
+        }
+        const peers=(items:typeof prior)=>items.filter(n=>n.kind==='text'&&n.role===origin.role&&n.origin?.field===origin.origin?.field)
+        const before=peers(prior),now=peers(after)
+        const match=before.length===now.length?now[before.indexOf(origin)]:after.find(n=>n.id===a.target)
+        if(!match?.id)throw Error('第 '+(i+1)+' 页文字重新分行，无法确定动画目标，请先调整动画')
+        return {...a,target:match.id}
+      })
+      pages[i]={...item,animations}
+    }
+    edit({pages});go(active);setConfirmation({text})
+    return current.current.draft
+  }
+  function editable(target:EventTarget|null){
+    return target instanceof Element&&!!target.closest('input,textarea,select,[contenteditable],[role="textbox"],[role="combobox"]')
+  }
+  function images(files:File[]){
+    if(lockedTools||tools||!files.length)return
+    void run(async()=>{
+      if(files.some(file=>!/^image\/(png|jpeg|gif|svg\+xml)$/i.test(file.type)&&!(/\.(png|jpe?g|gif|svg)$/i.test(file.name)&&!file.type)))
+        throw Error('请选择 PNG、JPEG、GIF 或 SVG 图片')
+      if(page.layout==='course'&&!page.picture&&(page.course?.kind.startsWith('figure-')||['defense-columns','defense-roadmap'].includes(page.course?.kind??''))){
+        await addFigures(files)
+        setConfirmation({text:'已添加 '+files.length+' 张科研配图，可撤销'})
+        return
+      }
+      const pics=[]
+      let size=draft.pages.reduce((total,s)=>total+(s.picture?.data.length??0),0)
+      for(const file of files){
+        const pic=await picture(file)
+        size+=pic.data.length
+        if(size>35e6)throw Error('配图合计过大，请先缩小图片')
+        pics.push(pic)
+      }
+      const {pages,active}=insertImages(draft,idx,pics,files.map(f=>f.name))
+      commitPages(pages,active,'已插入 '+files.length+' 张图片，可撤销')
+    },'插入图片')
+  }
   function navigatePages(event:KeyboardEvent<HTMLDivElement>){
+    if(lockedTools||tools||event.target instanceof Element&&event.target.closest('dialog,[role="menu"]'))return
+    const command=shortcut(event.nativeEvent,editable(event.target))
+    if(command){
+      event.preventDefault();event.stopPropagation()
+      if(event.repeat)return
+      if(command==='save')void run(async()=>{await flush(current.current);setConfirmation({text:'已保存'})},'保存项目')
+      else if(command==='play')void run(play,'准备试讲')
+      else if(command==='undo'||command==='redo')history(command==='undo')
+      else if(command==='copy'||command==='add'){
+        if(draft.pages.length>=maxPages)return fail('项目已达 100 页上限')
+        insert(command==='copy');expand(true)
+      }else openTools(command)
+      return
+    }
     if(!session||proposal||busy||event.defaultPrevented||event.nativeEvent.isComposing||
       event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return
     const target=event.target
@@ -594,7 +667,25 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
   const beforeIndex=proposal?.native?proposal.index:idx
   const before=draft.pages[beforeIndex]
   const after=proposal?.deck.pages[proposal.index]
-  return <div ref={binding.anchor} onKeyDown={navigatePages} className={'draft-editor'+(session?' draft-native':'')+(expanded?' expanded':'')}>
+  return <div ref={binding.anchor} onKeyDown={navigatePages}
+    onPaste={e=>{
+      if(e.defaultPrevented||editable(e.target)||lockedTools||tools)return
+      const files=Array.from(e.clipboardData.files).filter(f=>f.type.startsWith('image/'))
+      if(files.length){e.preventDefault();e.stopPropagation();images(files)}
+    }}
+    onDragOver={e=>{
+      if(!lockedTools&&!tools&&e.dataTransfer.types.includes('Files')){
+        e.preventDefault();e.dataTransfer.dropEffect='copy';draggingImages(true)
+      }
+    }}
+    onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))draggingImages(false)}}
+    onDrop={e=>{
+      draggingImages(false)
+      if(!e.dataTransfer.files.length)return
+      e.preventDefault();e.stopPropagation();images(Array.from(e.dataTransfer.files))
+    }} className={'draft-editor'+(session?' draft-native':'')+(expanded?' expanded':'')}>
+    {over&&<div className="draft-drop" role="status">松开插入图片 · 保留原有配图</div>}
+    {tools&&!proposal&&<EditorTools mode={tools} deck={draft} id={page.id} close={()=>openTools(undefined)} go={go} commit={commitPages}/>}
     {settings({draft,edit,disabled:busy||pendingSave||!!exporting||!!proposal||!!conflict,
       clearCache:()=>cache.clear(),folder:directory.current?.root.kind==='directory'?folderName:undefined,branch,
       readBranch:async()=>showBranch(await gitHead(directory.current!.root))},p.id)}
@@ -727,14 +818,19 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
         <div className="draft-row"><strong>大纲 · {draft.pages.length} 页</strong>
           <button aria-label="加页" disabled={draft.pages.length>=maxPages} onClick={()=>insert(false)}><Icon name="add"/></button>
         </div>
-        <PageOutline outline={outline} deck={draft} results={results} sections={sections}
+        <PageOutline reorder={lockedTools?undefined:(from,before)=>{
+          try{
+            const {pages,active}=batchPages(draft,[from],'move',before)
+            commitPages(pages,active,'已调整页序，可撤销')
+          }catch(error){fail((error as Error).message)}
+        }} outline={outline} deck={draft} results={results} sections={sections}
           active={page.id} onSelect={go} report={report} projectId={p.id}/>
         <small><Icon name="clock" size={14}/>预计 {duration(total)}</small>
       </nav>
 
       <div className="draft-main">
         <div className="draft-stage">
-        <div className="draft-paper" tabIndex={session?0:undefined}
+        <div className="draft-paper" tabIndex={0} title="粘贴截图或拖入图片" onClick={e=>{if(!(e.target as Element).closest('audio,video'))e.currentTarget.focus({preventScroll:true})}}
           role={session?'region':undefined} aria-label={session?'幻灯片预览':undefined}
           aria-keyshortcuts={session?'ArrowLeft ArrowUp ArrowRight ArrowDown':undefined}>
           <Preview playable deck={draft} index={idx} sheet={audit} play={playback?.done?null:playback} onPlayEnd={()=>setPlayback(prior=>prior?{...prior,done:true}:prior)}/>
@@ -783,11 +879,13 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
             <span className="draft-layout"><Icon name="slide"/>{page.layout==='course'&&page.course?courseKinds[page.course.kind]:layouts[page.layout]}</span>}
           {(!session||!expanded)&&notesHeading}
           <div className="draft-actions" role="group" aria-label="页面操作">
+            <button type="button" disabled={lockedTools} onClick={()=>openTools('pages')} title="批量选择、拖动排序、复制、隐藏或删除页面">管理页</button>
+            <button type="button" disabled={lockedTools} onClick={()=>openTools('search')} title="查找替换（Ctrl / ⌘ + F）">查找</button>
             <Tool label={page.hidden?'取消隐藏页':'隐藏此页'} icon={page.hidden?'hidden':'shown'} disabled={!page.hidden&&draft.pages.filter(item=>!item.hidden).length===1} onClick={()=>update({hidden:!page.hidden})}/>
             <Tool label="上移" icon="up" disabled={idx===0} onClick={()=>move(-1)}/>
             <Tool label="下移" icon="lower" disabled={idx===draft.pages.length-1} onClick={()=>move(1)}/>
             <Tool label="复制" icon="copy" disabled={draft.pages.length>=maxPages} onClick={()=>insert(true)}/>
-            <Tool label="删除页" icon="trash" disabled={draft.pages.length===1} onClick={()=>{
+            <Tool label="删除页" icon="trash" disabled={draft.pages.length===1||!page.hidden&&draft.pages.filter(s=>!s.hidden).length===1} onClick={()=>{
               edit(changePage(draft,page,[]));go(draft.pages[idx+1]?.id??draft.pages[idx-1].id)
             }}/>
           </div>

@@ -7,12 +7,13 @@ import {Preview} from './Preview'
 import {Icon} from './Tools'
 
 type Props={
+  reorder?:(id:string,before?:string)=>void
   deck:Deck;sections:string[];active:string;onSelect:(id:string)=>void
   results:{sheet?:Sheet;pending:boolean}[]
   report?:Report;projectId:string;outline:RefObject<HTMLDivElement|null>
 }
 
-export function PageOutline({deck,sections,active,onSelect,results,report,projectId,outline}:Props){
+export function PageOutline({reorder,deck,sections,active,onSelect,results,report,projectId,outline}:Props){
   return <div className="draft-pages" ref={outline}>
     {deck.pages.map((page,i)=>{
       const {sheet,pending}=results[i]
@@ -21,7 +22,24 @@ export function PageOutline({deck,sections,active,onSelect,results,report,projec
       const name='第 '+(i+1)+' 页 · '+(page.title||'未命名页')
       const description=[state==='stale'?'缩略图已过期，点击本页刷新':state==='error'?sheet?.errors.join('，'):'',
         speech?speech+' 条发言':''].filter(Boolean).join(' · ')
-      return <button key={page.id} data-index={i} data-page-state={state}
+      return <button draggable={!!reorder} onDragStart={event=>{
+          event.dataTransfer.setData('application/x-coach-outline',page.id)
+          event.dataTransfer.effectAllowed='move'
+        }} onDragOver={event=>{
+          if(!reorder||!event.dataTransfer.types.includes('application/x-coach-outline'))return
+          event.preventDefault()
+          const box=event.currentTarget.getBoundingClientRect()
+          event.currentTarget.dataset.insert=event.clientY<box.top+box.height/2?'before':'after'
+        }} onDragLeave={event=>{
+          if(!event.currentTarget.contains(event.relatedTarget as Node|null))delete event.currentTarget.dataset.insert
+        }} onDrop={event=>{
+          const from=event.dataTransfer.getData('application/x-coach-outline')
+          if(!reorder||!from)return
+          event.stopPropagation();event.preventDefault()
+          const before=event.currentTarget.dataset.insert==='after'?deck.pages[i+1]?.id:page.id
+          delete event.currentTarget.dataset.insert
+          if(from!==page.id&&from!==before)reorder(from,before)
+        }} key={page.id} data-index={i} data-page-state={state}
         data-tip={description||name} aria-label={name} aria-description={description||undefined}
         aria-current={page.id===active?'page':undefined} onClick={()=>onSelect(page.id)}>
         <b>{i+1}</b>
