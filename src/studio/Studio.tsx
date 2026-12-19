@@ -11,6 +11,7 @@ import {useStudioExport} from './useStudioExport'
 import {useFolderSync} from './useFolderSync'
 import {MultiExport} from './MultiExport'
 import {PivotFields} from './PivotFields'
+import {ChartFields} from './ChartFields'
 import {startMetric,measured} from './performance'
 import {CoachError} from '../issues'
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
@@ -829,6 +830,8 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
           </div>
           {page.layout==='course'&&page.course?.kind==='pivot'&&
             <PivotFields key={page.id+JSON.stringify(page.pivot)} page={page} update={update} fail={fail}/>}
+          {page.layout==='course'&&page.course?.kind==='chart'&&
+            <ChartFields key={page.id+JSON.stringify(page.chart)} page={page} update={update} fail={fail}/>}
           {draft.design?.defense&&page.course&&Object.hasOwn(paperKinds,page.course.kind)&&!frontKinds.includes(page.course.kind)&&
             <label className="draft-inline">本页页眉<select aria-label="本页页眉" value={page.headerMode??''}
               onChange={e=>update({headerMode:(e.target.value||undefined) as Page['headerMode']})}>

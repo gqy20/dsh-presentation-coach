@@ -102,7 +102,7 @@ export function describe(item:Element){
     case 'image':return {...base,asset:item.asset,tex:item.tex,svg:item.asset&&item.data.startsWith(vectorPrefix)?sourceOf(item.data):undefined}
     case 'rect':return {...base,color:item.color}
     case 'table':return {...base,rows:item.cells.map(row=>row.map(cell=>cell.lines.join(' ')))}
-    case 'chart':return {...base,name:item.name,labels:item.labels,values:item.values}
+    case 'chart':return {...base,name:item.name,labels:item.labels,series:item.series,chartType:item.chartType}
   }
 }
 export function applyElements(original:Page,items:Element[],patches:ElementPatch[],assets:Record<string,Picture>){

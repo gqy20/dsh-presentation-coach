@@ -4,6 +4,7 @@ import {projectFiles,ignores} from './project-files'
 import { validLink, transitions, type Deck } from './model'
 import { createPlanner,problems,type Sheet } from './layout'
 import { typography } from './geometry'
+import { defaultPalette } from './chart-options'
 
 async function embedVectors(zip:JSZip,sheets:Sheet[]){
   const files=new Map<string,string>()
@@ -66,14 +67,30 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
           slide.addImage({...box,w,h,data:node.data,sizing:{type:'crop',x:x*w,y:y*h,w:box.w,h:box.h}})
         }else slide.addImage({...box,data:node.data})
       }else if(node.kind==='chart'){
-        // Match the self-drawn preview: no gridlines, axis lines or plot border; labels and title in body ink.
-        // Do not pass plotArea.border: any object there makes PptxGenJS fall back to its 1pt default frame.
-        slide.addChart(pptx.ChartType.bar,[{name:node.name,labels:[...node.labels].reverse(),values:[...node.values].reverse()}],
-          {...box,barDir:'bar',barGapWidthPct:60,chartColors:[node.color],showValue:true,showLegend:false,
-            showTitle:true,title:node.name,titleFontFace:fontFace,titleFontSize:16,titleColor:typography.ink,
-            catAxisLabelFontFace:fontFace,catAxisLabelFontSize:16,catAxisLabelColor:typography.ink,catAxisLineShow:false,catGridLine:{style:'none'},
-            valAxisHidden:true,valAxisLineShow:false,valGridLine:{style:'none'},
-            dataLabelPosition:'outEnd',dataLabelFormatCode:'General',dataLabelFontFace:fontFace,dataLabelFontSize:16,dataLabelColor:typography.ink})
+        const chartType=node.chartType??'bar'
+        const isBar=chartType==='bar'||chartType==='stacked',isColumn=chartType==='column',isLine=chartType==='line',isPie=chartType==='pie'||chartType==='donut'
+        const pptxType=isLine?pptx.ChartType.line:isPie?(chartType==='donut'?pptx.ChartType.doughnut:pptx.ChartType.pie):pptx.ChartType.bar
+        const data=isBar?node.series.map(s=>({name:s.name,labels:[...node.labels].reverse(),values:[...s.values].reverse()})):node.series.map(s=>({name:s.name,labels:[...node.labels],values:[...s.values]}))
+        const colors=isPie?node.labels.map((_,i)=>(node.colors?.length?node.colors:defaultPalette)[i%(node.colors?.length||defaultPalette.length)]):node.series.map(s=>s.color)
+        const labelPos=node.labelPos??'outEnd',showLabels=labelPos!=='none'
+        const formatCode=node.format==='comma'?'#,##0':node.format==='percent'?'0.0%':'General'
+        const gridStyle=node.grid?{style:'solid' as const,color:'D9D9D9',size:.5}:{style:'none' as const}
+        const base={...box,chartColors:colors,showTitle:true,title:node.name,titleFontFace:fontFace,titleFontSize:16,titleColor:typography.ink,
+          showLegend:node.series.length>1,legendPos:'b' as const,legendFontSize:12,legendFontFace:fontFace,
+          dataLabelFontFace:fontFace,dataLabelFontSize:16,dataLabelColor:typography.ink,dataLabelFormatCode:formatCode,showValue:showLabels&&!isPie,showPercent:isPie&&showLabels,showLabel:isPie&&showLabels}
+        if(isBar||isColumn){
+          // Stacked bars reject outEnd labels; OOXML only allows ctr/inEnd/inBase for stacked grouping.
+          const stackedPos=chartType==='stacked'?(labelPos==='inEnd'?'inEnd':'ctr'):(labelPos==='ctr'?'ctr':labelPos==='inEnd'?'inEnd':'outEnd')
+          slide.addChart(pptxType,data,{...base,barDir:isBar?'bar':'col',barGrouping:chartType==='stacked'?'stacked':'clustered',barGapWidthPct:node.gap??60,
+            catAxisLabelFontFace:fontFace,catAxisLabelFontSize:14,catAxisLabelColor:typography.ink,catAxisLineShow:false,catGridLine:{style:'none'},
+            valAxisHidden:!node.grid,valAxisLineShow:false,valGridLine:gridStyle,dataLabelPosition:stackedPos})
+        }else if(isLine){
+          slide.addChart(pptxType,data,{...base,lineSize:2,lineSmooth:true,lineDataSymbol:'circle',lineDataSymbolSize:6,
+            catAxisLabelFontFace:fontFace,catAxisLabelFontSize:14,catAxisLabelColor:typography.ink,catAxisLineShow:false,catGridLine:{style:'none'},
+            valAxisHidden:!node.grid,valAxisLineShow:false,valGridLine:gridStyle,dataLabelPosition:'t'})
+        }else{
+          slide.addChart(pptxType,data,{...base,...(chartType==='donut'?{holeSize:55}:{}),firstSliceAng:270,dataLabelPosition:'bestFit'})
+        }
       }else if(node.kind==='table'){
         const none={type:'none' as const,pt:0}
         slide.addTable(node.cells.map((row,index)=>row.map(cell=>({

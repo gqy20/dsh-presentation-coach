@@ -10,6 +10,7 @@ const bundle=await build({stdin:{resolveDir:process.cwd(),contents:[
   "export * from './src/studio/geometry'",
   "export * from './src/studio/actions'",
   "export * from './src/studio/pivot'",
+  "export * from './src/studio/chart-options'",
   "export * from './src/pptx/zip'",
 ].join('\n')},platform:'node',format:'esm',bundle:true,write:false,plugins:[{
   name:'without-database',setup(builder){
@@ -17,7 +18,7 @@ const bundle=await build({stdin:{resolveDir:process.cwd(),contents:[
     builder.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:'export function storeProject(){throw Error()}'}))
   }
 }]})
-const {layout,drawables,parseBackup,markdown,parseMarkdown,fromCourse,assetPath,courseFolders,readProject,createPlanner,ZipArchive,pivotRows,checkPivot}=
+const {layout,drawables,parseBackup,markdown,parseMarkdown,fromCourse,assetPath,courseFolders,readProject,createPlanner,ZipArchive,pivotRows,checkPivot,checkChart,sortSeries,formatValue}=
   await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
 const page=(body,type='reference')=>'<!-- L2-P04 S0 '+type+' | 1min | 来源: 测试 -->\n## 1.1 演示\n'+body
 const data='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGBbnRc7QAAAABJRU5ErkJggg=='
@@ -407,4 +408,70 @@ test('透视按名称或合计排序、前 N 行并入其他、追加占比列�
   for(const bad of [{sort:'random'},{limit:0},{limit:21},{decimals:3},{percent:true,agg:'avg'},{percent:'yes'}])
     assert.throws(()=>checkPivot({rows:'季度',value:'人数',...bad}))
   assert.deepEqual(checkPivot({rows:'季度',value:'人数',sort:'value',limit:5,percent:true,decimals:1}),{rows:'季度',value:'人数',sort:'value',limit:5,percent:true,decimals:1})
+})
+
+const chartDeck=(body,chart)=>{const deck=fromCourse(page('<!-- _class: chart -->\n'+body),'');if(chart)deck.pages[0].chart=chart;return deck}
+const multiTable='|季度|华东|华北|\n|---|---|---|\n|一|8|5|\n|二|10|7|\n|三|6|9|'
+
+test('多系列柱状、折线、堆积导出对应原生图表类型，预览绘制各类型',async()=>{
+  for(const [type,xmlTag] of [['column','c:barChart'],['line','c:lineChart'],['stacked','c:barChart']]){
+    const deck=chartDeck(multiTable,{type})
+    const {items,errors}=layout(deck,0)
+    assert.deepEqual(errors,[],type)
+    const chart=items.find(i=>i.kind==='chart')
+    assert.equal(chart.series.length,2,type)
+    assert.equal(chart.chartType,type)
+    assert.ok(drawables(items).length>0,type)
+    const zip=await JSZip.loadAsync(await renderPptx(deck))
+    assert.match(await zip.file(/ppt\/charts\/chart\d+\.xml$/)[0].async('string'),new RegExp(xmlTag),type)
+  }
+  const stacked=chartDeck(multiTable,{type:'stacked'})
+  const zip=await JSZip.loadAsync(await renderPptx(stacked))
+  const stackedXml=await zip.file(/ppt\/charts\/chart\d+\.xml$/)[0].async('string')
+  assert.match(stackedXml,/c:grouping val="stacked"/)
+  // Stacked bars must not use outEnd labels (OOXML only allows ctr/inEnd/inBase), else PowerPoint rejects the file.
+  assert.doesNotMatch(stackedXml,/<c:dLblPos val="outEnd"/)
+})
+
+test('饼图与环形图单系列、百分比标签，多列拒绝',async()=>{
+  const single='|地区|销售额|\n|---|---|\n|华东|40|\n|华北|35|\n|华南|25|'
+  for(const type of ['pie','donut']){
+    const deck=chartDeck(single,{type})
+    const {items,errors}=layout(deck,0)
+    assert.deepEqual(errors,[],type)
+    assert.ok(drawables(items).some(n=>n.kind==='rect'&&n.path),type+' 预览应有弧线路径')
+    const zip=await JSZip.loadAsync(await renderPptx(deck))
+    const xml=await zip.file(/ppt\/charts\/chart\d+\.xml$/)[0].async('string')
+    assert.match(xml,type==='pie'?/c:pieChart/:/c:doughnutChart/,type)
+  }
+  const donut=chartDeck(single,{type:'donut'})
+  const zip=await JSZip.loadAsync(await renderPptx(donut))
+  const donutXml=await zip.file(/ppt\/charts\/chart\d+\.xml$/)[0].async('string')
+  assert.match(donutXml,/c:holeSize val="55"/)
+  // Pie/donut slices need distinct colors and category names (PptxGenJS maps showLabel to showCatName).
+  assert.ok((donutXml.match(/<a:srgbClr val="[A-F\d]{6}"\/>/g)??[]).length>=3)
+  assert.match(donutXml,/<c:showCatName val="1"/)
+  assert.match(donutXml,/<c:showPercent val="1"/)
+  const multi=chartDeck(multiTable,{type:'pie'})
+  assert.match(layout(multi,0).errors.join(),/只用一个数值列/)
+})
+
+test('图表排序、千分位与百分比格式、非法参数拒绝',()=>{
+  const labels=['甲','乙','丙'],series=[{name:'值',values:[3,9,5],color:'204A77'}]
+  const desc=sortSeries(labels,series,'desc')
+  assert.deepEqual(desc.labels,['乙','丙','甲'])
+  assert.deepEqual(desc.series[0].values,[9,5,3])
+  assert.deepEqual(sortSeries(labels,series,'asc').labels,['甲','丙','乙'])
+  assert.deepEqual(sortSeries(labels,series,'none').labels,labels)
+  assert.equal(formatValue(1234567,'comma'),'1,234,567')
+  assert.equal(formatValue(0.256,'percent'),'25.6%')
+  assert.equal(formatValue(42,'general'),'42')
+  const sorted=chartDeck(multiTable,{type:'column',sort:'desc'})
+  const chart=layout(sorted,0).items.find(i=>i.kind==='chart')
+  assert.equal(chart.labels[0],'二')
+  for(const bad of [{type:'radar'},{sort:'random'},{labelPos:'top'},{format:'sci'},{gap:201},{grid:'yes'},{colors:['zzzzzz']},{extra:1}])
+    assert.throws(()=>checkChart(bad))
+  assert.deepEqual(checkChart({type:'line',sort:'asc',gap:80,grid:true,colors:['204A77','3B7DD8']}),{type:'line',sort:'asc',gap:80,grid:true,colors:['204A77','3B7DD8']})
+  const neg=chartDeck('|a|b|\n|---|---|\n|x|-2|')
+  assert.match(layout(neg,0).errors.join(),/非负/)
 })

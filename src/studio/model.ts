@@ -5,6 +5,7 @@ import {sourceOf,vectorPrefix,vector} from './vectors'
 import {clipType,clipData} from './clips'
 import { classify, courseDraft, courseMetadata, paperKinds, type Course } from './course'
 import {checkPivot,type Pivot} from './pivot'
+import {checkChart,type ChartOptions} from './chart-options'
 
 export const layouts = { cover:'封面', points:'要点', compare:'对照', figure:'图文', course:'课程' }
 export const themes = { jade:'松石', indigo:'靛蓝', academic:'学术' }
@@ -28,7 +29,7 @@ export const transitions = {
 } as const
 export type Transition=keyof typeof transitions
 export const pageFonts=['Microsoft YaHei','思源黑体 CN','Noto Serif SC','Arial','Georgia','Times New Roman','Consolas']
-export const styleKeys=['hidden','figureNotes','headerTracking','headerMode','latinFont','latinScale','codeFont','bulletShape','bulletSize','bulletGap','figureLabel','table','pivot','font','textSize','textColor','effect','link'] as const
+export const styleKeys=['hidden','figureNotes','headerTracking','headerMode','latinFont','latinScale','codeFont','bulletShape','bulletSize','bulletGap','figureLabel','table','pivot','chart','font','textSize','textColor','effect','link'] as const
 export function validLink(value:string){
   try{const url=new URL(value);return /^https?:$/.test(url.protocol)&&!url.username&&!url.password&&url.href.length<=1500
     &&!/[\s"'<>]/.test(value)}catch{return false}
@@ -52,6 +53,7 @@ export type Page = {
   hidden?:boolean
   paragraphGap?:number
   pivot?:Pivot
+  chart?:ChartOptions
   font?:string;textSize?:number;textColor?:string;effect?:Transition|'appear';link?:string
   section?:string; chapter?:true; group?:string
 }
@@ -230,6 +232,7 @@ export function checkedPage(input:unknown, base:Page):Page {
   if(page.figureLabel!==undefined&&(typeof page.figureLabel!=='string'||page.figureLabel.length>48||/[\r\n]/.test(page.figureLabel)))throw Error('引用图号须为 48 字以内的单行文字')
   if(page.table!==undefined)checkTable(page.table)
   if(page.pivot!==undefined)page.pivot=checkPivot(page.pivot)
+  if(page.chart!==undefined)page.chart=checkChart(page.chart)
   if(page.font!==undefined&&!pageFonts.includes(page.font))throw new CoachError('INVALID_FONT','未知字体',{field:'font',allowed:pageFonts})
   if(page.textSize!==undefined&&(!Number.isInteger(page.textSize)||page.textSize<14||page.textSize>32))throw new CoachError('STYLE_SIZE_OUT_OF_RANGE','字号须为 14 至 32 磅',{field:'textSize',actual:typeof page.textSize==='number'?page.textSize:undefined,allowed:[14,32]})
   if(page.textColor!==undefined&&(typeof page.textColor!=='string'||!/^[a-f0-9]{6}$/i.test(page.textColor)))throw new CoachError('INVALID_COLOR','颜色须为六位十六进制',{field:'textColor'})

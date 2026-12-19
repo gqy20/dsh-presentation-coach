@@ -134,7 +134,7 @@ export function expandBatch(input:Batch & {range?:string;style?:Fields;retry?:bo
   }
   if(input?.range===undefined&&input?.style===undefined)return input
   fields(input,['range','style'])
-  fields(input.style,['latinFont','latinScale','codeFont','bulletShape','bulletSize','bulletGap','table','font','textSize','textColor','paragraphGap','effect'])
+  fields(input.style,['latinFont','latinScale','codeFont','bulletShape','bulletSize','bulletGap','table','chart','font','textSize','textColor','paragraphGap','effect'])
   if(typeof input.range!=='string'||input.range.length>500)throw Error('样式范围请用 all 或 2-5,7')
   if(input.range==='all'&&access.scope!=='all')throw new CoachError('SCOPE_DENIED','全稿样式需要「整份项目」授权',{next:'new_turn'})
   const numbers=input.range==='all'?access.numbers:pageRange(input.range,total)

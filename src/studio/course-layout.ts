@@ -5,6 +5,7 @@ import { box, drawCode, drawContext, drawCoverText, type Box, type Line } from '
 import type { Deck, Page, Picture } from './model'
 import type { Course } from './course'
 import { pivotRows } from './pivot'
+import { sortSeries, defaultPalette, type ChartOptions } from './chart-options'
 
 type Role=Course['images'][number]['role']
 
@@ -154,11 +155,23 @@ export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],er
     pictures.forEach((pic,index)=>fit(pic,box(area.x+index%cols*span+6,area.y+Math.floor(index/cols)*height+6,span-12,height-12)))
   }
   if(kind==='chart'){
-    if(table.length<2||table.length>11||table.some((r,i)=>r.length!==2||!r[0]||!r[1]||i>0&&(!/^\d+(?:\.\d+)?$/.test(r[1])||!Number.isFinite(+r[1])))||all.length||hasCode||pictures.length){
-      errors.push('条形图需要两列表格，首行为表头，之后为 1 至 10 行名称与非负数值');return
+    const opts:ChartOptions=page.chart??{}
+    const chartType=opts.type??'bar'
+    const maxRows=chartType==='line'?20:chartType==='pie'||chartType==='donut'?8:10
+    const cols=table[0]?.length??0
+    if(table.length<2||table.length>maxRows+1||cols<2||table.some(r=>r.length!==cols)||all.length||hasCode||pictures.length){
+      errors.push('图表需要表格：首列类别，其余列为数值系列，首行表头；'+(chartType==='line'?'折线最多 20 行':chartType==='pie'||chartType==='donut'?'饼图最多 8 行':'最多 10 行'));return
     }
-    const labels=table.slice(1).map(r=>r[0]),values=table.slice(1).map(r=>+r[1])
-    items.push({kind:'chart',...area,labels,values,name:table[0][1],color:accent})
+    const dataRows=table.slice(1)
+    if(dataRows.some(r=>r.slice(1).some(v=>!/^\d+(?:\.\d+)?$/.test(v)||!Number.isFinite(+v)||+v<0))){
+      errors.push('图表数值列须为非负数');return
+    }
+    if((chartType==='pie'||chartType==='donut')&&cols>2){errors.push('饼图和环形图只用一个数值列');return}
+    const labels=dataRows.map(r=>r[0])
+    const series=table[0].slice(1).map((name,j)=>({name,values:dataRows.map(r=>+r[j+1]),color:opts.colors?.[j]??defaultPalette[j%defaultPalette.length]}))
+    const sorted=sortSeries(labels,series,opts.sort)
+    items.push({kind:'chart',...area,name:table[0].slice(1).join(' / '),labels:sorted.labels,series:sorted.series,
+      chartType,sort:opts.sort,labelPos:opts.labelPos,format:opts.format,gap:opts.gap,grid:opts.grid,colors:opts.colors})
     return
   }
   if(kind==='pivot'){

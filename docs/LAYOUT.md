@@ -80,3 +80,9 @@ PowerPoint 命令只读打开新导出的 PPTX，输出逐页 PNG 和 overflow.j
 课程版式「数据透视表」把多列原始数据聚合成交叉表。正文只放一张竖线表格，首行列名，之后每行一条记录；结论单独一行加粗。页面参数 `pivot` 指定 `rows`（行字段）与 `value`（值字段），可选 `cols`（列字段，省略时只按行汇总）、`agg`（sum、count、avg、min、max，默认 sum）、`totals`（默认 true）、`sort`（first 首次出现、key 按名称、value 按合计降序，默认 first）、`limit`（保留前 N 行，1–20，其余并入「其他」）、`percent`（追加占比列，仅 sum 或 count）和 `decimals`（0、1、2，默认自动；千位自动加逗号）。字段填列名或从 1 起的列号。sum、avg、min、max 要求值列为数值，统计文本用 count。结果最多 20 行、10 列，超出时换更粗的字段或拆页。
 
 透视表沿用科研表格的 `table` 参数：`width`、`density`、`columns`、`cellAlign`、`tableStyle` 作用于聚合结果而非原始表，`page.textSize` 控制字号。预览、PDF 与 PPTX 共用同一表格，PPTX 导出为可编辑的原生表格。制作页的透视参数在行、列、值字段失焦后保存，排序、前 N 行、合计、占比与小数位即时生效，智能体用法见 `help structure`。
+
+### 图表
+
+课程版式「图表」把表格画成原生图表。正文放一张竖线表格：首列类别，其余每列一个数值系列，首行表头。两列为单系列，三列及以上为多系列。页面参数 `chart` 指定 `type`（bar 条形、column 柱状、line 折线、pie 饼图、donut 环形、stacked 堆积条形，默认 bar）、`sort`（none、desc、asc）、`colors`（最多 8 个六位十六进制系列色）、`labelPos`（outEnd 条尾、inEnd 条内、ctr 居中、none 隐藏）、`format`（general、comma 千分位、percent 百分比）、`gap`（条间距 0–200，默认 60）和 `grid`（显示网格线，默认关）。饼图和环形只用一个数值列、最多 8 行；折线最多 20 行；其余最多 10 行。数值须非负。
+
+预览、PDF 与 PPTX 共用同一套参数。PPTX 导出为 PowerPoint 原生图表，可编辑数据，默认不带网格线、轴线和绘图区边框，标题与标签跟随主题字号和文字色。制作页的图表参数即时生效，智能体用法见 `help structure`。
