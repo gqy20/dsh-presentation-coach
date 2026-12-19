@@ -110,7 +110,7 @@ export function createDeck(input:Creation){
   return parseBackup(JSON.stringify({footer:'page',...deck,...preset,...options,assets:input.assets}))
 }
 export function creationReceipt(deck:Deck,state:'saved'|'pending'){
-  return JSON.stringify({state,total:deck.pages.length,notes:deck.pages.filter(page=>page.notes.trim()).length,
+  return JSON.stringify({state,name:deck.name,total:deck.pages.length,notes:deck.pages.filter(page=>page.notes.trim()).length,
     theme:deck.theme,layoutErrors:0,initialVersion:state==='saved',next:state==='saved'?'done':'wait_user'})
 }
 export function checkDeck(deck:Deck,indices?:number[]){

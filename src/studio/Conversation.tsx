@@ -2,8 +2,7 @@ import { useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore } from '
 import type {Reference} from './elements'
 import { Icon } from './Tools'
 import { api } from '../workspace/transport'
-import type { Editable,Selection,Suggestion } from './agent'
-import type { Page } from './model'
+import type { Selection,Suggestion } from './agent'
 
 export type Session={sessionId:string;open:()=>void;publish:(key:string,status:'running'|'attention',text:string)=>()=>void;watch:(listener:(running:boolean)=>void)=>(()=>void)|undefined}
 export type Quotes={consume:(keys:string[])=>void;references:Reference[];locate:(ref:Reference)=>void;remove:(ref:Reference)=>void;clear:()=>void;focusRequest:{current?:{key:string;source:Element}}}
@@ -57,9 +56,6 @@ export function Hint({sessionId}:{sessionId:string}){
       <button type="button" aria-label={'解除关联 · '+hint.text} title="解除关联，保留已输入的文字"
         onClick={hint.unlink} style={{display:'grid',placeItems:'center',width:26,height:26,border:0,background:'transparent',color:'inherit',cursor:'pointer'}}><Icon name="close" size={13}/></button>
     </span></span>
-}
-export function textOf({title,layout,body,notes,seconds,latinFont,latinScale,codeFont,bulletShape,bulletGap,bulletSize,figureLabel,table,font,textSize,textColor,link,effect,paragraphGap}:Page):Editable{
-  return {title,layout,body,notes,seconds,latinFont,latinScale,codeFont,bulletShape,bulletGap,bulletSize,figureLabel,table,font,textSize,textColor,link,effect,paragraphGap}
 }
 
 // Serialize both focus and clear, including across unmount/remount of a session tab.

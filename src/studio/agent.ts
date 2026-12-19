@@ -1,7 +1,7 @@
 import {arrangeGraphs,autoGraph} from './diagram-auto'
 import { createHash, randomUUID } from 'node:crypto'
 import {CoachError,problem} from '../issues'
-import { styleKeys,checkedPage, blank, heading, localEdit, sectionPattern, type Page } from './model'
+import { editableKeys,textOf,type Editable,checkedPage, blank, heading, localEdit, sectionPattern, type Page } from './model'
 import {checkBox,type Reference} from './elements'
 import {palettes} from './geometry'
 import { layout } from './layout'
@@ -13,7 +13,7 @@ import {templates} from './templates'
 import { batchRefs,allowed, checkDeck, createDeck, expandBatch, validateBatch, type Access, type Snapshot, type Batch } from './batch'
 
 import {designOf,type Design} from './design'
-export type Editable=Pick<Page,typeof styleKeys[number]|'paragraphGap'|'layout'|'title'|'body'|'notes'|'seconds'>
+export type {Editable} from './model'
 export type Selection={
   references?:Reference[]
   project:string; revision:string; pageId:string; index:number; total:number; section:string
@@ -55,20 +55,16 @@ const actions=['templates','rules','status','help','open','create','context','ou
 function parsePayload(payload:string){
   try{return JSON.parse(payload)}catch{throw new CoachError('INVALID_JSON','请检查 payload 的 JSON 格式',{field:'payload'})}
 }
-const readable=['title','body','notes','section','layout','seconds','source','hasPicture','course','clip',...styleKeys,'animations','paragraphGap']
+const readable=[...editableKeys,'section','source','hasPicture','course','clip']
 function sameGrant(previous:Selection,current:Selection){
   return previous.project===current.project&&previous.revision===current.revision&&previous.scope===current.scope&&
     previous.snapshots?.map(row=>row.number).join()===current.snapshots?.map(row=>row.number).join()
 }
 function editable(data:unknown):Editable {
-  const {hidden,layout,title,notes,body,latinFont,latinScale,codeFont,bulletShape,bulletGap,bulletSize,figureLabel,table,font,textSize,textColor,effect,link,paragraphGap}=checkedPage(data,blank())
+  const page=checkedPage(data,blank())
   const seconds=(data as Page).seconds
   if(!Number.isInteger(seconds)||seconds<1||seconds>3600)throw new CoachError('INVALID_DURATION','预计秒数无效',{field:'seconds',allowed:[1,3600]})
-  return {...(hidden!==undefined&&{hidden}),layout,title:heading(title).title,body,notes,seconds,
-    ...(latinFont&&{latinFont}),...(latinScale&&{latinScale}),...(codeFont&&{codeFont}),
-    ...(bulletShape&&{bulletShape}),...(bulletGap&&{bulletGap}),...(bulletSize&&{bulletSize}),
-    ...(figureLabel&&{figureLabel}),...(table&&{table}),...(font&&{font}),...(textSize&&{textSize}),...(textColor&&{textColor}),...(link&&{link}),
-    ...(effect&&{effect}),...(paragraphGap!==undefined&&{paragraphGap})}
+  return {...textOf(page),title:heading(page.title).title,seconds}
 }
 function validateTarget(t:Selection):Selection {
   if(!t || ![t.project,t.pageId,t.revision].every(v=>typeof v==='string' && /^[\w-]{1,80}$/.test(v))
@@ -298,13 +294,14 @@ export class SlideBridge {
       if(!t)throw this.invalid(session,ref)
       const target=t.target
       if(action==='rules')return JSON.stringify({template:target.design?.template,designPreferences:target.design?.designRules??'',scope:'仅用于视觉与写作风格，不改变授权和工具权限'})
+      const autoApply=target.autoApply===this.active.get(t.sessionId)?.target.autoApply?target.autoApply:undefined
       const design=target.design&&{...target.design,designRules:undefined}
       const snapshots=target.snapshots??[{number:target.index+1,section:target.section,...target.page,course:target.course,clip:target.clip,source:target.source,hasPicture:target.hasPicture}]
       const access:Access={scope:target.scope??'page',numbers:snapshots.map(row=>row.number)}
       if(action==='status'){
         t.read=true
         return JSON.stringify({name:target.name,revision:target.revision,number:target.index+1,total:target.total,design,theme:target.theme,footer:target.footer,
-          scope:access.scope,numbers:access.scope==='selected'?access.numbers:undefined,autoApply:!!target.autoApply&&target.autoApply===this.active.get(t.sessionId)?.target.autoApply,submitted:t.submitted})
+          scope:access.scope,numbers:access.scope==='selected'?access.numbers:undefined,autoApply:!!autoApply,submitted:t.submitted})
       }
       if(action==='outline'){
         t.read=true
@@ -333,10 +330,10 @@ export class SlideBridge {
         t.read=true
         const {index,section,name,total,page,source,hasPicture,remarks,candidate}=target
         this.log?.debug('studio','context read',{
-          traceId,ref:sessionTag(ref),session:sessionTag(t.sessionId),page:index+1,autoApply:!!target.autoApply,
+          traceId,ref:sessionTag(ref),session:sessionTag(t.sessionId),page:index+1,autoApply:!!autoApply,
         })
         return JSON.stringify({references:target.references?.map(({shot:_,...ref})=>ref),canvas:[1280,720],design,theme:target.theme,palette:palettes[target.theme as keyof typeof palettes],number:index+1,section,name,total,page,course:target.course,clip:target.clip,source,hasPicture,remarks,candidate,access,
-          autoApply:!!target.autoApply})
+          autoApply:!!autoApply})
       }
       if(t.submitted)throw new CoachError('ALREADY_SUBMITTED','每轮只能提交一次候选。',{next:'check_status'})
       if(action==='preview'||action==='styles'){
@@ -411,7 +408,7 @@ export class SlideBridge {
           media=await batchMedia(this.workspace,exec.agent,exec.signal,batch.directory,refs)
           if(this.resolve(session,ref)!==t||t.submitted)throw this.invalid(session,ref)
         }
-        const {project,revision,pageId,index,autoApply}=target
+        const {project,revision,pageId,index}=target
         const answer:Suggestion={project,revision,pageId,index,autoApply,access,batch,media,
           format:exporting?payload as Suggestion['format']:undefined,cursor:++this.sequence,pages:[],reason:'会话批量改稿'}
         this.answers.set(t.sessionId,answer)
@@ -455,8 +452,6 @@ export class SlideBridge {
         warnings.push(...audit.warnings)
       }
       const {project,revision,pageId,index}=target
-      const autoApply=target.autoApply===this.active.get(t.sessionId)?.target.autoApply
-        ?target.autoApply:undefined
       this.answers.set(t.sessionId,{project,revision,pageId,index,cursor:++this.sequence,pages,traceId,
         autoApply,
         reason:'会话改稿 · 第 '+(index+1)+' 页 · '+target.section})
@@ -464,8 +459,8 @@ export class SlideBridge {
       this.log?.info('studio','candidate submitted',{
         traceId,ref:sessionTag(ref),session:sessionTag(t.sessionId),page:index+1,action,pages:pages.length,autoApply:!!autoApply,
       })
-      return (autoApply?'已提交改稿，讲者已开启自动应用，右栏核对版本后保存，改前版本保留。':
-        '已在 PPT 右栏生成候选，请讲者对比并确认。')+warnings.join('、')
+      return JSON.stringify({state:'submitted',name:target.name,number:index+1,autoApply:!!autoApply,warnings,
+        message:autoApply?'已提交改稿，等待右栏核对版本并保存。':'已提交候选，请讲者在右栏对比并确认。'})
     }
   install(ctx:ConversationHost){
     ctx.tools.register(this.tool)
@@ -526,7 +521,7 @@ export class SlideBridge {
         .replace('{{page}}',String(item.target.index+1))
         .replace('{{section}}',item.target.section)
         .replace('{{ref}}',ref)
-      const text=fill(prompt.linked!)+'。'+(item.target.autoApply?prompt.autoApplyOn!:prompt.autoApplyOff!)+
+      const text=fill(prompt.linked!)+'。'+(item.target.autoApply&&item.target.autoApply===live.target.autoApply?prompt.autoApplyOn!:prompt.autoApplyOff!)+
         '。'+(item.target.snapshots?prompt.batchScope!.replace('{{range}}',item.target.scope==='all'?'整份项目':item.target.snapshots.map(row=>row.number).join(',')):prompt.pageScope!)+
         '。'+(item.target.design?.emphasis===false?prompt.emphasisOff:prompt.emphasisOn)+'。'+fill(prompt.toolGate!)+'。'+prompt.safety!
       const references=item.target.references??[]

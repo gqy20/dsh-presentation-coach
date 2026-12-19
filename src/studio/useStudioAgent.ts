@@ -1,6 +1,6 @@
 import {useMemo,useRef,useState,type RefObject} from 'react'
 import type {Report} from '../workspace/storage'
-import {useConversation,textOf,type Quotes,type Session} from './Conversation'
+import {useConversation,type Quotes,type Session} from './Conversation'
 import {acknowledge} from './launch'
 import {CoachError} from '../issues'
 import {applyBatch,type Access} from './batch'
@@ -11,7 +11,7 @@ import {layout} from './layout'
 import {reconcile} from './reconcile'
 import {measured} from './performance'
 import {feedback,suggestions} from './rehearsal'
-import {uid,footerOf,sectionPattern,themes,footers,continuation,checkedPage,changePage,type Deck} from './model'
+import {textOf,uid,footerOf,sectionPattern,themes,footers,continuation,checkedPage,changePage,type Deck} from './model'
 import type {Grant} from './Scope'
 import {message,type DraftState} from './useProjectDraft'
 
@@ -102,12 +102,12 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
         const result:Proposal={deck,index:0,count:deck.pages.length,reason:'批量改稿 · '+deck.pages.length+' 页',native:true,batch,detail,followId,traceId:answer.traceId}
         if(autoApply&&answer.autoApply===autoApply){
           await saveNative(result,true)
-          if(directory.current&&directory.current.deck!==result.deck)return '仅已保存到本机，源稿目录同步暂停，请在右栏处理。'
-          return JSON.stringify({state:'saved',total:deck.pages.length,updated:answer.batch!.updates?.filter(row=>batch.includes(row.number-1)).map(row=>row.number),
+          if(directory.current&&directory.current.deck!==result.deck)return JSON.stringify({state:'saved',name:deck.name,total:deck.pages.length,sync:'paused',message:'仅已保存到本机，源稿目录同步暂停，请在右栏处理。'})
+          return JSON.stringify({state:'saved',name:deck.name,total:deck.pages.length,updated:answer.batch!.updates?.filter(row=>batch.includes(row.number-1)).map(row=>row.number),
             inserted:answer.batch!.insert?.length,removed:answer.batch!.delete,undo:true,message:'整批已保存，已保留修改前版本，可一次撤销。'})
         }
         setCompare('both');preview(result)
-        return '整批候选已送达，等待讲者确认，尚未写入。'
+        return JSON.stringify({state:'pending',name:deck.name,total:deck.pages.length,next:'wait_user',message:'整批候选已送达，等待讲者确认，尚未写入。'})
       }).catch(()=>fail('无法发送保存回执，请核对当前版本'))
       return
     }

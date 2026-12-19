@@ -14,7 +14,7 @@ const {outputFiles}=await build({stdin:{contents:[
   "export * from './src/studio/model'",
   "export * from './src/studio/agent'"
 ].join('\n'),resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',write:false})
-const {richLines,inspectLayout,imageReport,styleReport,createPlanner,numbers,templates,personalTemplate,changeBrand,storePersonal,readPersonal,projectFiles,parseBackup,formatExcerpt,layout,markdown,parseMarkdown,createDeck,creationReceipt,applyBatch,checkDeck,pageRange,fromWorkspace,SlideBridge,checkpoint,project}=
+const {textOf,richLines,inspectLayout,imageReport,styleReport,createPlanner,numbers,templates,personalTemplate,changeBrand,storePersonal,readPersonal,projectFiles,parseBackup,formatExcerpt,layout,markdown,parseMarkdown,createDeck,creationReceipt,applyBatch,checkDeck,pageRange,fromWorkspace,SlideBridge,checkpoint,project}=
   await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
 const pages=Array.from({length:20},(_,index)=>({title:'标题'+(index+1),body:'正文',source:'来源',notes:'讲稿',section:'1.'+(index+1)}))
 const all={scope:'all',numbers:pageRange('1-20',20)}
@@ -187,8 +187,8 @@ test('建稿回执区分候选与保存，课程简写不覆盖冲突字段',()=
   const deck=createDeck({pages:[{...content,variant:'columns',notes:'保密'},{...content,layout:'columns'}]})
   checkDeck(deck)
   for(const page of deck.pages)assert.equal(page.course.kind,'columns')
-  assert.deepEqual(JSON.parse(creationReceipt(deck,'saved')),{state:'saved',total:2,notes:1,theme:'jade',layoutErrors:0,initialVersion:true,next:'done'})
-  assert.deepEqual(JSON.parse(creationReceipt(deck,'pending')),{state:'pending',total:2,notes:1,theme:'jade',layoutErrors:0,initialVersion:false,next:'wait_user'})
+  assert.deepEqual(JSON.parse(creationReceipt(deck,'saved')),{name:deck.name,state:'saved',total:2,notes:1,theme:'jade',layoutErrors:0,initialVersion:true,next:'done'})
+  assert.deepEqual(JSON.parse(creationReceipt(deck,'pending')),{name:deck.name,state:'pending',total:2,notes:1,theme:'jade',layoutErrors:0,initialVersion:false,next:'wait_user'})
   for(const conflict of [{layout:'compare',variant:'columns'},{variant:'unknown'},{layout:'flow',course:{kind:'columns',images:[]}}])
     assert.throws(()=>createDeck({pages:[{...content,...conflict}]}),/新页/)
 })
@@ -947,4 +947,20 @@ test('图片检查按版式用途分级，不把标识及表头图标当作科�
   assert.deepEqual(inspectLayout(1,items).map(i=>[i.code,i.level]),[
     ['SMALL_FIGURE','warning'],['SMALL_RESOURCE','suggestion'],['SMALL_ILLUSTRATION','suggestion']])
   assert.deepEqual(imageReport(items).map(i=>i.usage),['figure','resource','illustration'])
+})
+
+test('DSH 读页包含隐藏、图表和动画配置，不携带素材',async()=>{
+  const {bridge,base,target,send,run}=host()
+  const extra={hidden:true,chart:{type:'line'},animations:[{target:'text-1',effect:'fade',trigger:'click',duration:0.5}],headerTracking:0}
+  const page=textOf({...target.page,...extra,picture:'private'})
+  assert.ok(!('picture' in page))
+  Object.assign(target.snapshots[0],page)
+  bridge.focus({...base,target})
+  const ref=await send()
+  const [row]=JSON.parse(await run('read',{pages:[5],fields:Object.keys(extra)},ref))
+  assert.equal(row.chart.type,'line')
+  assert.equal(row.animations[0].effect,'fade')
+  assert.equal(row.hidden,true)
+  assert.equal(row.headerTracking,0)
+  assert.equal(row.body,undefined)
 })

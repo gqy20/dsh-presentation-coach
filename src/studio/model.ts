@@ -215,6 +215,12 @@ export function splitPage(p:Page) {
   return [{...p,body:parts.slice(0,pivot).join('\n'),layout:'points' as const,seconds:first},
     {...continuation(p),title:p.title+'（续）',body:parts.slice(pivot).join('\n'),source:p.source,seconds:Math.max(1,p.seconds-first)}]
 }
+export const editableKeys=[...styleKeys,'animations','paragraphGap','layout','title','body','notes','seconds'] as const
+export type Editable=Pick<Page,typeof editableKeys[number]>
+export function textOf(page:Page):Editable{
+  return Object.fromEntries(editableKeys.filter(key=>page[key]!==undefined).map(key=>[key,page[key]])) as Editable
+}
+
 export function checkedPage(input:unknown, base:Page):Page {
   if(!input || typeof input!=='object') throw Error('缺少改稿内容')
   const t=input as Record<string,unknown>

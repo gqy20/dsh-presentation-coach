@@ -465,10 +465,11 @@ test('自动应用要求发送时授权持续有效，拆页也可应用',async(
     focus({pageId:'pg-b',index:1,section:'2.4',autoApply:current})
     const ref=await step()
     const context=JSON.parse(await run(ref,'context'))
-    assert.equal(context.autoApply,Boolean(sent))
+    assert.equal(context.autoApply,Boolean(want))
+    assert.equal(JSON.parse(await run(ref,'status')).autoApply,context.autoApply)
     const updates=[{...context.page,title:'仅修改原页'}]
     if(split)updates.push({...context.page,title:'拆出的第二页'})
-    await run(ref,'propose',JSON.stringify(updates))
+    assert.equal(JSON.parse(await run(ref,'propose',JSON.stringify(updates))).state,'submitted')
     const answer=bridge.focus(base).answer
     assert.equal(answer.pageId,'pg-a')
     assert.equal(answer.index,0)
