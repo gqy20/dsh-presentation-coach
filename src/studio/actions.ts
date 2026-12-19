@@ -1,3 +1,4 @@
+import {hostCapabilities} from '../workspace/host-capabilities'
 import { type Deck, type Page, type Picture, type Project, normalizePage, blank, parseSource, isCourse, parseBackup, parseMarkdown } from './model'
 
 import {mathPages,hasMath,withFallbacks} from './formula'
@@ -156,7 +157,7 @@ export class ExportCache{
     const entry:Entry=hit?this.last!:{deck,sheets}
     const needPdf=format!=='pptx'&&!entry.pdf
     if(needPdf&&deck.pages.every(p=>p.hidden))throw Error('请至少显示一页再导出 PDF')
-    const desktop=needPdf&&location.protocol==='dsh-app:'
+    const desktop=needPdf&&location.protocol==='dsh-app:'&&(await hostCapabilities()).office
     const name=filename(deck)
     stats.cacheHit=!!(hit&&!needPdf&&(format==='pdf'||entry.pptx))
     stats.images=sheets.reduce((sum,s)=>sum+s.items.filter(x=>x.kind==='image').length,0)

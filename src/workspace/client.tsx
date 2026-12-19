@@ -1,3 +1,5 @@
+import {legacyPptMessage} from './capabilities'
+import {hostCapabilities} from './host-capabilities'
 import {usePlayback} from './usePlayback'
 import {useCloudSync} from './CloudPanel'
 import {archive,settings as archiveSettings,syncRecords,decision} from './archive'
@@ -297,7 +299,9 @@ export function App({session}:{session?:import('../studio/Conversation').Session
     let speakerNotes = savedNotes
     const format = file.name.split('.').at(-1)?.toLowerCase()
     const office = ['ppt', 'pptx', 'pptm', 'ppsx'].includes(format ?? '')
-    if (office) {
+    const native=office&&(await hostCapabilities()).office
+    if(format==='ppt'&&!native)throw Error(legacyPptMessage)
+    if (native) {
       try {
         const converted = await api('import?format=' + format, await file.arrayBuffer())
         const bytes = Uint8Array.from(atob(converted.pdf), c => c.charCodeAt(0))
@@ -456,7 +460,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
       if (!alive.current) await stop.current()
     } catch(e) {
       started.current=0; setBusy(false); setStatus('启动失败')
-      if (e instanceof DOMException && e.name === 'NotAllowedError') setError('请允许 DSH 使用麦克风，或在试讲材料里选择音频。')
+      if (e instanceof DOMException && e.name === 'NotAllowedError') setError(/Mac/.test(navigator.platform)?'请在系统设置的「隐私与安全性 → 麦克风」中允许 DSH 使用麦克风，或选择现有音频。':'请允许 DSH 使用麦克风，或在试讲材料里选择音频。')
       else if (e instanceof DOMException && e.name === 'NotFoundError') setError('没有找到麦克风。请连接设备，或在试讲材料里选择音频。')
       else warn(e)
     }

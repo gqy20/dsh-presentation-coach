@@ -1,3 +1,4 @@
+import {capabilities} from './capabilities'
 import {CloudPanel,stages} from './CloudPanel'
 import {Icon} from '../studio/Tools'
 import {pickDirectory} from './directory-picker'
@@ -258,7 +259,21 @@ const names:Record<string,string>={recorded:'已记录',rejected:'已拒绝','ra
   'candidate submitted':'已提交修改','turn linked':'已关联会话','tool rejected':'操作被拒绝','tool failed':'操作失败',
   'context read':'已读取上下文','pre-step skipped':'已跳过预处理','selection image unavailable':'选区图像不可用',focus:'更新关联范围',
   'sync.read':'读取源稿','sync.write':'写入源稿','export.pptx':'导出 PPT','export.pdf':'导出 PDF','export.both':'联合导出','export.multi':'批量导出',speech:'语音识别',feedback:'运行反馈',question:'现场分析',research:'深入研读',plugin:'插件',route:'请求'}
+// FontFaceSet.check alone also succeeds for unknown system fonts.
+function fontReport(){
+  const ctx=document.createElement('canvas').getContext('2d')
+  if(!ctx)return '无法检测本机字体'
+  const width=(face:string)=>{
+    ctx.font='48px '+face
+    return ctx.measureText('科研汇报 Wmi 012345').width
+  }
+  const absent=['Microsoft YaHei','Calibri','Times New Roman','Consolas'].filter(name=>
+    ['serif','monospace','sans-serif'].every(base=>width('"'+name+'",'+base)===width(base)))
+  return absent.length?'可能缺少 '+absent.join('、')+'。换机后请核对换行与表格。':'常用字体均可用'
+}
+
 export function Diagnostics({about}:{about:boolean}){
+  const [fonts]=useState(fontReport)
   const [snapshot,setSnapshot]=useState<Snapshot>()
   const [failed,setFailed]=useState(false)
   const [refresh,reload]=useState(0)
@@ -293,6 +308,8 @@ export function Diagnostics({about}:{about:boolean}){
       <div className="coach-setting-row">构建<small>{renderer.build}</small></div>
       <div className="coach-setting-row">提示词<small title={promptMeta.hash}>v{promptMeta.version} · {promptMeta.hash.slice(0,12)}</small></div>
       {snapshot&&<div className="coach-setting-row">宿主环境<small>{platforms[snapshot.platform]??snapshot.platform} {snapshot.arch} · Node {snapshot.node}</small></div>}
+      {snapshot&&<div className="coach-setting-row">课件转换<small>{capabilities(snapshot.platform).office?'优先尝试 Windows PowerPoint，失败后用内置预览':'内置 PPTX 预览，导出图片版 PDF。旧版 PPT 请先另存为 PPTX 或 PDF。'}</small></div>}
+      <div className="coach-setting-row">本机字体<small>{fonts}</small></div>
       <div className="coach-setting-row">项目地址<a href={homepage} target="_blank" rel="noreferrer">GitHub</a></div>
     </>:<>
       <div className="coach-log-tools">

@@ -134,3 +134,16 @@ test('移动目录须确认旧路径，本机历史和导出不进入同步目�
   assert.equal((await readdir(join(output,id,'.history'))).length,1)
   assert.deepEqual((await readdir(moved)).sort(),['assets','slides.studio.json'])
 })
+
+test('中文、空格和组合字符目录重启后仍能定位，拒绝相对目录',async t=>{
+  const {home,run,id,disk}=await setup(t)
+  const root=join(home,'课件 Café'.normalize('NFD'))
+  await mkdir(root)
+  await assert.rejects(run('configure',{path:'../课件'}),/绝对路径/)
+  await run('configure',{path:root})
+  const {path}=await run('create')
+  disk.close()
+  const reopened=projectDisk(home)
+  t.after(()=>reopened.close())
+  assert.equal((await reopened.run({id,action:'read'})).path,path)
+})

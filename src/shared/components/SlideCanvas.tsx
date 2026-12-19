@@ -1,3 +1,4 @@
+import {Drawing} from '../../studio/Preview'
 import * as React from 'react';
 import type { DeckModel, SlideModel, TextShapeModel } from '../../pptx/deck';
 import { EMU_PER_POINT } from '../../pptx/deck';
@@ -43,6 +44,19 @@ export function SlideCanvas({ deck, slide, width }: SlideCanvasProps): React.Rea
               height: shape.h * scale,
             }}
           />
+        ) : shape.unavailable ? null : shape.chart ? (
+          <svg key={index} viewBox="0 0 1080 520" style={{position:'absolute',left:shape.x*scale,top:shape.y*scale,
+            width:shape.w*scale,height:shape.h*scale,background:'white'}}>
+            <Drawing items={[shape.chart]}/>
+          </svg>
+        ) : shape.rows ? (
+          <div key={index} style={{position:'absolute',left:shape.x*scale,top:shape.y*scale,width:shape.w*scale,height:shape.h*scale,overflow:'hidden'}}>
+            <table style={{tableLayout:'fixed',borderCollapse:'collapse',width:'100%',height:'100%',background:'white',color:'#192e33',
+              fontSize:Math.min(14*pixelsPerPoint,shape.h*scale/shape.rows.length*.6)}}>
+              <tbody>{shape.rows.map((row,i)=><tr key={i}>{row.map((value,j)=><td key={j} style={{border:'1px solid #b9cacc',
+                whiteSpace:'pre-wrap',overflowWrap:'anywhere',lineHeight:1.15,fontWeight:i===0?700:400}}>{value}</td>)}</tr>)}</tbody>
+            </table>
+          </div>
         ) : (
           <TextBlock
             key={`text-${index}`}
@@ -96,7 +110,7 @@ function TextBlock({ shape, scale, pixelsPerPoint, defaultColor }: TextBlockProp
                 fontWeight: run.bold === true ? 700 : undefined,
                 fontStyle: run.italic === true ? 'italic' : undefined,
                 color: run.color ?? defaultColor,
-                fontFamily: run.font,
+                fontFamily: run.font?JSON.stringify(run.font)+', "PingFang SC", sans-serif':undefined,
                 lineHeight: 1.2,
               }}
             >

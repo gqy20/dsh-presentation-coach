@@ -1,3 +1,4 @@
+import {capabilities} from './capabilities'
 import {cloudSync} from './cloud'
 import {archiveDisk,compress} from './archive-disk'
 import {projectDisk} from './project-disk'
@@ -306,6 +307,7 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
         const input=JSON.parse((await body(req,128*1024*1024)).toString())
         json(await disk.run(input));return
       }
+      if(op==='capabilities'){json(capabilities(process.platform));return}
       if(op==='diagnostics'){
         json({level:log.level?.(),events:log.recent?.()??[],metrics:metrics.recent?.()??[],node:process.version,platform:process.platform,arch:process.arch});return
       }

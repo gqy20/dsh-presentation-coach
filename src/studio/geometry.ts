@@ -164,9 +164,9 @@ function arcSlice(cx:number,cy:number,r:number,inner:number,start:number,end:num
 }
 export const {palettes,typography,academic:paperStyle,standard}=theme
 export function fontFamily(face=typography.font){
-  const fallback=face===typography.serif?'"Source Han Serif SC","华文中宋",serif':
-    '"思源黑体","Source Han Sans CN","Microsoft YaHei",sans-serif'
-  return '"'+face+'",'+fallback
+  const fallback=face===typography.serif?'"Source Han Serif SC","华文中宋","Songti SC",serif':
+    '"思源黑体","Source Han Sans CN","Microsoft YaHei","PingFang SC","Hiragino Sans GB",sans-serif'
+  return '"'+face+'",'+(face==='Consolas'?'"Menlo",':'')+fallback
 }
 export function units(s:string) {
   return Array.from(s).reduce((sum,c)=>sum+(/[^\x00-\x7f]/u.test(c)?1.04:/[MW@%]/.test(c)?.94:/[il.,' ]/.test(c)?.36:.64),0)

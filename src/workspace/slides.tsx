@@ -58,8 +58,10 @@ function OfficePage({model, page}: {model: DeckModel; page: number}) {
     resize()
     return () => observer.disconnect()
   }, [model])
+  const missing=model.slides[page-1].shapes.some(s=>s.kind==='text'&&s.unavailable)
   const maxWidth = 'calc(var(--coach-slide-limit, 63vh) * ' + model.slideWidthEmu / model.slideHeightEmu + ')'
   return <div className="coach-office-page" ref={container} style={{maxWidth}}>
+    <small className="slide-warning" role="status">{missing?'本页有图表或图示无法还原。请导入原稿导出的 PDF 核对。':'内置预览 · 排版和图表样式可能与原稿不同'}</small>
     {width > 0 && <SlideCanvas deck={model} slide={model.slides[page-1]} width={width}/>}
   </div>
 }

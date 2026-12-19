@@ -163,7 +163,7 @@ export function projectDisk(home=process.env.DSH_HOME||join(homedir(),'.dsh')){
       const root=await location()
       await mkdir(root,{recursive:true})
       await checked(root,true)
-      const title=String(JSON.parse(text).name??'').replace(/[^\p{L}\d_ -]/gu,'').trim().slice(0,50)||'未命名'
+      const title=String(JSON.parse(text).name??'').normalize('NFC').replace(/[^\p{L}\d_ -]/gu,'').trim().slice(0,50)||'未命名'
       const dir=join(root,title+'-'+id.slice(0,8))
       await mkdir(dir)
       await mkdir(join(dir,'assets'))

@@ -1,3 +1,4 @@
+import {readChart,type ImportedChart} from './chart'
 /**
  * PPTX → slide model.
  *
@@ -10,6 +11,7 @@ import { readColorScheme, resolveColorElement, resolveFillColor } from './color'
 import type { ZipArchive } from './zip';
 import { ZipArchive as Zip } from './zip';
 import {
+  childrenOf,
   attrOf,
   collectDescendants,
   findDescendant,
@@ -52,6 +54,9 @@ export interface TextShapeModel {
   readonly anchor: TextAnchor;
   readonly paragraphs: readonly TextParagraphModel[];
   readonly defaultSizePt: number;
+  readonly chart?: ImportedChart;
+  readonly rows?: string[][];
+  readonly unavailable?: boolean;
 }
 
 export interface ImageShapeModel {
@@ -392,35 +397,31 @@ async function parsePicture(
   return { kind: 'image', ...box, src, alt: attrOf(nonVisual ?? undefined, 'descr') ?? attrOf(nonVisual ?? undefined, 'name') ?? '' };
 }
 
-function parseGraphicFrame(
-  frame: Element,
-  context: ParseContext,
-  transform: Transform,
-): TextShapeModel | undefined {
-  const table = findDescendant(frame, 'tbl');
-  if (table === undefined) return undefined;
-  const raw = readBox(firstChild(frame, 'xfrm'));
-  if (raw === undefined) return undefined;
-
-  const paragraphs: TextParagraphModel[] = [];
-  for (const cell of collectDescendants(table, 'tc')) {
-    const body = findDescendant(cell, 'txBody');
-    if (body === undefined) continue;
-    for (const paragraph of Array.from(body.children)) {
-      if (paragraph.localName !== 'p') continue;
-      const parsed = readParagraph(paragraph, { text: '', sizePt: 14 }, context.scheme);
-      if (parsed.runs.length > 0) paragraphs.push(parsed);
-    }
+async function parseGraphicFrame(frame:Element,context:ParseContext,transform:Transform,rels:Map<string,Relationship>):Promise<TextShapeModel>{
+  const raw=readBox(firstChild(frame,'xfrm'))
+  const base:TextShapeModel={kind:'text',...applyTransform(raw??{x:0,y:0,w:0,h:0},transform),anchor:'top',paragraphs:[],defaultSizePt:14}
+  const unavailable={...base,unavailable:true}
+  if(!raw||!raw.w||!raw.h)return unavailable
+  const table=findDescendant(frame,'tbl')
+  if(table){
+    const rows=childrenOf(table,'tr').map(row=>childrenOf(row,'tc').map(cell=>
+      childrenOf(firstChild(cell,'txBody'),'p').map(p=>collectDescendants(p,'t').map(t=>t.textContent).join('')).join('\n')))
+    if(!rows.length||!rows[0].length)return unavailable
+    return {...base,rows,paragraphs:rows.map(row=>paragraph(row.join(' ｜ ')))}
   }
-  if (paragraphs.length === 0) return undefined;
+  const id=relationshipAttr(findDescendant(frame,'chart'),'id')
+  const rel=id&&rels.get(id)
+  if(!rel||!rel.type.endsWith('/chart')||!context.zip.has(rel.target))return unavailable
+  try{
+    const chart=readChart(await context.zip.text(rel.target),context.scheme)
+    if(!chart)return unavailable
+    const lines=chart.labels.map((label,i)=>[label,...chart.series.map(s=>[s.name,String(s.values[i])].filter(Boolean).join(' '))].join(' ｜ '))
+    return {...base,chart,paragraphs:[chart.name,...lines].filter(Boolean).map(paragraph)}
+  }catch{return unavailable}
+}
 
-  return {
-    kind: 'text',
-    ...applyTransform(raw, transform),
-    anchor: 'top',
-    paragraphs,
-    defaultSizePt: 14,
-  };
+function paragraph(text:string):TextParagraphModel{
+  return {runs:[{text}],align:'left',level:0,bullet:false}
 }
 
 async function parseShapeTree(
@@ -443,7 +444,7 @@ async function parseShapeTree(
         break;
       }
       case 'graphicFrame': {
-        const parsed = parseGraphicFrame(node, context, transform);
+        const parsed = await parseGraphicFrame(node, context, transform, rels);
         if (parsed !== undefined) shapes.push(parsed);
         break;
       }

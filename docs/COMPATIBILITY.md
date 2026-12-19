@@ -17,6 +17,17 @@
 
 浏览器 bundle 目标 chrome120（宿主 Node 侧 node22），使用 `@scope`、容器查询与 `:has`；AudioWorklet、IndexedDB、`crypto.subtle` 为必需能力。
 
+## macOS 试用范围
+
+尚未完成 Mac 真机验收。宿主提供系统信息，浏览器按宿主能力选择导入方式。设置 → 关于显示当前宿主、转换方式和浏览器所在设备的常用字体检测结果。字体检测采用测量估计，不能替代 PowerPoint 放映核对。
+
+- 制作与导出保留原生 PPTX。预览、文字测量及图片版 PDF 共用字体回退，包含苹方、宋体（Songti SC）和 Menlo。不会覆写原稿指定字体。
+- 非 Windows 宿主直接用内置解析打开 PPTX、PPTM 和 PPSX，不运行宏。旧版 PPT 需另存为 PPTX 或 PDF。Mac 版 PowerPoint 暂无自动转换接口，图片版 PDF 不能搜索或复制文字。
+- 内置预览使用文档内缓存重绘简单条形、柱状、横向堆积、折线、饼图和环形图，保留普通表格行列。不读取外部链接。组合图、负值、缺失缓存和超出绘制范围的数据可能无法显示。合并单元格、主题、坐标轴、动画与复杂图示不能保证还原。重要汇报建议用原稿导出的 PDF 试讲。
+- 桌面自检默认查找 /Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness，安装位置不同可设置 DSH_DESKTOP_EXECUTABLE。macOS CI 只跑构建与自动化检查。
+
+实机试用请记录 macOS、芯片、DSH 和 Office 版本。先用副本检查长中文标题、拉丁学名、图表与表格，再核对麦克风拒绝和重新授权、录音重启回听。最后在专用目录用两台设备验证坚果云续编、换图、断网冲突和恢复，核对片号、素材、录音与原稿。
+
 ## 开发与 CI
 
 | 项 | 要求 |
@@ -24,7 +35,7 @@
 | Node.js | 24（CONTRIBUTING 与 Actions 一致） |
 | pnpm | 开发环境由 `packageManager` 固定为 12.29.0。日常桌面配置沿用 DSH 自带版本（rc.2、rc.3 为 11.28.5） |
 | TypeScript | 5.9，仅 `--noEmit` 检查，产物由 esbuild 0.25 生成 |
-| CI | ubuntu-latest；Windows 专属路径（PowerShell、PowerPoint）不在 CI 覆盖，需本地桌面验证 |
+| CI | ubuntu-latest 和 macos-latest；Windows 专属路径（PowerShell、PowerPoint）不在 CI 覆盖，需本地桌面验证 |
 
 ## 外部依赖与降级
 

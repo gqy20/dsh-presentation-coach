@@ -1,3 +1,4 @@
+import {capabilities,legacyPptMessage} from './capabilities'
 import { execFile } from 'node:child_process'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -7,12 +8,12 @@ import { promisify } from 'node:util'
 const run = promisify(execFile)
 const powershell = join(process.env.SystemRoot ?? 'C:/Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe')
 function script(name: string) {
-  if (process.platform !== 'win32') throw new Error('此功能需要 Windows 桌面端')
   return ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', join(__dirname, name)]
 }
 
 export async function convertSlides(bytes: Buffer, format: string | null, pdfOnly=false) {
   if (!format || !['pptx','ppt','pptm','ppsx'].includes(format)) throw new Error('请选择 PPTX 或 PPT')
+  if(!capabilities(process.platform).office)throw Error(format==='ppt'?legacyPptMessage:'当前系统使用内置课件预览和图片版 PDF')
   const directory = await mkdtemp(join(tmpdir(), 'dsh-coach-'))
   try {
     const source = join(directory, 'input.' + format)

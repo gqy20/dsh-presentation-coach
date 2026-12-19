@@ -38,16 +38,17 @@ export function useStudioExport(state:DraftState,planner:ReturnType<typeof draft
         current.current=next;set(next);await flush(next)
       }
       if(!live.current||current.current.draft!==draft||agent&&scopeNow.current!==grant)throw new CoachError('REVISION_CONFLICT','项目或权限已变化，请重新导出',{next:'new_turn'})
+      const pdfNotice=stats.imageOnly?'，PDF 为图片版，文字不可搜索或复制':''
       if(directory.current&&directory.current.root.kind!=='file'){
         const base=directory.current
         if(base.deck!==draft&&!sameDeck(base.deck,draft)||await openDirectory(base.root,base)!==base)throw new CoachError('DIRECTORY_CONFLICT','源稿尚未同步，请先处理目录冲突',{next:'stop'})
         const paths=await outputFiles(base,files)
         finish(true,stats)
-        setConfirmation({text:label+(paths[0]?.startsWith('dist/')?' 已写入 dist/':' 已导出到本机目录')})
-        return JSON.stringify({state:'written',base:'源稿目录',paths})
+        setConfirmation({text:label+(paths[0]?.startsWith('dist/')?' 已写入 dist/':' 已导出到本机目录')+pdfNotice})
+        return JSON.stringify({state:'written',base:'源稿目录',paths,imageOnly:!!stats.imageOnly})
       }
       for(const file of files)download(draft,file,'.'+file.name.split('.').pop())
-      const status=stats.imageOnly?'已触发下载，PDF 为图片版，文字不可复制':'已触发 '+label+' 下载'
+      const status='已触发 '+label+' 下载'+pdfNotice
       setConfirmation({text:status})
       finish(true,stats)
       return JSON.stringify({state:'download_requested',suggestedNames:files.map(file=>file.name),imageOnly:!!stats.imageOnly,

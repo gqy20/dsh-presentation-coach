@@ -3,7 +3,7 @@ import {memo,useEffect,useRef} from 'react'
 import {useFormulas} from './math-client'
 import {layout,type Sheet} from './layout'
 import type { Deck } from './model'
-import {drawables,fontFamily} from './geometry'
+import {drawables,fontFamily,type Element as Item} from './geometry'
 import {runPreviewAnimations,type PreviewPlayback} from './preview-animations'
 
 export function Preview({deck,index,sheet,playable,play,onPlayEnd}:{deck:Deck;index:number;sheet?:Sheet;playable?:boolean;play?:PreviewPlayback|null;onPlayEnd?:()=>void}){
@@ -33,7 +33,12 @@ export function Preview({deck,index,sheet,playable,play,onPlayEnd}:{deck:Deck;in
 const Canvas=memo(function Canvas({sheet,title,index}:{sheet:Sheet;title:string;index:number}){
   return <svg className="draft-canvas" viewBox="0 0 1280 720" role="img"
     aria-label={'预览第 '+(index+1)+' 页 '+title}>
-    {drawables(sheet.items).map((n,i)=>{
+    <Drawing items={sheet.items}/>
+  </svg>
+})
+
+export function Drawing({items}:{items:Item[]}){
+  return <>{drawables(items).map((n,i)=>{
       const id=n.id?{'data-coach-id':n.id}:{}
       if(n.kind==='image'&&n.crop)return <svg key={i} {...id} x={n.x} y={n.y} width={n.w} height={n.h} overflow="hidden">
         <image x={-n.crop.x*n.w/n.crop.size} y={-n.crop.y*n.h/n.crop.sizeY} width={n.w/n.crop.size} height={n.h/n.crop.sizeY} href={n.data}/>
@@ -49,6 +54,5 @@ const Canvas=memo(function Canvas({sheet,title,index}:{sheet:Sheet;title:string;
           fill={run.color?'#'+run.color:undefined} fontSize={run.size} letterSpacing={run.tracking}
           fontFamily={run.font?fontFamily(run.font):undefined}>{run.text}</tspan>):n.value}
       </text>
-    })}
-  </svg>
-})
+    })}</>
+}

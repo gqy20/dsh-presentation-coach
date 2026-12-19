@@ -13,6 +13,9 @@ import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
 export function desktopExecutable() {
+  if(process.env.DSH_DESKTOP_EXECUTABLE)return process.env.DSH_DESKTOP_EXECUTABLE
+  if(process.platform==='darwin')return '/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness'
+  if(process.platform!=='win32')throw Error('请用 DSH_DESKTOP_EXECUTABLE 指定桌面可执行文件')
   return join(process.env.LOCALAPPDATA, 'Programs', 'DeepSeek Harness', 'DeepSeek Harness.exe')
 }
 
