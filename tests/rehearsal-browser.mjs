@@ -1,0 +1,76 @@
+import {chromium} from 'playwright-core'
+import {build} from 'esbuild'
+import {readFileSync} from 'node:fs'
+import assert from 'node:assert/strict'
+
+const bundle=await build({stdin:{contents:`
+import {createRoot} from 'react-dom/client'
+import {useState} from 'react'
+import {AnimationPanel} from './src/studio/AnimationPanel'
+import {ChartFields} from './src/studio/ChartFields'
+import {SlideCanvas} from './src/shared/components/SlideCanvas'
+export * from './src/studio/preview-animations'
+function Demo(){
+  const [page,update]=useState({animations:[{target:'text-test',effect:'fly'}]})
+  const image={kind:'image',src:'data:,',x:0,y:0,w:100,h:100,crop:{left:.5,top:0,width:.5,height:1},flipH:true,rotation:90}
+  return <><AnimationPanel items={[]} page={page} update={update}/><ChartFields page={page} update={update}/>
+    <SlideCanvas width={100} deck={{slideWidthEmu:100,slideHeightEmu:100}} slide={{shapes:[image],title:'图片'}}/></>
+}
+createRoot(document.getElementById('root')).render(<Demo/>)
+`,loader:'tsx',resolveDir:process.cwd()},jsx:'automatic',bundle:true,write:false,format:'iife',globalName:'api'})
+const browser=await chromium.launch({channel:'chrome',headless:true}).catch(()=>chromium.launch({channel:'msedge',headless:true}))
+try{
+  const p=await browser.newPage()
+  await p.setContent('<div data-presentation-coach><div class="draft-studio"><div class="draft-side" id="root"></div></div></div>')
+  for(const file of ['src/workspace/client.css','src/studio/studio.css'])await p.addStyleTag({content:readFileSync(file,'utf8')})
+  await p.addScriptTag({content:bundle.outputFiles[0].text})
+  await p.locator('.draft-motion-options summary').click({timeout:4000})
+  for(const width of [320,360,420,480,600,800]){
+    const metrics=await p.evaluate(width=>{
+      const root=document.querySelector('#root')
+      root.style.width=width+'px'
+      const box=s=>document.querySelector(s).getBoundingClientRect()
+      return {width,track:box('.draft-track').width,overflow:root.scrollWidth-root.clientWidth,
+        remove:box('.draft-remove-motion').right-box('#root').right}
+    },width)
+    console.log(metrics)
+    assert.ok(metrics.track>140&&metrics.overflow<=1&&metrics.remove<=0)
+  }
+  assert.deepEqual(await p.evaluate(()=>{
+    const img=document.querySelector('.dshtl-slide-image')
+    return [img.style.left,img.style.width,img.parentElement.style.transform]
+  }),['-100%','200%','rotate(90deg) scale(-1, 1)'])
+  const result=await p.evaluate(async()=>{
+    const host=document.createElement('div')
+    document.body.append(host)
+    host.innerHTML='<span data-office-text>标题</span><span data-office-text data-coach-id="text-a">答案</span>'
+    const list=['fade','fadeOut'].map(effect=>({target:'text-a',effect,trigger:'click',duration:.05}))
+    const history=[],states=[]
+    let info,run
+    function load(from){
+      run?.cancel()
+      run=api.runPreviewAnimations(host,list,true,text=>history.push(text),{from,report:s=>info=s})
+    }
+    async function capture(){
+      await new Promise(requestAnimationFrame)
+      states.push([info.current,info.total,info.next,getComputedStyle(host.lastChild).opacity,history.at(-1)])
+    }
+    load(0)
+    await capture()
+    run.next()
+    await Promise.all(host.getAnimations({subtree:true}).filter(a=>a.playState==='running').map(a=>a.finished))
+    await capture()
+    run.next()
+    await run.finished
+    await capture()
+    load(1)
+    await capture()
+    load(0)
+    await capture()
+    run.cancel()
+    return states
+  })
+  const first=[0,2,'淡入','0','标题'],second=[1,2,'淡出','1','标题 答案']
+  assert.deepEqual(result,[first,second,[2,2,'','0','标题'],second,first])
+  console.log('动画回退、进度恢复、可见文字与图片变换通过')
+}finally{await browser.close()}

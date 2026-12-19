@@ -274,7 +274,7 @@
   .draft-pivot {flex-wrap:wrap;gap:6px}
   .draft-pivot label {display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:12px;font-weight:500;color:#43544d}
   .draft-pivot :is(input:not([type=checkbox]),select) {width:auto;min-width:86px;height:32px;margin:0;font-size:12px}
-  .draft-animations {display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--wash);border-radius:6px;font-size:12px}
+  .draft-animations {container:motion / inline-size;min-width:0;display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--wash);border-radius:6px;font-size:12px}
   .draft-animations-head {display:flex;justify-content:space-between;align-items:center;font-weight:600;color:#43544d}
   .draft-play {border:0;border-radius:4px;padding:4px 10px;background:#146c54;color:#fff;font-size:12px;cursor:pointer}
   .draft-play[aria-pressed="true"] {background:#0e4a3a}
@@ -284,12 +284,38 @@
   .draft-animation-index {color:#8a9a92;text-align:right}
   .draft-animation-target {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .draft-animation-effect {color:#146c54;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .draft-motion-options {grid-row:2;grid-column:2/-1;display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:12px}
+  .draft-remove-motion {grid-column:8;grid-row:1}
+  .draft-motion-options {grid-row:2;grid-column:2/-1;min-width:0}
+  .draft-motion-options summary {cursor:pointer;padding:5px 0;color:var(--focus)}
+  .draft-motion-options>div {display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:12px}
   .draft-motion-options label {display:flex;align-items:center;gap:5px;white-space:nowrap}
   .draft-animations li .draft-motion-options input {width:58px}
   .draft-animations li .draft-motion-options select {width:88px}
   .draft-animations li .draft-motion-options button {min-width:24px;min-height:26px}
   .draft-animations li button {border:0;background:transparent;color:#8a9a92;font-size:16px;cursor:pointer;padding:0}
+  @container motion (max-width: 510px) {
+    .draft-animations-head {flex-wrap:wrap;gap:6px}
+    .draft-animations-head>span {flex-basis:100%}
+    .draft-animations ol {gap:10px}
+    .draft-animations li {grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;border-top:1px solid var(--stroke);padding-top:8px}
+    .draft-animations li :is(input,select) {box-sizing:border-box;min-width:0}
+    .draft-animation-index {display:none}
+    .draft-animation-target {grid-column:1/3;grid-row:1;padding-right:34px}
+    .draft-animation-effect {display:none}
+    .draft-remove-motion {grid-column:2;grid-row:1;justify-self:end;width:30px;height:30px}
+    .draft-motion-options {grid-row:4;grid-column:1/-1}
+    .draft-motion-options>div {gap:6px}
+    .draft-motion-options label {flex-wrap:wrap}
+  }
+  @container editor-fields (max-width: 509px) {
+    .draft-fields {grid-template-columns:minmax(0,1fr)}
+    .draft-side :is(.draft-inline,.draft-style,.draft-pivot,.draft-fields label) {flex-wrap:wrap;min-width:0;max-width:100%;white-space:normal}
+    .draft-side :is(.draft-pivot,.draft-style) label {max-width:100%;flex-wrap:wrap;min-width:0}
+    .draft-side :is(.draft-pivot,.draft-style,.draft-fields) :is(input,select) {max-width:100%;min-width:0;box-sizing:border-box}
+    .draft-side .draft-figure {grid-template-columns:minmax(0,1fr)}
+    .draft-version>div {grid-template-columns:minmax(0,1fr) auto}
+    .draft-pair {grid-template-columns:minmax(0,1fr)}
+  }
   .draft-animations li button:hover {color:#b03a2e}
   .draft-spacing {display:flex;align-items:center;gap:6px;font-size:12px;font-weight:400;color:var(--subtle)}
   .draft-spacing select {width:auto;margin:0;height:26px;padding-inline:6px;font-size:12px}
@@ -451,3 +477,12 @@
 
 .draft-track i:active {cursor:grabbing}
 .draft-track b {position:absolute;right:0;top:0;width:8px;height:100%;border-left:2px solid white;background:#145946;cursor:ew-resize}
+
+@container motion (max-width:510px) {
+  .draft-timeline label {grid-template-columns:minmax(0,1fr) auto;gap:8px;margin:12px 0}
+  .draft-timeline label>span {white-space:normal;overflow-wrap:anywhere}
+  .draft-timeline .draft-track {grid-column:1/-1;grid-row:2;height:16px}
+  .draft-timeline .draft-track i {height:24px;min-width:26px}
+  .draft-timeline .draft-track b {width:11px}
+  .draft-timeline label input {grid-column:1/-1;max-width:100%;margin:0}
+}

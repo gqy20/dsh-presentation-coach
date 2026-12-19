@@ -31,19 +31,14 @@ export function SlideCanvas({ deck, slide, width }: SlideCanvasProps): React.Rea
     >
       {slide.shapes.map((shape, index) =>
         shape.kind === 'image' ? (
-          <img
-            key={`image-${index}`}
-            data-coach-id={shape.motionId} className="dshtl-slide-image"
-            src={shape.src}
-            alt={shape.alt}
-            draggable={false}
-            style={{
-              left: shape.x * scale,
-              top: shape.y * scale,
-              width: shape.w * scale,
-              height: shape.h * scale,
-            }}
-          />
+          <div key={index} data-coach-id={shape.motionId} style={{position:'absolute',left:shape.x*scale,top:shape.y*scale,width:shape.w*scale,height:shape.h*scale}}>
+            <div style={{position:'absolute',inset:0,overflow:'hidden',transform:'rotate('+(shape.rotation??0)+'deg) scale('+(shape.flipH?-1:1)+','+(shape.flipV?-1:1)+')'}}>
+              <img className="dshtl-slide-image" src={shape.src} alt={shape.alt} draggable={false}
+                style={{maxWidth:'none',maxHeight:'none',left:shape.crop?-100*shape.crop.left/shape.crop.width+'%':0,
+                  top:shape.crop?-100*shape.crop.top/shape.crop.height+'%':0,
+                  width:100/(shape.crop?.width??1)+'%',height:100/(shape.crop?.height??1)+'%'}}/>
+            </div>
+          </div>
         ) : shape.unavailable ? null : shape.chart ? (
           <svg key={index} viewBox="0 0 1080 520" style={{position:'absolute',left:shape.x*scale,top:shape.y*scale,
             width:shape.w*scale,height:shape.h*scale,background:'white'}}>

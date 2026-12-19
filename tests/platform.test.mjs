@@ -5,8 +5,8 @@ import {DOMParser} from '@xmldom/xmldom'
 import JSZip from 'jszip'
 import {renderPptx} from '../workspace-assets/studio.js'
 
-const bundle=await build({stdin:{contents:"export * from './src/pptx/deck';export * from './src/pptx/animations';export * from './src/studio/layout';export * from './src/workspace/capabilities';export * from './src/studio/geometry';export * from './src/studio/model'",resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',write:false})
-const {readAnimations,layout,parseDeck,capabilities,fontFamily,fromCourse}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
+const bundle=await build({stdin:{contents:"export * from './src/workspace/navigation';export * from './src/pptx/deck';export * from './src/pptx/animations';export * from './src/studio/layout';export * from './src/workspace/capabilities';export * from './src/studio/geometry';export * from './src/studio/model'",resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',write:false})
+const {pageOrder,compatibility,readAnimations,layout,parseDeck,capabilities,fontFamily,fromCourse}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
 globalThis.DOMParser=DOMParser
 globalThis.XMLDocument=new DOMParser().parseFromString('<x/>','application/xml').constructor
 
@@ -85,4 +85,36 @@ test('外部 PPTX 按原始段号播放，空段不会让后续文字提前出�
   const root=new DOMParser().parseFromString('<sld><timing><cTn nodeType="mainSeq"><cTn presetClass="entr" presetID="10" nodeType="clickEffect"><spTgt spid="7"><txEl><pRg st="2" end="3"/></txEl></spTgt></cTn></cTn></timing></sld>','application/xml')
   const {animations}=readAnimations(root.documentElement,[{kind:'text',motionId:'office-7',paragraphs:[0,2,3].map(sourceIndex=>({sourceIndex}))}])
   assert.deepEqual(animations.map(a=>[a.target,a.trigger]),[['office-7-p2','click'],['office-7-p3','with']])
+})
+
+test('正式页跳过首尾和连续备用页，保留原页码和主动访问入口',()=>{
+  const pages=[true,false,true,true,false,true].map(hidden=>({hidden}))
+  for(const doc of [{draft:{pages},numPages:6},{model:{slides:pages},numPages:6}]){
+    const order=pageOrder(doc)
+    assert.deepEqual(order.main,[2,5])
+    assert.deepEqual(order.backup,[1,3,4,6])
+    assert.deepEqual([order.first,order.last,order.next(2),order.previous(5)],[2,5,5,2])
+    assert.equal(order.next(3),5)
+    assert.equal(order.previous(3),2)
+    assert.equal(order.next(5),undefined)
+  }
+  assert.deepEqual(pageOrder({numPages:2}).main,[1,2])
+  assert.equal(pageOrder({draft:{pages:[{hidden:true}]},numPages:1}).first,undefined)
+})
+
+test('外部 PPTX 导入保留隐藏、图片裁切、旋转及双轴镜像，列出简化页',async()=>{
+  const deck=sample('chart')
+  deck.pages=[{id:'img',layout:'figure',title:'图片',notes:'',body:'',source:'',seconds:60,
+    picture:{ratio:1,data:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='}}]
+  const zip=await JSZip.loadAsync(await renderPptx(deck))
+  const path='ppt/slides/slide1.xml'
+  const xml=(await zip.file(path).async('string')).replace('<p:sld ','<p:sld show="0" ').replace('<a:stretch>','<a:srcRect l="50000" t="10%" b="10000"/><a:stretch>')
+  zip.file(path,xml.replace(/(<p:pic>[\s\S]*?<a:xfrm)/,'$1 rot="5400000" flipH="1" flipV="true"'))
+  const model=await parseDeck(await zip.generateAsync({type:'arraybuffer'}),{fileName:'图片.pptx'})
+  const slide=model.slides[0],image=slide.shapes.find(s=>s.kind==='image')
+  assert.ok(slide.hidden)
+  assert.deepEqual(image.crop,{left:.5,top:.1,width:.5,height:.8})
+  assert.deepEqual([image.rotation,image.flipH,image.flipV],[90,true,true])
+  assert.match(compatibility({model:{slides:[{...slide,partialMotion:true}]}}),/第 1 页有简化内容/)
+  model.dispose()
 })

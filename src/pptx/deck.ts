@@ -63,6 +63,10 @@ export interface TextShapeModel {
 }
 
 export interface ImageShapeModel {
+  readonly crop?: {left:number;top:number;width:number;height:number};
+  readonly rotation?: number;
+  readonly flipH?: boolean;
+  readonly flipV?: boolean;
   readonly motionId?: string;
   readonly kind: 'image';
   readonly x: number;
@@ -76,6 +80,7 @@ export interface ImageShapeModel {
 export type ShapeModel = TextShapeModel | ImageShapeModel;
 
 export interface SlideModel {
+  readonly hidden?: boolean;
   readonly animations?: ImportedEffect[];
   readonly partialMotion?: boolean;
   readonly number: number;
@@ -400,7 +405,17 @@ async function parsePicture(
   if (box.w <= 0 || box.h <= 0) return undefined;
 
   const nonVisual = firstChild(firstChild(shape, 'nvPicPr'), 'cNvPr');
-  return { kind: 'image', ...box, src, alt: attrOf(nonVisual ?? undefined, 'descr') ?? attrOf(nonVisual ?? undefined, 'name') ?? '' };
+  const rect=firstChild(firstChild(shape,'blipFill'),'srcRect')
+  const fraction=(key:string)=>{
+    const raw=attrOf(rect,key)
+    return raw?.endsWith('%')?finite(raw.slice(0,-1),0)/100:finite(raw,0)/100000
+  }
+  const left=fraction('l'),top=fraction('t')
+  const width=1-left-fraction('r'),height=1-top-fraction('b')
+  const crop=rect&&width>=.00001&&height>=.00001?{left,top,width,height}:undefined
+  const xf=firstChild(firstChild(shape,'spPr'),'xfrm')
+  const flip=(key:string)=>['1','true','on'].includes(attrOf(xf,key)??'')
+  return { kind: 'image', ...box, src,crop,rotation:finite(attrOf(xf,'rot'),0)/60000,flipH:flip('flipH'),flipV:flip('flipV'), alt: attrOf(nonVisual ?? undefined, 'descr') ?? attrOf(nonVisual ?? undefined, 'name') ?? '' };
 }
 
 async function parseGraphicFrame(frame:Element,context:ParseContext,transform:Transform,rels:Map<string,Relationship>):Promise<TextShapeModel>{
@@ -704,6 +719,7 @@ export async function parseDeck(buffer: ArrayBuffer, options: ParseDeckOptions):
     const shapes = tree === undefined ? [] : await parseShapeTree(tree, context, rels, IDENTITY);
     const notes = await readNotes(context, rels);
     slides.push({
+      hidden:['0','false','off'].includes(attrOf(document.documentElement,'show')??''),
       ...readAnimations(document.documentElement,shapes),
       number: index + 1,
       title: slideTitle(shapes),

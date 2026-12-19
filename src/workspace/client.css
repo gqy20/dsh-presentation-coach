@@ -90,7 +90,11 @@
   .presenter > .toolbar .actions button,.presenter .title .deck-switch {height:32px;border-radius:var(--coach-pill)}
   .presenter .toolbar button[aria-pressed=true] {background:#deeee7;color:#17523e}
   .title .deck-switch {height:32px;gap:6px}
-  .presenter .pagebar {gap:6px;align-self:center;border-radius:var(--coach-pill);background:#eef2f0;padding:2px}
+  .presenter .import-note {display:block;flex:none;line-height:1.5;font-size:12px;color:var(--coach-muted);overflow-wrap:anywhere;padding:4px}
+  .presenter .pagebar select {max-width:100px;font-size:12px;background:transparent;border:none}
+  .presenter .motion-nav {display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;flex:none;font-size:12px;margin:0 0 8px}
+  .presenter .motion-nav span {font-variant-numeric:tabular-nums}
+  .presenter .pagebar {max-width:100%;flex-wrap:wrap;gap:6px;align-self:center;border-radius:var(--coach-pill);background:#eef2f0;padding:2px}
   .presenter .pagebar button,.presenter .question-head :is(.pin,.question-nav button) {border-radius:var(--coach-pill);height:28px;width:28px}
   .presenter .pagebar button:enabled:hover,.presenter .pagebar input:is(:hover,:focus) {background:white;color:var(--coach-accent);border-radius:var(--coach-pill)}
   .presenter .workspace .question-tabs {border-radius:var(--coach-pill);background:#e9efec;padding:3px;gap:2px}

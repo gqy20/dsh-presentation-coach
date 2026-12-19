@@ -62,7 +62,7 @@ function OfficePage({model, page,play}: {model: DeckModel; page: number;play?:Pr
   const ready=width>0
   useLayoutEffect(()=>{
     if(!ready||!container.current||!play?.animations.length)return
-    const run=runPreviewAnimations(container.current,play.animations,!!play.manual,play.onVisible)
+    const run=runPreviewAnimations(container.current,play.animations,!!play.manual,play.onVisible,play.resume)
     if(play.manual)play.manual.current=run.next
     return ()=>{if(play.manual)play.manual.current=null;run.cancel()}
   },[ready,model,page,play?.token])

@@ -17,7 +17,7 @@ export function Preview({deck,index,sheet,playable,play,onPlayEnd}:{deck:Deck;in
     if(!play?.animations.length||token===undefined)return
     const svg=root.current?.querySelector('svg.draft-canvas') as SVGSVGElement|null
     if(!svg){onPlayEnd?.();return}
-    const run=runPreviewAnimations(svg,play.animations,!!play.manual,play.onVisible)
+    const run=runPreviewAnimations(svg,play.animations,!!play.manual,play.onVisible,play.resume)
     if(play.manual)play.manual.current=run.next
     let live=true
     run.finished.then(()=>{if(live)onPlayEnd?.()})

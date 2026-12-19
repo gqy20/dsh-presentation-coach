@@ -1,3 +1,5 @@
+import {pageOrder,compatibility} from './navigation'
+import type {StepInfo} from '../studio/preview-animations'
 import {legacyPptMessage} from './capabilities'
 import {hostCapabilities} from './host-capabilities'
 import {usePlayback} from './usePlayback'
@@ -305,7 +307,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
     if(native&&format!=='ppt'){
       try{
         const candidate=await openSavedDeck(file)
-        if('model' in candidate&&candidate.model.slides.some(s=>s.animations?.length))animated=candidate
+        if('model' in candidate&&candidate.model.slides.some(s=>s.animations?.length||s.hidden||s.partialMotion))animated=candidate
         else candidate.destroy()
       }catch{/* Fall back to the desktop converter for unsupported packages. */}
     }
@@ -322,6 +324,8 @@ export function App({session}:{session?:import('../studio/Conversation').Session
     } else if (!office&&format !== 'pdf' && !(draft || (savedNotes && file.name.endsWith('.studio.json')))) throw new Error('请选择演示文稿或 PDF')
     const doc = draft?draftSlides(draft):animated??await openSavedDeck(slides)
     try {
+      const first=pageOrder(doc).first
+      if(!first)throw Error('课件没有可放映的页面，请先取消至少一页的隐藏状态')
       if ('draft' in doc) speakerNotes=doc.draft.pages.map(p=>p.notes)
       if ('model' in doc) speakerNotes = doc.model.slides.map(slide => slide.notes.join('\n'))
       if (speakerNotes && speakerNotes.length !== doc.numPages) throw new Error('放映页与讲者备注页数不一致')
@@ -335,7 +339,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
       setMaterialError(''); setReadingMaterial(false); setMaterial([]); materialFile.current=undefined; original.current=file; setMaterialName(''); setSample(undefined)
       setStudio(undefined)
       setTexts(pages); setNotes(speakerNotes); setPdf(doc); setTitle(displayTitle)
-      currentPage.current = 1; setStep(0);setPage(1); setStatus('课件就绪')
+      positions.current.clear();visible.current={page:0,text:''};currentPage.current=first;setPage(first);setStatus('课件就绪')
     } catch (err) { await doc.destroy(); throw err }
   }
   async function openTask(task: () => Promise<void>) {
@@ -352,27 +356,49 @@ export function App({session}:{session?:import('../studio/Conversation').Session
   const slide=useRef<HTMLDivElement>(null)
   const advance=useRef<(()=>boolean)|null>(null)
   const visible=useRef({page:0,text:''})
-  const [step,setStep]=useState(0)
+  const positions=useRef(new Map<number,number>())
+  const [revision,resetSteps]=useState(0)
+  const [step,setStep]=useState<StepInfo>({current:0,total:0,next:'',playing:false})
+  const order=useMemo(()=>pageOrder(pdf??undefined),[pdf])
+  const notice=useMemo(()=>pdf?compatibility(pdf):'',[pdf])
+  const prev=order.previous(page),nextPage=order.next(page)
+  const ordinal=order.main.indexOf(page)+1
   const rehearsal=useMemo(()=>{
     const animations=pdf&&'draft' in pdf?pdf.draft.pages[page-1]?.animations:pdf&&'model' in pdf?pdf.model.slides[page-1]?.animations:undefined
     if(!animations?.length||playing||playback!==undefined&&!busy)return
-    return {token:busy?-page:page,animations,manual:advance,onVisible(text:string){
+    return {token:busy?-revision-1:revision,animations,manual:advance,
+      resume:{from:positions.current.get(page)??0,report(info:StepInfo){
+        positions.current.set(page,info.current)
+        setStep(info)
+      }},onVisible(text:string){
       visible.current={page,text}
       const history=report.current?.reveals?.[page]
       if(started.current&&history&&currentPage.current===page&&history.at(-1)?.text!==text)
         history.push({at:performance.now()-started.current,text})
     }}
-  },[pdf,page,playing,playback!==undefined,busy])
-  useEffect(()=>setStep(0),[rehearsal?.token])
+  },[pdf,page,playing,playback!==undefined,busy,revision])
+  function restore(n:number){
+    positions.current.set(page,n)
+    resetSteps(v=>v+1)
+    slide.current?.focus({preventScroll:true})
+  }
   function progress(){
-    if(rehearsal&&advance.current?.()){setStep(n=>n+1);return}
-    jumpToSlide(page+1)
+    if(rehearsal){
+      if(!advance.current)return
+      if(advance.current()){slide.current?.focus({preventScroll:true});return}
+    }
+    if(nextPage)jumpToSlide(nextPage)
+  }
+  function back(){
+    const current=positions.current.get(page)??0
+    if(rehearsal&&current>0)restore(current-1)
+    else if(prev)jumpToSlide(prev)
   }
   function flip(n: number,fromReplay=false) {
     if (!pdf || !Number.isInteger(n) || n < 1 || n > pdf.numPages) return
     if(!fromReplay){following.current=false;setPlayback(undefined)}
     if(n===currentPage.current)return
-    setStep(0);setPage(n); currentPage.current = n
+    setPage(n); currentPage.current = n
     if (started.current && report.current) { report.current.visits.push({page:n, at:performance.now()-started.current}); refresh(report.current) }
   }
   function jumpToSlide(number:number){
@@ -444,7 +470,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
     player.current?.pause();following.current=false;setPlayback(undefined);setPlaying(false)
     followCaption.current=true
     slide.current?.focus({preventScroll:true})
-    setStep(0);setCanStop(false); setBusy(true); setError(''); setPartial(''); setStatus('连接千问实时识别…')
+    positions.current.clear();resetSteps(v=>v+1);setCanStop(false); setBusy(true); setError(''); setPartial(''); setStatus('连接千问实时识别…')
 
     try {
       if (file&&(await api('speech-status')).source === 'none') {
@@ -650,19 +676,19 @@ export function App({session}:{session?:import('../studio/Conversation').Session
         open={()=>pdfInput.current?.click()} edit={id=>{chooseProject(id??'choose');setPane('studio')}}
         review={id=>{chooseReview(id);setPane('history')}}/> : <div className="workspace">
         <section className="stage" aria-label="课件与字幕">
+          {!!notice&&!focusedMode&&<small className="import-note" role="status">{notice}</small>}
           <div className="slide" ref={slide} tabIndex={0} role="region" aria-label="试讲预览"
             onClick={event=>event.currentTarget.focus({preventScroll:true})}
             onKeyDown={event=>{
               if(pane||event.defaultPrevented||event.nativeEvent.isComposing||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return
-              if(rehearsal&&['ArrowRight','ArrowDown','PageDown',' '].includes(event.key)){
-                event.preventDefault();event.stopPropagation();if(!event.repeat)progress();return
-              }
-              const next={ArrowLeft:page-1,ArrowUp:page-1,ArrowRight:page+1,ArrowDown:page+1,PageUp:page-1,PageDown:page+1,Home:1,End:pdf.numPages}[event.key]
-              if(next!==undefined){event.preventDefault();event.stopPropagation();flip(next)}
+              const action=['ArrowRight','ArrowDown','PageDown',' '].includes(event.key)?progress:
+                ['ArrowLeft','ArrowUp','PageUp'].includes(event.key)?back:
+                event.key==='Home'?()=>flip(order.first!):event.key==='End'?()=>flip(order.last!):undefined
+              if(action){event.preventDefault();event.stopPropagation();if(!event.repeat)action()}
             }}><Slide pdf={pdf} page={page} play={rehearsal}/></div>
           <div className="pagebar">
-            <Button size="sm" aria-label="上一页" title="上一页" disabled={page <= 1}
-              icon={<IconChevronLeftOutlineMedium/>} onClick={() => jumpToSlide(page-1)}/>
+            <Button size="sm" aria-label="上一页" title="上一页" disabled={!prev}
+              icon={<IconChevronLeftOutlineMedium/>} onClick={() => jumpToSlide(prev!)}/>
             <label><input key={page} type="number" aria-label="页码" min="1" max={pdf.numPages} defaultValue={page}
               onFocus={e => e.currentTarget.select()}
               onKeyDown={event=>{
@@ -676,10 +702,21 @@ export function App({session}:{session?:import('../studio/Conversation').Session
                 if (Number.isInteger(n) && n >= 1 && n <= pdf.numPages && n !== page) flip(n)
                 else e.currentTarget.value = String(page)
               }}/> / {pdf.numPages}</label>
-            {rehearsal&&<Button size="sm" onClick={progress}>下一步 · 已播放 {step} 步</Button>}
-            <Button size="sm" aria-label="下一页" title="下一页" disabled={page >= pdf.numPages}
-              icon={<IconChevronRightOutlineMedium/>} onClick={() => jumpToSlide(page+1)}/>
+            {!!order.hidden&&<small title="顺序播放跳过备用页，输入原页码可直接进入">{ordinal?'正式 '+ordinal+'/'+order.main.length:'当前为备用页'} · 备用 {order.hidden}</small>}
+            {!!order.hidden&&<select aria-label="跳转备用页" value="" onChange={e=>{if(e.target.value)jumpToSlide(Number(e.target.value))}}>
+              <option value="">备用页</option>
+              {order.backup.map(n=><option key={n} value={n}>第 {n} 页</option>)}
+            </select>}
+            <Button size="sm" aria-label="下一页" title="下一页" disabled={!nextPage}
+              icon={<IconChevronRightOutlineMedium/>} onClick={() => jumpToSlide(nextPage!)}/>
           </div>
+          {rehearsal&&<div className="motion-nav">
+            <Button size="sm" onClick={back} disabled={!step.current&&!prev}>上一步</Button>
+            <span aria-live="polite">动画 {step.current}/{step.total} · {step.playing?'播放中':step.next?'下步 '+step.next:nextPage?'下页':'本页结束'}</span>
+            <Button size="sm" onClick={progress} disabled={!step.next&&!nextPage}>{step.next?'下一步':'下一页'}</Button>
+            <Button size="sm" disabled={!step.current} onClick={()=>restore(0)}>重置</Button>
+            <Button size="sm" disabled={!step.total} onClick={()=>restore(step.total)}>展示至末步</Button>
+          </div>}
           <div className="stage-footer">
             <div className="subtitle" data-idle={!busy&&!captionText} aria-live="polite">
               <header><h2><Icon name="audio"/>{playback?'回听字幕':'实时字幕'}</h2>

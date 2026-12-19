@@ -91,7 +91,7 @@ export function AnimationPanel({page,items,update,play,playing,step,manual}:Prop
         <select aria-label={'第 '+(index+1)+' 个动画的效果'} value={a.effect} onChange={e=>change(index,{effect:e.target.value as Animation['effect'],direction:undefined,build:phase(e.target.value as Animation['effect'])?undefined:a.build})}>
           {Object.entries(animationEffects).filter(([key])=>compatibleEffect(list,index,key as Animation['effect'])).map(([key,label])=><option key={key} value={key}>{label}</option>)}
         </select>
-        <div className="draft-motion-options">
+        <details className="draft-motion-options"><summary>更多设置与组合动画</summary><div>
           {chart?.kind==='chart'&&phase(a.effect)===0&&<label>图表
             <select aria-label={'第 '+(index+1)+' 个动画的图表播放方式'} value={a.build??'one'} onChange={e=>change(index,{build:e.target.value as Animation['build']})}>
               <option value="one">整图</option>
@@ -106,8 +106,8 @@ export function AnimationPanel({page,items,update,play,playing,step,manual}:Prop
             (k===1||!list.some(b=>b.target===a.target&&phase(b.effect)===k))&&<button key={effect} type="button" onClick={()=>insert(a,effect)}>＋{['入场','强调','退出'][k]}</button>)}
           <button type="button" disabled={!index||list[index-1].target===a.target&&!(phase(a.effect)===1&&phase(list[index-1].effect)===1)} aria-label="动画上移" onClick={()=>move(index,-1)}>↑</button>
           <button type="button" disabled={index===list.length-1||list[index+1].target===a.target&&!(phase(a.effect)===1&&phase(list[index+1].effect)===1)} aria-label="动画下移" onClick={()=>move(index,1)}>↓</button>
-        </div>
-        <button type="button" style={{gridColumn:8,gridRow:1}} aria-label={'移除第 '+(index+1)+' 个动画'} onClick={()=>set(list.filter((_,i)=>i!==index))}>×</button>
+        </div></details>
+        <button type="button" className="draft-remove-motion" aria-label={'移除第 '+(index+1)+' 个动画'} onClick={()=>set(list.filter((_,i)=>i!==index))}>×</button>
       </li>
     })}</ol>
   </div>

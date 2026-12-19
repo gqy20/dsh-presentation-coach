@@ -578,7 +578,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
     if(next!==p||pendingSave){current.current=next;set(next);await flush(next)}
     const pages=next.draft.pages.filter(page=>!page.hidden)
     if(!pages.length)throw Error('请至少显示一页再试讲')
-    await onRehearse({...next.draft,pages},{...bind(next),pages:pages.map(page=>page.id)})
+    await onRehearse(next.draft,{...bind(next),pages:next.draft.pages.map(page=>page.id)})
   }
   const notesHeading=<span className="draft-notes-head">讲稿
     <small title="预计时长 / 计划时长" data-over={noteSeconds(page)>page.seconds}>

@@ -1,13 +1,15 @@
-import {phase,timeline,type Animation} from './animations'
+import {animationEffects,phase,timeline,type Animation} from './animations'
 
 const CLICK_GAP=700
 type Running=ReturnType<Element['animate']>
 
-export type PreviewPlayback={animations:Animation[];token:number;manual?:{current:(()=>boolean)|null};onVisible?:(text:string)=>void}
+export type StepInfo={current:number;total:number;next:string;playing:boolean}
+export type Resume={from:number;report:(info:StepInfo)=>void}
+export type PreviewPlayback={resume?:Resume;animations:Animation[];token:number;manual?:{current:(()=>boolean)|null};onVisible?:(text:string)=>void}
 
 // Mirrors the export grouping: click groups run one after another (a click gap stands in for
 // the click), after-previous effects wait for the previous duration, with-previous run in parallel.
-export function runPreviewAnimations(svg:Element,list:Animation[],manual=false,onVisible?:PreviewPlayback['onVisible']){
+export function runPreviewAnimations(svg:Element,list:Animation[],manual=false,onVisible?:PreviewPlayback['onVisible'],resume?:Resume){
   const steps=timeline(list,a=>{
     const parts=Array.from(svg.querySelectorAll('[data-coach-id="'+a.target+'"][data-'+a.build+']'),el=>Number(el.getAttribute('data-'+a.build)))
     return parts.length?Math.max(...parts)+1:1
@@ -32,7 +34,6 @@ export function runPreviewAnimations(svg:Element,list:Animation[],manual=false,o
     }
     onVisible(visible.join(' ').slice(0,5000))
   }
-  publish()
   const running:Running[]=[]
   const batches:Running[][]=[]
   let cursor=0,origin=0,live=true
@@ -52,13 +53,28 @@ export function runPreviewAnimations(svg:Element,list:Animation[],manual=false,o
   let complete!:()=>void
   const finished=new Promise<void>(resolve=>{complete=resolve})
   const timer=manual&&batches.length?undefined:setTimeout(complete,cursor)
-  let index=0
+  let index=Math.min(resume?.from??0,batches.length)
+  function report(playing:boolean){
+    const upcoming=steps.find(s=>s.group===index+1)
+    const next=upcoming?animationEffects[upcoming.effect]+(upcoming.part===undefined?'':' · 第 '+(upcoming.part+1)+' 组'):''
+    resume?.report({current:index,total:batches.length,next,playing})
+  }
+  for(let i=0;i<index;i++)for(const effect of batches[i])effect.finish()
+  for(const step of steps)if(step.group<=index)completed.add(step)
+  publish()
+  report(false)
   function next(){
     if(index>=batches.length)return false
     if(index)for(const effect of batches[index-1])effect.finish()
     const batch=batches[index++]
     for(const effect of batch)effect.play()
-    if(index===batches.length)Promise.allSettled(batch.map(a=>a.finished)).then(complete)
+    const active=index
+    report(true)
+    void Promise.allSettled(batch.map(a=>a.finished)).then(()=>{
+      if(!live||active!==index)return
+      report(false)
+      if(index===batches.length)complete()
+    })
     return true
   }
   return {finished,next,cancel(){
