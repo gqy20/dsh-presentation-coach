@@ -13,6 +13,15 @@ function preferences():Record<string,Preference>{
   try{return JSON.parse(localStorage.getItem(key)??'{}')??{}}catch{return {}}
 }
 
+export async function copyProject(deck:Deck){
+  const project=await createProject({...deck,name:deck.name+' · 副本'})
+  try{await manageProject(project)}catch{
+    window.dispatchEvent(new Event('coach-projects-discovered'))
+    throw Error('副本已保存至本机，未能关联源稿目录，请从最近项目打开')
+  }
+  return project.id
+}
+
 export function Examples({edit,loading}:{edit:(id:string)=>void;loading:boolean}){
   const [cards,setCards]=useState<Card[]>([])
   const [prefs,setPrefs]=useState(preferences)
@@ -46,21 +55,19 @@ export function Examples({edit,loading}:{edit:(id:string)=>void;loading:boolean}
       const raw=card.local?(await api('project-disk',{action:'example',id:card.id.slice(6)})).text:JSON.stringify(card.cover)
       const deck=parseBackup(raw)
       if(!copy){present(deck);return}
-      const project=await createProject({...deck,name:deck.name+' · 副本'})
-      try{await manageProject(project)}catch{setError('副本已保存至本机，未能关联源稿目录，请从最近项目打开');return}
-      edit(project.id)
+      edit(await copyProject(deck))
     }catch(e){setError(e instanceof Error?e.message:'无法读取案例')}
     finally{setBusy(false)}
   }
   const visible=cards.filter(c=>manage||prefs[c.id]!=='hide')
     .sort((a,b)=>Number(prefs[b.id]==='pin')-Number(prefs[a.id]==='pin'))
-  return <section aria-label="演示案例">
+  return <section className="examples" aria-label="演示案例">
     <header><h2>演示案例</h2><button aria-pressed={manage} onClick={()=>setManage(!manage)}>{manage?'完成':'管理案例'}</button></header>
     {manage&&<p>隐藏仅影响本机首页。每次创建副本都会从原稿恢复，已有项目保持不变。</p>}
     {error&&<p role="alert">{error}</p>}
     <div className="home-projects">{visible.map(card=><article key={card.id}>
       <button className="example-cover" disabled={busy||loading} onClick={()=>void open(card)}>
-        <Preview deck={card.cover} index={0}/>
+        <div className="project-thumb"><Preview deck={card.cover} index={0}/></div>
         <strong title={card.cover.name}>{card.cover.name}</strong>
         <small>{prefs[card.id]==='pin'?'置顶 · ':prefs[card.id]==='hide'?'已隐藏 · ':''}{card.local?'本机':'内置'} · {card.count} 页 · 点击演示</small>
       </button>
@@ -76,7 +83,7 @@ export function Examples({edit,loading}:{edit:(id:string)=>void;loading:boolean}
   </section>
 }
 
-function Presentation({deck,close}:{deck:Deck;close:()=>void}){
+export function Presentation({deck,close}:{deck:Deck;close:()=>void}){
   const dialog=useRef<HTMLDialogElement>(null)
   const advance=useRef<(()=>boolean)|null>(null)
   const pages=deck.pages.flatMap((page,i)=>page.hidden?[]:[i])

@@ -1,9 +1,7 @@
-import {Examples} from './Examples'
+import {ProjectBrowser} from './ProjectBrowser'
 import { useEffect, useRef, useState } from 'react'
 import { Icon, Tool } from '../studio/Tools'
-import { Preview } from '../studio/Preview'
-import { getCover, projects } from '../studio/library'
-import type { Deck } from '../studio/model'
+import { projects } from '../studio/library'
 import { read } from './storage'
 import {compactDate} from './display'
 import { checkReport,unpackPending } from './formats'
@@ -54,27 +52,23 @@ export function Recovery({edit,review}:{edit:(project?:string)=>void;review:(id:
 }
 
 export function Home({history,open,edit,review,loading,dragging}:{
-  history:{id:string;title:string;date?:number}[];open:()=>void;edit:(project?:string)=>void
+  history:{id:string;title:string;date?:number}[];open:()=>void;edit:(project?:string,rename?:boolean)=>void
   review:(id:string)=>void;loading:boolean;dragging:boolean
 }){
-  const [recent,setRecent]=useState<{id:string;deck:Deck;date:number}[]>([])
+  const [recent,setRecent]=useState<Awaited<ReturnType<typeof projects>>>([])
   const [error,setError]=useState(false)
   useEffect(()=>{
     let alive=true
-    void (async()=>{
-      const list=(await projects()).sort((a,b)=>b.date-a.date).slice(0,3)
-      const cards=[]
-      for(const entry of list){
-        if(!alive)return
-        cards.push({id:entry.id,deck:await getCover(entry.id),date:entry.date})
-      }
-      if(alive)setRecent(cards)
-    })().catch(()=>{if(alive)setError(true)})
-    return ()=>{alive=false}
+    function refresh(){
+      void projects().then(list=>{if(alive)setRecent(list)},()=>{if(alive)setError(true)})
+    }
+    refresh()
+    window.addEventListener('coach-projects-discovered',refresh)
+    return ()=>{alive=false;window.removeEventListener('coach-projects-discovered',refresh)}
   },[])
   return <section className="coach-home">
     <Recovery edit={edit} review={review}/>
-    <header><h2>{recent.length?'最近项目':'开始汇报'}</h2>
+    <header><h2>{recent.length?'我的汇报':'开始汇报'}</h2>
       <div className="actions">
         <Tool icon="file" label="项目与导入" onClick={()=>edit()}/>
         <Tool icon="upload" label="导入课件" disabled={loading} onClick={open}/>
@@ -82,16 +76,11 @@ export function Home({history,open,edit,review,loading,dragging}:{
       </div>
     </header>
     {error&&<p role="alert">未能读取最近项目</p>}
-    {recent.length&&!dragging?<div className="home-projects">
-      {recent.map(({id,deck,date})=><button key={id} onClick={()=>edit(id)} disabled={loading}>
-        <Preview deck={deck} index={0}/><strong>{deck.name}</strong>
-        <small title={new Date(date).toLocaleString()}>{compactDate(date)}</small>
-      </button>)}
-    </div>:<button className="home-drop" aria-label="打开课件" onClick={open} disabled={loading}>
+    {(!recent.length||dragging)&&<button className="home-drop" aria-label="打开课件" onClick={open} disabled={loading}>
       <Icon name="play" size={36}/><strong>{dragging?'松开以打开':'拖入或选择课件'}</strong><small>PPT · PPTX · PDF</small>
     </button>}
 
-    {!dragging&&<Examples edit={edit} loading={loading}/>}
+    {!dragging&&<ProjectBrowser list={recent} edit={edit} loading={loading}/>}
     {!!history.length&&<>
       <h2>最近试讲</h2>
       <div className="home-reports">{history.slice(0,5).map(item=>{

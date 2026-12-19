@@ -1,7 +1,6 @@
 import {readFileSync,readdirSync} from 'node:fs'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
-import {pathToFileURL} from 'node:url'
 import {parseArgs} from 'node:util'
 import {zstdDecompressSync} from 'node:zlib'
 import {createHash} from 'node:crypto'
@@ -128,7 +127,7 @@ function load(root,id){
   return analyze(readFileSync(join(root,entries[0].name,id,'session.v4.jsonl.zstd')),id)
 }
 
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+if(import.meta.main){
   try{
     const {values,positionals}=parseArgs({args:process.argv.slice(2).filter(arg=>arg!=='--'),allowPositionals:true,
       options:{home:{type:'string'},json:{type:'boolean'},compare:{type:'string'}}})

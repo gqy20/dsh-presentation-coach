@@ -1,3 +1,4 @@
+import {ProjectBrowser} from '../workspace/ProjectBrowser'
 import {ExportReview} from './ExportReview'
 import {EditorTools,type EditorTool} from './EditorTools'
 import {shortcut,insertImages,batchPages} from './editor-ops'
@@ -58,6 +59,7 @@ import { applyBatch,checkDeck,creationReceipt } from './batch'
 
 type Props={
   projectId?:string
+  renameId?:string
   session?:Session
   autoApply?:string
   settings:(project:ProjectControls,id?:string)=>React.ReactNode
@@ -232,25 +234,12 @@ export function Studio(props:Props){
     }catch(e){if(!(e instanceof DOMException&&e.name==='AbortError'))throw e}
   }
   const imports=<>
-    <InputFile label="导入" caption={selected?undefined:'导入副本'} accept=".md,.json" multiple onPick={files=>void run(()=>importFiles(files),'导入汇报')}/>
+    <InputFile label="导入" caption={selected?undefined:'Markdown / JSON 副本'} accept=".md,.json" multiple onPick={files=>void run(()=>importFiles(files),'导入汇报')}/>
     <InputFile label="导入课程目录" caption={selected?undefined:'导入课程目录'} accept="" directory multiple onPick={files=>importCourse(files)}/>
   </>
   const settings=<SettingsButton disabled={busy} open={props.settingsOpen} onClick={props.openSettings}/>
-  const picker=<div className="draft-picker">
-    <div className="draft-entry-actions">
-      {selected&&<span>本机项目</span>}
-      {!selected&&<h1>{recent?'最近项目':'PPT 演讲搭子'}</h1>}
-      <button className="draft-new" aria-label="新建项目" data-tip="新建项目" onClick={()=>chooseTemplate(true)}><Icon name="add" size={18}/>{!selected&&!recent&&'新建项目'}</button>
-      {selected?imports:<ToolbarMenu importing={recent?'icon':'text'} disabled={busy} label="导入" tip="导入为独立项目">{imports}</ToolbarMenu>}
-      {!selected&&settings}
-    </div>
-    {selected&&recent&&<select aria-label="切换项目" title={selected.draft.name} value={selected.id} onChange={event=>openProject(event.currentTarget.value)}>
-      {list.map(it=><option key={it.id} value={it.id}>{it.id===selected?.id ? selected.draft.name : it.name}</option>)}
-    </select>}
-    {!selected&&recent&&<div className="draft-recent" role="group" aria-label="本机项目">
-      {list.map(item=><button key={item.id} onClick={()=>openProject(item.id)}><span title={item.name}>{item.name||'未命名项目'}</span><small title={new Date(item.date).toLocaleString()}>{compactDate(item.date)}</small></button>)}
-    </div>}
-    {!selected&&<MultiExport list={list}/>}
+  const [renameId,renameProject]=useState(props.renameId)
+  const sourceActions=<>
     <button disabled={busy} onClick={()=>void run(()=>openJson(),'打开项目 JSON')}><Icon name="file"/>打开项目 JSON<small>双向同步</small></button>
     <button disabled={busy} onClick={()=>void run(async()=>{
       try{
@@ -267,6 +256,22 @@ export function Studio(props:Props){
     },'关联 Markdown')}><Icon name="link"/>关联 Markdown<small>只读同步</small></button>
     {props.current&&!props.link&&<button title="只提取已识别的文字和备注，图片、样式与动画不会复制"
       onClick={()=>void run(()=>create(props.current!))}>从课件提取文字</button>}
+  </>
+  const picker=<div className="draft-picker">
+    <div className="draft-entry-actions">
+      {selected&&<span>本机项目</span>}
+      {!selected&&<h1>{recent?'我的汇报':'PPT 演讲搭子'}</h1>}
+      <button className="draft-new" aria-label="新建项目" data-tip="新建项目" onClick={()=>chooseTemplate(true)}><Icon name="add" size={18}/>{!selected&&'新建汇报'}</button>
+      {selected?imports:<ToolbarMenu importing="text" disabled={busy} label="导入" tip="导入为独立项目">{imports}</ToolbarMenu>}
+      {!selected&&settings}
+    </div>
+    {selected&&recent&&<select aria-label="切换项目" title={selected.draft.name} value={selected.id} onChange={event=>openProject(event.currentTarget.value)}>
+      {list.map(it=><option key={it.id} value={it.id}>{it.id===selected?.id ? selected.draft.name : it.name}</option>)}
+    </select>}
+    {!selected&&<ProjectBrowser list={list} edit={(id,rename)=>{renameProject(rename?id:undefined);openProject(id)}} loading={busy}/>}
+    {selected?sourceActions:<details className="project-more"><summary>更多操作</summary>
+      <MultiExport list={list}/>{sourceActions}
+    </details>}
   </div>
   function drop(event:React.DragEvent){
     event.preventDefault()
@@ -307,7 +312,7 @@ export function Studio(props:Props){
       {courses.folders.map(folder=><button key={folder} onClick={()=>importCourse(courses.files,folder)}>{folder}</button>)}
       <button onClick={()=>chooseCourse(undefined)}>取消</button>
     </div>}
-    {!creation&&(selected?<Editor list={list} key={selected.id} folder={folderLink?.id===selected.id?folderLink.directory:undefined} feedbackProps={feedback} blocked={blocked} source={connection?.id===selected.id?connection.source:undefined} detach={()=>{connect(undefined);void remove(markdownKey(selected.id)).catch(()=>setError('无法移除关联'))}} {...props} p={selected} busy={busy} run={run} picker={picker}
+    {!creation&&(selected?<Editor list={list} key={selected.id} folder={folderLink?.id===selected.id?folderLink.directory:undefined} feedbackProps={feedback} blocked={blocked} source={connection?.id===selected.id?connection.source:undefined} detach={()=>{connect(undefined);void remove(markdownKey(selected.id)).catch(()=>setError('无法移除关联'))}} {...props} renameId={renameId} p={selected} busy={busy} run={run} picker={picker}
        onSaved={item=>{
          setSelected(item)
          setList(prev=>prev.map(e=>e.id===item.id?{...e,name:item.draft.name}:e))
@@ -330,7 +335,7 @@ type EditorProps=Props & {
   onSaved:(p:Project)=>void; run:(fn:()=>Promise<void>,name?:string,propagate?:boolean)=>Promise<void>
 }
 
-function Editor({list,folder,source,detach,session,autoApply,settings,settingsOpen,openSettings,feedbackEnabled,p:initial,initial:position,report,revisionLine,clearRevision,link,onClose,onRehearse,busy,picker,onSaved,run,blocked,feedbackProps}:EditorProps){
+function Editor({renameId,list,folder,source,detach,session,autoApply,settings,settingsOpen,openSettings,feedbackEnabled,p:initial,initial:position,report,revisionLine,clearRevision,link,onClose,onRehearse,busy,picker,onSaved,run,blocked,feedbackProps}:EditorProps){
   const bodyId=useId()
   const state=useProjectDraft(initial,folder,onSaved,link,position)
   const {p,set,current,persisted,id,select,queue,confirmation,setConfirmation,applied,history,undo,remember,redo,forward,
@@ -342,6 +347,15 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
     fields.current?.parentElement?.querySelector('.draft-pages [aria-current=page]')?.scrollIntoView({block:'nearest',inline:'nearest'})
   },[id,session])
   const [tab,setTab]=useState<'edit'|'review'|'versions'>(!revisionLine&&report?.studio?.project===initial.id?'review':'edit')
+  const nameInput=useRef<HTMLInputElement>(null)
+  const focusName=useRef(renameId===initial.id)
+  useEffect(()=>{
+    if(!busy&&focusName.current&&nameInput.current){
+      focusName.current=false
+      nameInput.current.focus()
+      nameInput.current.select()
+    }
+  },[busy])
   const [tools,openTools]=useState<EditorTool>()
   const [over,draggingImages]=useState(false)
   const [proposal,preview]=useState<Proposal>()
@@ -704,7 +718,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
           <button disabled={pendingSave} title="选择空目录" onClick={()=>void run(saveAsFolder,'保存源稿目录')}><Icon name="save"/>另存为源稿目录 <small>双向同步</small></button>
         </div>}
       </FileMenu>
-      <input className="draft-name" aria-label="项目名" title={draft.name+' · '+saveStatus+' · 点击重命名'} disabled={busy}
+      <input ref={nameInput} className="draft-name" aria-label="项目名" title={draft.name+' · '+saveStatus+' · 点击重命名'} disabled={busy}
         placeholder="项目名" maxLength={120} value={draft.name} onChange={e=>edit({name:e.target.value})}/>
       <span className="draft-state" role="status" aria-label={saveStatus} title={applied||saveStatus}
         data-applied={!!applied&&saveStatus==='已保存'}>

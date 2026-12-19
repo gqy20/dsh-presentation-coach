@@ -1,3 +1,4 @@
+import {expire} from './artifacts.mjs'
 import {launchDesktop,waitForMain,assertWelcomeHidden} from './desktop-harness.mjs'
 import {resolve,join} from 'node:path'
 import {createServer} from 'node:http'
@@ -715,3 +716,4 @@ try{
     }
   }finally{stub.close();stub.closeAllConnections()}
 }
+await expire('desktop',dir)

@@ -1,3 +1,4 @@
+import {expire} from './artifacts.mjs'
 import assert from 'node:assert/strict'
 import {getDocument} from 'pdfjs-dist/legacy/build/pdf.mjs'
 import {existsSync} from 'node:fs'
@@ -10,7 +11,7 @@ import {transitionProbe} from './transitions-probe.mjs'
 
 const candidates=[
   process.env.LIBREOFFICE_PATH,
-  process.platform==='win32'&&'D:/tools/LibreOffice/program/soffice.com',
+  existsSync('.libreoffice-path')&&(await readFile('.libreoffice-path','utf8')).trim(),
   ...(process.env.PATH??'').split(delimiter).filter(Boolean).flatMap(dir=>
     (process.platform==='win32'?['soffice.com','soffice.exe']:['soffice','libreoffice']).map(name=>resolve(dir,name))),
   'C:\\Program Files\\LibreOffice\\program\\soffice.exe',
@@ -67,3 +68,4 @@ try{
   }
   console.log(`LibreOffice OK: ${doc.numPages} pages, ${pdf.length} bytes`)
 }finally{await task.destroy()}
+await expire('libreoffice',output)

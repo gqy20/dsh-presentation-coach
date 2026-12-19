@@ -8,3 +8,4 @@ materials/
 __pycache__/
 release-assets/
 workspace-assets/
+.libreoffice-path

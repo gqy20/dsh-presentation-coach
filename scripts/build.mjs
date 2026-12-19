@@ -10,6 +10,7 @@ import { build } from 'esbuild';
 import { wrapBundle } from './wrap.mjs';
 
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
+const readText=async file=>(await readFile(resolve(root,file),'utf8')).replaceAll('\r\n','\n')
 const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'));
 
 let buildId='local'
@@ -32,11 +33,11 @@ await Promise.all([
   build({ entryPoints: ['src/workspace/pdf-engine.ts'], bundle: true, format: 'esm',
     target: 'chrome130', outfile: resolve(assets, 'pdf.js') }),
   copyFile(fileURLToPath(import.meta.resolve('pdfjs-dist/build/pdf.worker.min.mjs')), resolve(assets, 'worker.mjs')),
-  copyFile(resolve(root, 'src/workspace/capture.js'), resolve(assets, 'capture.js')),
-  copyFile(resolve(root, 'scripts/import-powerpoint.ps1'), resolve(assets, 'import-powerpoint.ps1')),
+  writeFile(resolve(assets, 'capture.js'), await readText('src/workspace/capture.js')),
+  writeFile(resolve(assets, 'import-powerpoint.ps1'), await readText('scripts/import-powerpoint.ps1')),
 ]);
 const styles = (await Promise.all(['src/workspace/client.css','src/studio/studio.css']
-  .map(file=>readFile(resolve(root,file),'utf8')))).join('\n')
+  .map(readText))).join('\n')
 await writeFile(resolve(assets,'client.css'), styles)
 const result = await build({
   absWorkingDir: root,

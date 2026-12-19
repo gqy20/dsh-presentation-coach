@@ -1,3 +1,4 @@
+import {expire} from './artifacts.mjs'
 import assert from 'node:assert/strict'
 import {existsSync} from 'node:fs'
 import {mkdir,mkdtemp,writeFile,readFile} from 'node:fs/promises'
@@ -146,3 +147,4 @@ if(office){
   const {execFileSync}=await import('node:child_process')
   execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-File',resolve('scripts/check-powerpoint.ps1'),output],{stdio:'inherit',windowsHide:true})
 }
+await expire('layout',output)

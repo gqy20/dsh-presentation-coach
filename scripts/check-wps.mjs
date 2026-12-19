@@ -1,3 +1,4 @@
+import {expire} from './artifacts.mjs'
 import {renderPptx} from '../workspace-assets/studio.js'
 import {execFileSync} from 'node:child_process'
 import {resolve} from 'node:path'
@@ -22,3 +23,4 @@ await mkdir('.build-tmp',{recursive:true})
 const dir=await mkdtemp(resolve('.build-tmp','wps-'))
 await writeFile(resolve(dir,'play.pptx'),new Uint8Array(await renderPptx({name:'Motion',theme:'jade',pages},sheets)))
 execFileSync('powershell.exe',['-NoProfile','-File','scripts/check-wps.ps1',dir],{stdio:'inherit',timeout:150000})
+await expire('wps',dir)

@@ -46,6 +46,12 @@ node scripts/bench-studio.mjs <启动日志> <报告.json> <示例项目.json> <
 
 提交说明采用 `类型(范围): 说明`。变更包入口或运行资源时，同步核对 package.json 的 exports、files、DSH bundle 声明和 `scripts/package-files.mjs` 的发布白名单，并用生成的 tgz 在独立的桌面配置中试装。
 
+## 回归与清理
+
+运行 pnpm run check 检查类型、构建与单元测试，再用 pnpm run test:browser 在 Chrome 中检查项目浏览、案例、编辑、试讲、存储稳定性和录音。Ubuntu CI 执行这两组检查。LibreOffice 非标准安装可设置 LIBREOFFICE_PATH，或把程序完整路径写入仓库根目录的 .libreoffice-path（本机配置，不提交）。
+
+桌面、排版、LibreOffice、WPS 检查成功后各保留最近两次成功结果和七天内的成功结果。目录内放 .keep 可长期保留。pnpm run clean:artifacts 预览手动清理范围，包含一小时前的历史测试目录（含失败记录）及 .pack 旧包，各保留最新两份并保护当前版本包。核对后加 --apply 执行。
+
 ## 案例与放映检查
 
 运行 pnpm run test:examples 检查内置案例。带 --local 时同时检查本机四份快照。宿主只读 DSH_HOME/talk-lab/examples 下的 index.json（数组，每项含 id、count、cover，cover 为单页项目）和对应的 <id>.studio.json，编号仅允许小写字母、数字与连字符。不得将这些私人文件加入仓库或发布包。

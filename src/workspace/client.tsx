@@ -164,6 +164,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
   const [autoApply,setAutoApply]=useState<string|undefined>(()=>uid())
   const [feedbackEnabled,setFeedbackEnabled]=useState(true)
   const [projectId,chooseProject]=useState<string>()
+  const [renameId,rename]=useState<string>()
   const [reviewId,chooseReview]=useState<string>()
   const [pane, setPane] = useState<'settings' | 'history' | 'studio' | null>(session?'studio':null)
   const [studio,setStudio]=useState<Binding>()
@@ -574,7 +575,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
     requestAnimationFrame(() => historyButton.current?.focus())
   }
   function makeSlides(){
-    chooseProject(undefined)
+    chooseProject(undefined);rename(undefined)
     following.current=false;setPlayback(undefined)
     player.current?.pause(); setPlaying(false);setError('');setPane('studio')
   }
@@ -596,7 +597,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
       locked={locked||editing&&!id} canPlay={!editing&&!!pdf&&!locked&&!readingMaterial}
       onPlay={()=>{setPane(null);void begin(sample)}}/>
   }
-  if(pane==='studio')return <Studio settings={settings} settingsOpen={editingSettings} openSettings={()=>openSettingsPage('deck')} projectId={projectId} session={session} onClose={()=>{setRevisionLine(undefined);setPane(null)}} initial={page} link={studio}
+  if(pane==='studio')return <Studio settings={settings} settingsOpen={editingSettings} openSettings={()=>openSettingsPage('deck')} projectId={projectId} renameId={renameId} session={session} onClose={()=>{setRevisionLine(undefined);setPane(null)}} initial={page} link={studio}
     revisionLine={revisionLine} clearRevision={()=>setRevisionLine(undefined)}
     autoApply={autoApply}
     feedbackEnabled={feedbackEnabled}
@@ -673,7 +674,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
       <input ref={pdfInput} type="file" hidden aria-label="选择课件" accept=".ppt,.pptx,.pptm,.ppsx,.pdf"
         disabled={locked} onChange={e => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ''; selectDeck(file) }}/>
       {!pdf ? <Home history={history} dragging={dragging} loading={loading}
-        open={()=>pdfInput.current?.click()} edit={id=>{chooseProject(id??'choose');setPane('studio')}}
+        open={()=>pdfInput.current?.click()} edit={(id,focusName)=>{rename(focusName?id:undefined);chooseProject(id??'choose');setPane('studio')}}
         review={id=>{chooseReview(id);setPane('history')}}/> : <div className="workspace">
         <section className="stage" aria-label="课件与字幕">
           {!!notice&&!focusedMode&&<small className="import-note" role="status">{notice}</small>}
