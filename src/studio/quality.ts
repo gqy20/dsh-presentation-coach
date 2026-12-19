@@ -1,3 +1,4 @@
+import {drawables,units} from './geometry'
 import type {Element} from './geometry'
 import type {Sheet} from './layout'
 import {pt,scaleOf,type Scale} from './type-scale'
@@ -23,7 +24,20 @@ export function inspectLayout(page:number,items:Element[],policy?:Scale){
       const size=pt(Math.min(...node.cells.flat().map(c=>c.size)))
       if(size<scale.minTable)add('TABLE_SMALL','调整列宽或拆表',size,scale.minTable)
     }
-    if(node.kind==='image'&&node.role==='figure'&&Math.min(node.w,node.h)<120)add('SMALL_FIGURE','放大图片或单独展示',pt(Math.min(node.w,node.h)),90)
+    if(node.kind==='chart'){
+      const labels=drawables([node]).flatMap(item=>{
+        if(item.kind!=='text'||!item.value)return []
+        const width=Math.min(item.w,units(item.value)*item.size)
+        return [{x:item.x+(item.w-width)/2,y:item.y,w:width,h:item.size}]
+      })
+      const collisions=labels.filter((a,i)=>labels.slice(0,i).some(b=>
+        Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x)>2&&
+        Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y)>2))
+      if(collisions.length)add('CHART_LABEL_OVERLAP','检查图表文字重叠，减少系列、拆图或隐藏数据标签',collisions.length,0)
+    }
+    if(node.kind==='image'&&node.usage==='illustration'&&Math.min(node.w,node.h)<120)add('SMALL_ILLUSTRATION','检查卡片配图中的细节是否可辨',pt(Math.min(node.w,node.h)),90,'suggestion')
+    if(node.kind==='image'&&node.usage==='resource'&&Math.min(node.w,node.h)<120)add('SMALL_RESOURCE','核对资源图中的小字，必要时补充图注',pt(Math.min(node.w,node.h)),90,'suggestion')
+    if(node.kind==='image'&&(node.usage??node.role)==='figure'&&Math.min(node.w,node.h)<120)add('SMALL_FIGURE','放大图片或单独展示',pt(Math.min(node.w,node.h)),90)
     if(node.kind!=='text')continue
     const size=pt(node.size)
     if(node.requestedPt&&size<node.requestedPt)add('AUTO_SHRINK','增加文本区域或精简',size,node.requestedPt)
@@ -81,9 +95,9 @@ function dimensions(data:string){
 }
 export function imageReport(items:Element[]){
   return items.flatMap(n=>{
-    if(n.kind!=='image'||n.role!=='figure')return []
+    if(n.kind!=='image'||!['figure','resource','inset','illustration'].includes(n.usage??n.role??''))return []
     const pixels=dimensions(n.data)
     const ppi=pixels&&Math.round(96*Math.min(pixels[0]*(n.crop?.size??1)/n.w,pixels[1]*(n.crop?.sizeY??1)/n.h))
-    return [{element:n.id,displayPt:[pt(n.w),pt(n.h)],pixels,ppi,...(ppi!==undefined&&ppi<96&&{warning:'LOW_RESOLUTION'})}]
+    return [{element:n.id,usage:n.usage??n.role,displayPt:[pt(n.w),pt(n.h)],pixels,ppi,...(ppi!==undefined&&ppi<96&&{warning:'LOW_RESOLUTION'})}]
   })
 }

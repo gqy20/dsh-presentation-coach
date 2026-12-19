@@ -36,10 +36,10 @@ export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],er
   if((kind==='branch'||kind==='cycle')&&groups.length!==6)errors.push('此流程需要六个三级标题')
   if(kind==='summary'&&groups.length!==5)errors.push('架构概览需要五个三级标题')
   if((kind==='columns'||kind==='flow')&&groups.length<2)warnings.push('用 ### 小标题划分两组以上内容')
-  function fit(image:Picture|undefined,area:Box){
+  function fit(image:Picture|undefined,area:Box,usage:Role='figure'){
     if(!image)return
     const w=Math.min(area.w,area.h*image.ratio),h=w/image.ratio
-    items.push({kind:'image',...box(area.x+(area.w-w)/2,area.y+(area.h-h)/2,w,h),data:image.data})
+    items.push({kind:'image',usage,...box(area.x+(area.w-w)/2,area.y+(area.h-h)/2,w,h),data:image.data})
   }
   function rect(area:Box,color:string){items.push({kind:'rect',...area,color})}
   function stack(lines:Line[],area:Box,center=false,gap=8){
@@ -87,11 +87,11 @@ export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],er
     return
   }
   if(kind==='poster'||kind==='plate'&&!pictures.length&&!all.length)errors.push('请补齐原稿配图')
-  if(special)fit(picture('background'),box(0,0,1280,720))
-  fit(picture('logo'),kind==='cover'?box(1108,47,82,40):box(1110,24,86,40))
+  if(special)fit(picture('background'),box(0,0,1280,720),'background')
+  fit(picture('logo'),kind==='cover'?box(1108,47,82,40):box(1110,24,86,40),'logo')
   if(kind==='cover'){
     fit(pictures.at(-1),box(755,96,455,455))
-    if(pictures.length>1)fit(pictures[0],box(957,deck.footer==='source'||deck.footer==='ruled'?550:590,233,82))
+    if(pictures.length>1)fit(pictures[0],box(957,deck.footer==='source'||deck.footer==='ruled'?550:590,233,82),'logo')
     if(brand?.organization&&!intro.includes(brand.organization)){
       while(intro.length<2)intro.push('')
       intro.push(brand.organization)
@@ -107,7 +107,7 @@ export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],er
     const content=kind==='divider'?[headline(title,Math.max(38,titleSize),ink),...(part?[]:all),...body(conclusion?[conclusion]:[])]:
       [headline(page.title,34),...all,...conclusion.split(/<br\s*\/?>/i).map(line=>headline(line,style.discussion,ink))]
     stack(content,box(margin,134,image?725:width,420),false,22)
-    fit(image,box(841,139,342,381))
+    fit(image,box(841,139,342,381),'title')
     return
   }
   const paired=kind==='context'&&groups.length===2&&!intro.length
@@ -135,13 +135,13 @@ export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],er
     stack([headline(page.title,53,ink)],box(margin,top,340,area.h))
     intro.forEach((line,index)=>{
       const height=area.h/intro.length,y=top+height*index
-      fit(picture('icon',index),box(477,y+8,72,height-16))
+      fit(picture('icon',index),box(477,y+8,72,height-16),'icon')
       stack([headline(line,33,ink)],box(572,y,622,height))
     })
     return
   }
   const icon=picture('title')
-  fit(icon,box(92,39,54,54))
+  fit(icon,box(92,39,54,54),'icon')
   const titleStart=92+(icon?69:0)
   const titleEnd=keyword?820:1090
   const title=!/^\d+\.0$/.test(section)&&(page.section||!images.length)?section+'　'+page.title:page.title
@@ -211,7 +211,7 @@ export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],er
       if(icons){
         let left=node.x+node.widths[0]
         pictures.forEach((pic,index)=>{
-          fit(pic,box(left,node.y-105,node.widths[index+1],104))
+          fit(pic,box(left,node.y-105,node.widths[index+1],104),'icon')
           left+=node.widths[index+1]
         })
       }
@@ -277,7 +277,7 @@ export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],er
       const left=margin+column*span,y=top+height*row+(branching&&row?64:0)
       const image=picture('icon',index)??pictures[index]
       const lift=image?height*.47:0
-      fit(image,box(left+16,y+6,span-32,lift-10))
+      fit(image,box(left+16,y+6,span-32,lift-10),picture('icon',index)?'icon':'figure')
       const center=!!image||branching||kind==='flow'
       const padding=branching?31:12
       const lines=groupLines(group)

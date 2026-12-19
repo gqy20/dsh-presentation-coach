@@ -630,3 +630,15 @@ test('柱状图标签从外侧切换到条内和居中，导出与预览位置�
     else assert.ok(cy<bar.y)
   }
 })
+
+test('密集折线和小扇区提示标签碰撞，隐藏后解除，正常图表不误报',()=>{
+  const near='|季度|甲|乙|\n|---|---|---|\n|一|100|100|\n|二|88|89|\n|三|111|111|'
+  const small='|类别|值|\n|---|---|\n|样本甲|95|\n|样本乙|2|\n|样本丙|2|\n|样本丁|1|'
+  const overlaps=(table,options)=>layout(chartDeck(table,options),0).findings.some(f=>f.code==='CHART_LABEL_OVERLAP')
+  for(const type of ['line','pie','donut']){
+    const table=type==='line'?near:small
+    assert.ok(overlaps(table,{type}))
+    assert.ok(!overlaps(table,{type,labelPos:'none'}))
+  }
+  for(const type of ['bar','column','line','stacked'])assert.ok(!overlaps(multiTable,{type}))
+})

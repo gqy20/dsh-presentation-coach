@@ -140,7 +140,7 @@ export function drawDiagram(deck:Deck,page:Page,items:Element[],errors:string[],
       const pic=deck.assets?.[f.ref]
       if(!pic||step<70){errors.push('流程图右侧素材缺失或过多');return}
       const w=Math.min(240,(step-46)*pic.ratio),h=w/pic.ratio
-      items.push({kind:'image',role:'figure',data:pic.data,asset:f.ref,x:1089-w/2,y:top+74+i*step+(step-h-(f.caption?34:0))/2,w,h})
+      items.push({kind:'image',role:'figure',usage:'resource',data:pic.data,asset:f.ref,x:1089-w/2,y:top+74+i*step+(step-h-(f.caption?34:0))/2,w,h})
       if(f.caption)label(f.caption,{x:962,y:top+74+(i+1)*step-40,w:254,h:36},small,ink,false,'caption')
     })
   }

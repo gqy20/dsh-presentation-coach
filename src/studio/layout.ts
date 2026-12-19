@@ -126,7 +126,7 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
         } else {
           const available=body.length?642:1144
           const w=Math.min(available,423*p.picture.ratio),h=w/p.picture.ratio
-          items.push({kind:'image',x:68+(available-w)/2,y:181+(423-h)/2,w,h,data:p.picture.data})
+          items.push({kind:'image',usage:'figure',x:68+(available-w)/2,y:181+(423-h)/2,w,h,data:p.picture.data})
         }
       }
       const x=fig?752:76, w=fig?457:1128

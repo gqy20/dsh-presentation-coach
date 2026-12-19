@@ -29,7 +29,7 @@ export function drawDefense(deck:Deck,page:Page,section:string,items:Element[],e
     const pic=deck.assets?.[ref]
     if(!pic){errors.push('请补齐答辩配图');return}
     const width=Math.min(w,h*pic.ratio),height=width/pic.ratio
-    items.push({kind:'image',data:pic.data,asset:ref,x:x+(w-width)/2,y:y+(h-height)/2,w:width,h:height})
+    items.push({kind:'image',usage:ref===brand?.logo?'logo':ref===brand?.background?'background':'illustration',data:pic.data,asset:ref,x:x+(w-width)/2,y:y+(h-height)/2,w:width,h:height})
   }
   const chapter=Number(section.split('.')[0])
   if(frontKinds.includes(kind??'')){

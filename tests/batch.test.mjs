@@ -14,7 +14,7 @@ const {outputFiles}=await build({stdin:{contents:[
   "export * from './src/studio/model'",
   "export * from './src/studio/agent'"
 ].join('\n'),resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',write:false})
-const {richLines,imageReport,styleReport,createPlanner,numbers,templates,personalTemplate,changeBrand,storePersonal,readPersonal,projectFiles,parseBackup,formatExcerpt,layout,markdown,parseMarkdown,createDeck,creationReceipt,applyBatch,checkDeck,pageRange,fromWorkspace,SlideBridge,checkpoint,project}=
+const {richLines,inspectLayout,imageReport,styleReport,createPlanner,numbers,templates,personalTemplate,changeBrand,storePersonal,readPersonal,projectFiles,parseBackup,formatExcerpt,layout,markdown,parseMarkdown,createDeck,creationReceipt,applyBatch,checkDeck,pageRange,fromWorkspace,SlideBridge,checkpoint,project}=
   await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
 const pages=Array.from({length:20},(_,index)=>({title:'标题'+(index+1),body:'正文',source:'来源',notes:'讲稿',section:'1.'+(index+1)}))
 const all={scope:'all',numbers:pageRange('1-20',20)}
@@ -939,4 +939,12 @@ test('学术纯文字页整体内收，保留分组缩进和参考文献左边�
   assert.ok(x(a,'理论预期')>x(b,'[1]'))
   assert.ok(x(a,'第一条')>x(a,'理论预期'))
   assert.equal(x(a,'第一条'),x(a,'第二条'))
+})
+
+test('图片检查按版式用途分级，不把标识及表头图标当作科研结果图',()=>{
+  const items=['figure','resource','illustration','logo','icon','background'].map(usage=>({
+    kind:'image',role:'figure',usage,x:0,y:0,w:80,h:40,data:'',id:usage}))
+  assert.deepEqual(inspectLayout(1,items).map(i=>[i.code,i.level]),[
+    ['SMALL_FIGURE','warning'],['SMALL_RESOURCE','suggestion'],['SMALL_ILLUSTRATION','suggestion']])
+  assert.deepEqual(imageReport(items).map(i=>i.usage),['figure','resource','illustration'])
 })
