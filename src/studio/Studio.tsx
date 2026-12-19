@@ -1,3 +1,4 @@
+import {ExportReview} from './ExportReview'
 import {EditorTools,type EditorTool} from './EditorTools'
 import {shortcut,insertImages,batchPages} from './editor-ops'
 import {manageProject,findBinding,markdownKey} from './managed'
@@ -412,7 +413,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
   blocked.current=!!tools||!!incoming||!!syncError||pendingSave||!!proposal||!!conflict
   const scopeNow=useRef(grant)
   scopeNow.current=grant
-  const {cache,exporting,exportError,setExportError,output}=useStudioExport(state,planner,idx,grant,scopeNow)
+  const {cache,exporting,exportError,setExportError,output,inspect,report:exportReview,closeReport}=useStudioExport(state,planner,idx,grant,scopeNow)
   const [selection,setSelection]=useState<{deck:Deck;refs:ElementReference[];highlight?:ElementReference}>({deck:draft,refs:[]})
   const advance=useRef<(()=>boolean)|null>(null)
   const [playback,setPlayback]=useState<(PreviewPlayback&{done:boolean})|null>(null)
@@ -746,6 +747,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
         </div>}
         <SettingsButton disabled={busy} open={settingsOpen} onClick={openSettings}/>
         <ExportMenu disabled={busy||!!exporting} onExport={format=>void output(format).catch(()=>{})}>
+          <button onClick={()=>void inspect()}>导出前检查</button>
           <button onClick={()=>void run(()=>downloadSource(draft),'打包源稿与素材')}>源稿包 <small>ZIP · 含素材</small></button>
           <button aria-label="导出项目" onClick={()=>download(draft,JSON.stringify(draft),'.json')}>项目 <small>JSON · 含配图</small></button>
           <button aria-label="导出 Markdown" onClick={()=>download(draft,markdown(draft),'.md')}>Markdown <small>仅文字</small></button>
@@ -1125,6 +1127,7 @@ function Editor({list,folder,source,detach,session,autoApply,settings,settingsOp
       })} title="将本地稿存为版本，再采用源稿内容">采用源稿</button>:syncError&&<button disabled={busy||pendingSave} onClick={()=>void run(retry)}>重试</button>}
       <button disabled={busy||pendingSave} onClick={disconnect} title="保留本地稿，停止源稿同步">{incoming?'保留本地并断开':'断开'}</button>
     </div>}
+    {exportReview&&<ExportReview report={exportReview} close={closeReport} jump={n=>{closeReport();go(draft.pages[n-1].id)}}/>}
     {source&&<LinkedSource source={source} remember={value=>void save(markdownKey(p.id),value).catch(()=>state.fail('无法更新 Markdown 关联'))} draft={draft} blocked={busy||!!proposal||pendingSave||current.current!==p}
       detach={detach} apply={(next,manual,followId)=>{
         const prior=manual?checkpoint(current.current,'外部更新前'):current.current

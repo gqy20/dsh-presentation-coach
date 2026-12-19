@@ -130,6 +130,13 @@ try{
   await p.addStyleTag({content:readFileSync('src/studio/studio.css','utf8')})
   await p.addScriptTag({content:bundle.outputFiles[0].text})
   await p.waitForSelector('.draft-pages button[data-index="99"]',{state:'attached'})
+  await p.getByRole('button',{name:'导出',exact:true}).click()
+  await p.getByRole('button',{name:'导出前检查'}).click()
+  const review=p.getByRole('dialog',{name:'导出前检查'})
+  await review.getByText('导出前检查 · 100 页').waitFor({timeout:8000})
+  await review.locator('summary').first().click()
+  await review.locator('details[open] button').last().click()
+  assert.equal(await review.count(),0)
   const maxMounted=await p.evaluate(async()=>{
     const menu=document.querySelector('select[aria-label="选择幻灯片"]')
     let max=0

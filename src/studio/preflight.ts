@@ -1,0 +1,64 @@
+import {typography,type Run} from './geometry'
+import type {Sheet} from './layout'
+import type {Deck} from './model'
+
+type Availability='available'|'missing'|'unknown'
+export function localFont(name:string):Availability{
+  if(typeof document==='undefined')return 'unknown'
+  try{
+    const ctx=document.createElement('canvas').getContext('2d')
+    if(!ctx)return 'unknown'
+    const measure=(face:string)=>{
+      ctx.font='48px '+face
+      return ctx.measureText('WiimM0123456789科研报告').width
+    }
+    const families=['monospace','serif','sans-serif']
+    const widths=families.map(measure)
+    if(new Set(widths).size<2)return 'unknown'
+    return families.some((base,i)=>measure(JSON.stringify(name)+','+base)!==widths[i])?'available':'missing'
+  }catch{return 'unknown'}
+}
+
+export function preflight(deck:Deck,sheets:Sheet[],format:'pptx'|'pdf'|'both',probe=localFont){
+  const used=new Map<string,Set<number>>()
+  const issues:{page:number;level:'error'|'warning'|'suggestion';fix:string}[]=[]
+  const seen=new Set<string>()
+  sheets.forEach((sheet,i)=>{
+    const page=i+1
+    function add(level:'error'|'warning'|'suggestion',fix:string){
+      const key=page+'-'+fix
+      if(!seen.has(key)){seen.add(key);issues.push({page,level,fix})}
+    }
+    function font(name:string=typography.font){
+      if(!used.has(name))used.set(name,new Set())
+      used.get(name)!.add(page)
+    }
+    function line(text:string,face?:string,runs?:Run[]){
+      if(runs?.length){
+        for(const run of runs)if(run.text.trim())font(run.font??face)
+      }else if(text.trim())font(face)
+    }
+    for(const error of sheet.errors)add('error',error)
+    for(const finding of sheet.findings)add(finding.level,finding.fix)
+    for(const warning of sheet.warnings)add('warning',warning)
+    if(sheet.mathPending)add('warning','公式尚未完成渲染')
+    let motion=false
+    for(const item of sheet.items){
+      if(item.kind==='text')line(item.value,item.font,item.runs)
+      if(item.kind==='chart')font()
+      if(item.kind==='image'&&item.data.startsWith('data:image/gif'))motion=true
+      if(item.kind==='table')for(const row of item.cells)for(const cell of row)
+        cell.lines.forEach((text,j)=>line(text,item.font,cell.runs?.[j]))
+    }
+    const slide=deck.pages[i]
+    if(motion||slide.clip||slide.animations?.length||slide.effect){
+      if(format!=='pptx')add('warning','PDF 只保留静态页面，请核对动画、转场或媒体内容')
+      if(format!=='pdf')add('suggestion','请在目标播放软件中核对动画、转场或媒体效果')
+    }
+  })
+  const fonts=Array.from(used,([name,pages])=>({name,pages:[...pages],status:probe(name)}))
+  const rank={error:0,warning:1,suggestion:2}
+  issues.sort((a,b)=>rank[a.level]-rank[b.level]||a.page-b.page)
+  const risks=issues.filter(item=>item.level!=='suggestion').length+fonts.filter(f=>f.status!=='available').length
+  return {issues,fonts,risks,pages:sheets.length}
+}

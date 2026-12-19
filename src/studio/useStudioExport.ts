@@ -1,3 +1,4 @@
+import {preflight} from './preflight'
 import {useRef,useState,type RefObject} from 'react'
 import {prepareFormulas} from './math-client'
 import {sameDeck} from '../workspace/formats'
@@ -17,6 +18,19 @@ export function useStudioExport(state:DraftState,planner:ReturnType<typeof draft
   const [exporting,showExport]=useState('')
   const exportingRef=useRef(false)
   const [exportError,setExportError]=useState('')
+  const [inspection,review]=useState<{draft:typeof draft;report:ReturnType<typeof preflight>}>()
+  async function inspect(){
+    if(exportingRef.current)return
+    exportingRef.current=true
+    showExport('检查全稿');setExportError('')
+    try{
+      await prepareFormulas(draft)
+      if(!live.current||current.current.draft!==draft)return
+      const full=planner(draft,idx,true)
+      review({draft,report:preflight(draft,full.results.map(row=>row.sheet!),'both')})
+    }catch(error){setExportError(message(error))}
+    finally{exportingRef.current=false;showExport('')}
+  }
   async function output(format:OutputFormat,agent=false,traceId=crypto.randomUUID() as string){
     if(exportingRef.current)throw new CoachError('EXPORT_BUSY','正在导出',{next:'check_status'})
     exportingRef.current=true
@@ -30,15 +44,18 @@ export function useStudioExport(state:DraftState,planner:ReturnType<typeof draft
       await prepareFormulas(draft)
       const full=planner(draft,idx,true)
       stats.layoutMs=performance.now()-start
+      const sheets=full.results.map(row=>row.sheet!)
+      const report=preflight(draft,sheets,format)
+      if(full.errors.length&&!agent&&current.current.draft===draft)review({draft,report})
       if(full.errors.length)throw new CoachError('EXPORT_LAYOUT_INVALID',full.errors[0],{next:'stop'})
-      const files=await cache.build(draft,full.results.map(row=>row.sheet!),format,stats)
+      const files=await cache.build(draft,sheets,format,stats)
       if(!live.current||current.current.draft!==draft||agent&&scopeNow.current!==grant)throw new CoachError('REVISION_CONFLICT','项目或权限已变化，请重新导出',{next:'new_turn'})
       const next=checkpoint(current.current,'导出 '+label)
       if(next!==current.current||pendingSave){
         current.current=next;set(next);await flush(next)
       }
       if(!live.current||current.current.draft!==draft||agent&&scopeNow.current!==grant)throw new CoachError('REVISION_CONFLICT','项目或权限已变化，请重新导出',{next:'new_turn'})
-      const pdfNotice=stats.imageOnly?'，PDF 为图片版，文字不可搜索或复制':''
+      const pdfNotice=(report.risks?'，有 '+report.risks+' 项风险，请查看「导出前检查」':'')+(stats.imageOnly?'，PDF 为图片版，文字不可搜索或复制':'')
       if(directory.current&&directory.current.root.kind!=='file'){
         const base=directory.current
         if(base.deck!==draft&&!sameDeck(base.deck,draft)||await openDirectory(base.root,base)!==base)throw new CoachError('DIRECTORY_CONFLICT','源稿尚未同步，请先处理目录冲突',{next:'stop'})
@@ -57,5 +74,5 @@ export function useStudioExport(state:DraftState,planner:ReturnType<typeof draft
       finish(false,stats);setExportError(message(error));throw error
     }finally{exportingRef.current=false;showExport('')}
   }
-  return {cache,exporting,exportError,setExportError,output}
+  return {inspect,report:inspection?.draft===draft?inspection.report:undefined,closeReport:()=>review(undefined),cache,exporting,exportError,setExportError,output}
 }
