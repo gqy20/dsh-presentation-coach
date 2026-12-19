@@ -1,3 +1,4 @@
+import type {Element} from './geometry'
 import {CoachError} from '../issues'
 
 export const animationEffects={appear:'出现',fade:'淡入',fly:'飞入',wipe:'擦除',zoom:'放大',spin:'旋转',pulse:'呼吸',blink:'闪烁',fadeOut:'淡出',disappear:'消失',flyOut:'飞出',wipeOut:'擦除退出',zoomOut:'缩小退出'} as const
@@ -16,6 +17,13 @@ export const phase=(effect:AnimationEffect)=>effect==='disappear'||effect.endsWi
 export function compatibleEffect(list:Animation[],index:number,effect:AnimationEffect){
   return list.every((item,i)=>item.target!==list[index].target||i===index||phase(item.effect)===1&&phase(effect)===1||
     (i<index?phase(item.effect)<phase(effect):phase(item.effect)>phase(effect)))
+}
+
+export function pageTimeline(list:Animation[],items:Element[]){
+  return timeline(list,a=>{
+    const item=items.find(i=>i.id===a.target)
+    return item?.kind==='chart'?(a.build==='series'?item.series.length:item.labels.length):1
+  })
 }
 
 // Each click starts a local clock. Parallel effects share an origin, after waits for the longest.

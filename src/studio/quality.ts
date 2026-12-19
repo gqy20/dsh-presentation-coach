@@ -1,3 +1,5 @@
+import {pageTimeline,type Animation} from './animations'
+import {bounds} from './elements'
 import {barLabels,chartFrame,lineLabels,linePlot} from './chart-labels'
 import {chartStyle} from './chart-options'
 import {drawables,units} from './geometry'
@@ -124,4 +126,15 @@ export function imageReport(items:Element[]){
     const ppi=pixels&&Math.round(96*Math.min(pixels[0]*(n.crop?.size??1)/n.w,pixels[1]*(n.crop?.sizeY??1)/n.h))
     return [{element:n.id,usage:n.usage??n.role,displayPt:[pt(n.w),pt(n.h)],pixels,ppi,...(ppi!==undefined&&ppi<96&&{warning:'LOW_RESOLUTION'})}]
   })
+}
+
+export function elementReport(items:Element[],animations:Animation[],offset:number){
+  const elements=items.slice(offset,offset+60).map(item=>({
+    id:item.id,kind:item.kind,role:item.role,...bounds(item),
+    ...(item.kind==='text'&&{text:item.value.slice(0,160),size:item.size,font:item.font}),
+    ...(item.kind==='chart'&&{chartType:item.chartType,labels:item.labels,series:item.series}),
+    ...(item.kind==='table'&&{rows:item.cells.length,columns:item.widths.length})
+  }))
+  return {total:items.length,elements,nextOffset:offset+60<items.length?offset+60:undefined,
+    timeline:offset===0?pageTimeline(animations,items):undefined}
 }

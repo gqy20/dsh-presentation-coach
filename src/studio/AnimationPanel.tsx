@@ -1,6 +1,6 @@
 import {useState,type PointerEvent} from 'react'
 import type {Animation,AnimationDirection,AnimationTrigger} from './animations'
-import {compatibleEffect,timeline,phase,animationDirections,animationEffects,animationTriggers,directional} from './animations'
+import {compatibleEffect,pageTimeline,phase,animationDirections,animationEffects,animationTriggers,directional} from './animations'
 import type {Page} from './model'
 import type {Element} from './geometry'
 
@@ -28,10 +28,7 @@ export function AnimationPanel({page,items,update,play,playing,step,manual}:Prop
   const change=(index:number,patch:Partial<Animation>)=>set(list.map((a,i)=>i===index?{...a,...patch}:a))
   if(!list.length)return null
   const preview=drag?list.map((a,i)=>i===drag.index?{...a,[drag.field]:drag.value}:a):list
-  const tracks=timeline(preview,a=>{
-    const item=items.find(i=>i.id===a.target)
-    return item?.kind==='chart'?(a.build==='series'?item.series.length:item.labels.length):1
-  })
+  const tracks=pageTimeline(preview,items)
   const span=drag?.span??Math.max(3000,...tracks.map(t=>t.start+t.durationMs+1000))
   function position(e:PointerEvent){
     if(!drag)return

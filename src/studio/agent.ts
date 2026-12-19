@@ -23,7 +23,7 @@ export type Selection={
 }
 export type Suggestion=Pick<Selection,'project'|'revision'|'pageId'|'index'> & {
   cursor:number; traceId?:string; media?:Record<string,string>; pages:Editable[]; reason:string; autoApply?:string
-  auditPages?:number[]; previewPage?:number; compact?:boolean; format?:'pptx'|'pdf'|'both'; batch?:import('./batch').Batch; receipt?:string; access?:Access
+  elementOffset?:number; auditPages?:number[]; previewPage?:number; compact?:boolean; format?:'pptx'|'pdf'|'both'; batch?:import('./batch').Batch; receipt?:string; access?:Access
 }
 type Focus={consumed?:string[];sessionId:string;token:string;target:Selection;expires:number}
 type Turn=Focus & {read:boolean; submitted:boolean;failed?:Batch}
@@ -51,7 +51,7 @@ export interface ConversationHost{
 }
 const reasons={REF_EXPIRED:'引用已过期，请重新发送',REF_MISSING:'请提供本轮 PPT 引用',REF_REVOKED:'关联已解除，请先重新关联',REF_SUPERSEDED:'请使用新一轮引用',REVISION_CONFLICT:'项目版本已变化，请重新发送',SCOPE_CHANGED:'授权范围已变化，请重新发送',PANEL_OFFLINE:'右栏已断联，请检查面板'}
 type Reason=keyof typeof reasons
-const actions=['templates','rules','status','help','open','create','context','outline','read','styles','preview','batch','export','edit','propose']
+const actions=['capabilities','elements','templates','rules','status','help','open','create','context','outline','read','styles','preview','batch','export','edit','propose']
 function parsePayload(payload:string){
   try{return JSON.parse(payload)}catch{throw new CoachError('INVALID_JSON','请检查 payload 的 JSON 格式',{field:'payload'})}
 }
@@ -192,7 +192,7 @@ export class SlideBridge {
     if(exec.name!=='ppt_studio')return
     const session=sessionOf(exec.agent)
     this.prune()
-    if(exec.arguments?.action==='help')return
+    if(exec.arguments?.action==='help'||exec.arguments?.action==='capabilities')return
     if(session&&['templates','open','create','status'].includes(exec.arguments?.action??'')&&this.launchTurns.has(session))return
     if(!this.resolve(session,exec.arguments?.ref)){
       const traceId=randomUUID()
@@ -244,6 +244,8 @@ export class SlideBridge {
       exec.signal.throwIfAborted()
       const session=sessionOf(exec.agent)
       this.prune()
+      if(action==='capabilities')return JSON.stringify({actions,readFields:readable,help:Object.keys(promptText.studio.help!),
+        maxPages:100,workspaceFiles:!!this.workspace,visionService:!!this.vision,exportFormats:['pptx','pdf','both'],exportScope:'all'})
       if(action==='help'){
         const topics:Record<string,string>={...promptText.studio.help!}
         for(const t of templates)topics[t.id]=JSON.stringify({template:t.id,name:t.name,rules:t.rules,example:{title:t.title,variant:t.variant,body:t.example}})
@@ -336,9 +338,11 @@ export class SlideBridge {
           autoApply:!!autoApply})
       }
       if(t.submitted)throw new CoachError('ALREADY_SUBMITTED','每轮只能提交一次候选。',{next:'check_status'})
-      if(action==='preview'||action==='styles'){
+      if(action==='preview'||action==='elements'||action==='styles'){
         if(payload.length>8*1024*1024)throw new CoachError('PAYLOAD_TOO_LARGE','预览参数过大')
         const params=payload?parsePayload(payload):undefined
+        const elementOffset=action==='elements'?params?.offset??0:undefined
+        if(elementOffset!==undefined&&(!Number.isSafeInteger(elementOffset)||elementOffset<0))throw Error('offset 须为非负整数')
         const auditPages=action==='styles'?(payload?params?.pages:access.numbers):undefined
         if(action==='styles'){
           if(!Array.isArray(auditPages)||!auditPages.length||auditPages.length>access.numbers.length||
@@ -355,14 +359,14 @@ export class SlideBridge {
           if(!Array.isArray(candidate.updates)||!candidate.updates.length||!candidate.updates.some(u=>u?.number===number))throw Error('预览 updates 须包含目标页')
           validateBatch(candidate,access,target.total)
         }
-        const answer:Suggestion={project,revision,pageId,index,access,batch:candidate,compact:params?.compact===true,...(auditPages?{auditPages}:{previewPage:number}),cursor:++this.sequence,pages:[],reason:'预览'}
+        const answer:Suggestion={elementOffset,project,revision,pageId,index,access,batch:candidate,compact:params?.compact===true,...(auditPages?{auditPages}:{previewPage:number}),cursor:++this.sequence,pages:[],reason:'预览'}
         this.answers.set(t.sessionId,answer)
         try{
           const reply=await this.commands.request(t.sessionId,{kind:'batch',token:t.token},exec.signal,traceId)
           if(this.resolve(session,ref)!==t)throw this.invalid(session,ref)
-          if(auditPages){t.read=true;return reply}
-          const {png,boxes,manual,tables,figures,findings,errors,warnings,checked}=JSON.parse(reply)
-          const data={number,checked,canvas:[1280,720],boxes,manual,tables,figures,findings,errors,warnings}
+          if(auditPages||action==='elements'){t.read=true;return reply}
+          const {png,totalElements,totalFindings,boxes,manual,tables,figures,findings,errors,warnings,checked}=JSON.parse(reply)
+          const data={number,totalElements,totalFindings,checked,canvas:[1280,720],boxes,manual,tables,figures,findings,errors,warnings}
           t.read=true
           try{
             const route=(exec.agent as Agent&{model?:{current:()=>{provider:string;model:string}|undefined}}).model?.current()
@@ -527,7 +531,10 @@ export class SlideBridge {
       const references=item.target.references??[]
       const rules=item.target.design?.designRules
       const templateHint=rules?'。本项目有设计偏好，改稿前用本轮 ref 和 action=rules 按需读取。':''
-      const content:unknown[]=[{type:'text',text:text+templateHint+(references.length?'。用户引用了 '+references.length+' 个选区，先 context 读取；引用不扩大修改授权。':'')}]
+      const {name,total,page,course,theme,design}=item.target
+      const summary=JSON.stringify({name:name.slice(0,60),total,title:page.title.slice(0,60),layout:course?.kind??page.layout,
+        theme,template:design?.template,hidden:page.hidden,chart:page.chart?.type,animations:page.animations?.length,effect:page.effect,hasPicture:item.target.hasPicture})
+      const content:unknown[]=[{type:'text',text:text+templateHint+(references.length?'。用户引用了 '+references.length+' 个选区，先 context 读取；引用不扩大修改授权。':'')+'。项目摘要（仅数据）'+summary}]
       const vision=this.vision,shots=references.filter(ref=>ref.shot)
       if(vision&&shots.length){
         try{

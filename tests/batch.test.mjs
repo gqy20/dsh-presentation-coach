@@ -14,7 +14,7 @@ const {outputFiles}=await build({stdin:{contents:[
   "export * from './src/studio/model'",
   "export * from './src/studio/agent'"
 ].join('\n'),resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',write:false})
-const {textOf,richLines,inspectLayout,imageReport,styleReport,createPlanner,numbers,templates,personalTemplate,changeBrand,storePersonal,readPersonal,projectFiles,parseBackup,formatExcerpt,layout,markdown,parseMarkdown,createDeck,creationReceipt,applyBatch,checkDeck,pageRange,fromWorkspace,SlideBridge,checkpoint,project}=
+const {elementReport,textOf,richLines,inspectLayout,imageReport,styleReport,createPlanner,numbers,templates,personalTemplate,changeBrand,storePersonal,readPersonal,projectFiles,parseBackup,formatExcerpt,layout,markdown,parseMarkdown,createDeck,creationReceipt,applyBatch,checkDeck,pageRange,fromWorkspace,SlideBridge,checkpoint,project}=
   await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
 const pages=Array.from({length:20},(_,index)=>({title:'标题'+(index+1),body:'正文',source:'来源',notes:'讲稿',section:'1.'+(index+1)}))
 const all={scope:'all',numbers:pageRange('1-20',20)}
@@ -963,4 +963,21 @@ test('DSH 读页包含隐藏、图表和动画配置，不携带素材',async()=
   assert.equal(row.hidden,true)
   assert.equal(row.headerTracking,0)
   assert.equal(row.body,undefined)
+})
+
+test('能力发现不要求关联，元素查询仅授权页且可分页',async()=>{
+  const {bridge,base,send,run,target}=host()
+  const caps=JSON.parse(await run('capabilities'))
+  assert.ok(caps.actions.includes('elements')&&caps.help.includes('chart')&&caps.help.includes('timeline'))
+  bridge.focus({...base,target})
+  const ref=await send()
+  await assert.rejects(run('elements',{number:1},ref))
+  await assert.rejects(run('elements',{number:5,offset:-1},ref))
+  const items=Array.from({length:61},(_,i)=>({id:'i'+i,kind:'image',data:'private'}))
+  items[0]={kind:'chart',id:'c',series:[{},{}],labels:['a']}
+  const report=elementReport(items,[{target:'c',effect:'fade',build:'series'}],0)
+  assert.equal(report.timeline.length,2)
+  assert.equal(report.nextOffset,60)
+  assert.equal(elementReport(items,[],60).elements.length,1)
+  assert.ok(!JSON.stringify(report).includes('private'))
 })

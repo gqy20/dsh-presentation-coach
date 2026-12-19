@@ -6,7 +6,7 @@ import {CoachError} from '../issues'
 import {applyBatch,type Access} from './batch'
 import {picture,type OutputFormat} from './actions'
 import {clipData} from './clips'
-import {styleReport,imageReport} from './quality'
+import {elementReport,styleReport,imageReport} from './quality'
 import {layout} from './layout'
 import {reconcile} from './reconcile'
 import {measured} from './performance'
@@ -62,6 +62,7 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
           const checked=answer.batch?.updates?.map(row=>row.number)
           const candidate=checked?applyBatch(draft,answer.batch!,access.scope==='page'?{scope:'page',numbers:[answer.index+1]}:access).deck:draft
           const sheet=layout(candidate,answer.previewPage-1)
+          if(answer.elementOffset!==undefined)return JSON.stringify(elementReport(sheet.items,candidate.pages[answer.previewPage-1].animations??[],answer.elementOffset))
           const counts=new Map<string,number>()
           const boxes=answer.compact?undefined:sheet.items.slice(0,60).map(({kind,role,x,y,w,h})=>{
             const n=role?(counts.get(role)??0)+1:0
@@ -76,7 +77,7 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
           const saved=candidate.pages[answer.previewPage-1].adjustments
           const manual=answer.compact?undefined:{ids:sheet.items.slice(0,60).map(item=>item.id),
             ...(saved&&{styles:Object.entries(saved).map(([id,s])=>[aliases.get(id)??id,s])}),stale,invalid}
-          return JSON.stringify({png,boxes,manual,checked,figures:imageReport(sheet.items),findings:sheet.findings.slice(0,12),...(tables.length&&{tables}),errors:sheet.errors,warnings:sheet.warnings})
+          return JSON.stringify({png,boxes,manual,totalElements:sheet.items.length,totalFindings:sheet.findings.length,checked,figures:imageReport(sheet.items),findings:sheet.findings.slice(0,12),...(tables.length&&{tables}),errors:sheet.errors,warnings:sheet.warnings})
         }
         if(answer.format){
           if(access.scope!=='all')throw Error('需要整份项目授权')
