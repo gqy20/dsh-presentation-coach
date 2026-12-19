@@ -762,6 +762,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
         if(pendingSave)await flush(p)
         onClose()
       })}/>}
+      {outlineCollapsed&&<button className="draft-outline-toolbar-toggle" aria-label="展开大纲" title="展开大纲" onClick={()=>setOutlineCollapsed(false)}><Icon name="right"/>大纲</button>}
       <FileMenu disabled={busy}>
         <fieldset disabled={pendingSave}>{picker}</fieldset>
         {!source&&!folderName&&<div className="draft-pop-group">

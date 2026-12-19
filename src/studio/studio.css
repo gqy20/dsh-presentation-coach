@@ -128,12 +128,9 @@
   .draft-outline-head .draft-actions {gap:2px}
   .draft-outline-toggle {transition:transform .16s ease}
   .draft-outline-content {display:flex;flex-direction:column;min-height:0;flex:1;overflow:hidden}
-  .draft-grid.outline-collapsed {grid-template-columns:48px minmax(0,1fr) clamp(320px,25cqw,400px)}
-  .draft-grid.outline-collapsed .draft-nav {padding:8px 6px;gap:0;align-items:center}
-  .draft-grid.outline-collapsed .draft-outline-head {padding-inline:0}
-  .draft-grid.outline-collapsed .draft-outline-head strong,.draft-grid.outline-collapsed .draft-outline-add,
-  .draft-grid.outline-collapsed .draft-outline-content {display:none}
-  .draft-grid.outline-collapsed .draft-outline-toggle {transform:rotate(180deg);padding-inline:7px}
+  .draft-grid.outline-collapsed {grid-template-columns:0 minmax(0,1fr) clamp(320px,25cqw,400px)}
+  .draft-grid.outline-collapsed .draft-nav {display:none}
+  .draft-outline-toolbar-toggle {background:var(--wash);color:var(--focus);padding-inline:8px;gap:5px}
   .draft-outline-content>small {padding:12px 4px 0;border-top:1px solid var(--stroke);font-variant-numeric:tabular-nums}
   .draft-pages {display:flex;flex-direction:column;gap:4px;min-height:0;flex:1;overflow:auto;scrollbar-width:thin;padding:2px}
   .draft-pages button {height:auto;flex:none;display:grid;grid-template-columns:2.3ch 1fr;gap:8px;align-items:baseline;
