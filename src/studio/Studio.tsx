@@ -465,7 +465,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
   const shownErrors=audit.errors.filter(error=>!redundantNotice(error))
   const outline=useRef<HTMLDivElement>(null)
   useEffect(()=>{
-    if(session || proposal || !outline.current)return
+    if(proposal || !outline.current)return
     const root=outline.current
     // Keep a small overscan in both the horizontal and vertical outline.
     const observer=new IntersectionObserver(entries=>{
@@ -481,7 +481,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
     },{root,rootMargin:'180px'})
     for(const element of root.querySelectorAll('button[data-index]'))observer.observe(element)
     return ()=>observer.disconnect()
-  },[session,proposal,draft.pages.length])
+  },[proposal,draft.pages.length])
   async function formatAll(){
     await prepareFormulas(draft)
     if(current.current.draft!==draft)return

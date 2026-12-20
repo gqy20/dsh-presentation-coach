@@ -169,6 +169,12 @@ try{
     return max
   })
   assert.ok(maxMounted>0&&maxMounted<35,'缩略图数量异常 '+maxMounted)
+  await p.evaluate(()=>window.openNative())
+  await p.locator('.draft-native').waitFor()
+  await p.locator('.draft-native .draft-pages button[data-index="99"]').scrollIntoViewIfNeeded()
+  await p.locator('.draft-native .draft-pages button[data-index="99"] .draft-canvas').waitFor({state:'attached'})
+  assert.equal(await p.locator('.draft-native .draft-pages button[data-index="99"] .draft-canvas').count(),1,'滚动到大纲底部应加载末页缩略图')
+  await p.evaluate(()=>window.openNative())
   await p.route('**/workspace/studio.js',r=>r.fulfill({path:'workspace-assets/studio.js',contentType:'text/javascript'}))
   await p.evaluate(async()=>{
     const project=await window.openSaved()
