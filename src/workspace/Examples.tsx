@@ -40,6 +40,24 @@ export async function exampleDeck(card:Card){
   return parseBackup(raw)
 }
 
+function LazyExampleCover({card}:{card:Card}){
+  const root=useRef<HTMLDivElement>(null)
+  const [ready,setReady]=useState(false)
+  useEffect(()=>{
+    const node=root.current
+    if(!node)return
+    if(typeof IntersectionObserver==='undefined'){setReady(true);return}
+    const observer=new IntersectionObserver(entries=>{
+      if(!entries.some(entry=>entry.isIntersecting))return
+      setReady(true)
+      observer.disconnect()
+    },{rootMargin:'160px'})
+    observer.observe(node)
+    return ()=>observer.disconnect()
+  },[])
+  return <div ref={root} className="project-thumb">{ready?<Preview deck={card.cover} index={0}/>:<span aria-label="封面加载中">PPT</span>}</div>
+}
+
 export function Examples({edit,loading}:{edit:(id:string)=>void;loading:boolean}){
   const [cards,setCards]=useState<Card[]>([])
   const [prefs,setPrefs]=useState(preferences)
@@ -80,7 +98,7 @@ export function Examples({edit,loading}:{edit:(id:string)=>void;loading:boolean}
     {error&&<p role="alert">{error}</p>}
     <div className="home-projects">{visible.map(card=><article key={card.id}>
       <button className="example-cover" disabled={busy||loading} onClick={()=>void open(card)}>
-        <div className="project-thumb"><Preview deck={card.cover} index={0}/></div>
+        <LazyExampleCover card={card}/>
         <strong title={card.cover.name}>{card.cover.name}</strong>
         <small>{prefs[card.id]==='pin'?'置顶 · ':prefs[card.id]==='hide'?'已隐藏 · ':''}{card.local?'本机':'内置'} · {card.count} 页 · 点击演示</small>
       </button>

@@ -652,7 +652,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
             <Button className="deck-switch" size="sm" aria-label="更换课件" title="更换课件" disabled={locked}
               icon={<IconFolderOpenOutlineRegular/>} onClick={() => pdfInput.current?.click()}></Button></>}
         </div>
-        <audio key={report.current?.id ?? 'idle'} ref={player} controls aria-label="原音回听" preload="auto" src={audioUrl || undefined}
+        <audio key={report.current?.id ?? 'idle'} ref={player} controls aria-label="原音回听" preload="metadata" src={audioUrl || undefined}
           hidden={!playing} onPlay={() => setPlaying(true)} onEnded={() => {following.current=false;setPlaying(false);setPlayback(undefined)}}
           onTimeUpdate={event=>syncReplay(event.currentTarget.currentTime*1000)} onSeeked={event=>syncReplay(event.currentTarget.currentTime*1000)}/>
         <div className="actions">

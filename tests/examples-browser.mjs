@@ -32,6 +32,10 @@ try{
  const cards=page.locator('article')
  const n=process.argv.includes('--local')?6:2
  await cards.nth(n-1).waitFor()
+ for(let i=0;i<n;i++){
+   await cards.nth(i).scrollIntoViewIfNeeded()
+   await cards.nth(i).locator('svg.draft-canvas').waitFor()
+ }
  assert.equal(await cards.locator('svg.draft-canvas').count(),n)
  for(let i=0;i<n;i++){
    await cards.nth(i).locator('.example-cover').click()
