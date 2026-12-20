@@ -525,7 +525,7 @@ dialog.coach-text-detail pre {max-height:55vh;overflow:auto;white-space:pre-wrap
   .project-browser .examples h2 {font-size:16px}
   .project-browser .examples p,.project-browser>p {margin:12px 0;color:#596c65}
   .home-projects {margin:0 0 20px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 18px}
-  .home-projects article {margin:0;min-width:0;display:flex;flex-direction:column;content-visibility:auto;contain-intrinsic-size:300px 230px}
+  .home-projects article {margin:0;min-width:0;display:flex;flex-direction:column}
   .home-projects button.example-cover {
     display:grid;grid-template-columns:minmax(0,1fr);gap:4px;width:100%;height:auto;text-align:left;
     padding:0;border:0;background:none;white-space:normal;align-content:start
