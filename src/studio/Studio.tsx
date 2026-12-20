@@ -406,17 +406,6 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
   const [proposal,preview]=useState<Proposal>()
   const [grant,setGrant]=useState<Grant>({scope:'all'})
   const [expanded,expand]=useState(!session||report?.studio?.project===initial.id)
-  const outlineKey='ppt-outline-collapsed:'+initial.id
-  const [outlineCollapsed,setOutlineCollapsed]=useState(()=>{
-    try{return localStorage.getItem(outlineKey)==='1'}catch{return false}
-  })
-  const [outlineOpen,setOutlineOpen]=useState(!session)
-  useEffect(()=>{
-    try{
-      if(outlineCollapsed)localStorage.setItem(outlineKey,'1')
-      else localStorage.removeItem(outlineKey)
-    }catch{}
-  },[outlineCollapsed,outlineKey])
   useEffect(()=>{
     if(fields.current)fields.current.scrollTop=0
   },[tab,expanded,session])
@@ -434,7 +423,6 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
     return ()=>observer.disconnect()
   },[session,expanded,proposal])
   const draft=p.draft, idx=Math.max(0,draft.pages.findIndex(s=>s.id===id)), page=draft.pages[idx]
-  const outlineHidden=session?!outlineOpen:outlineCollapsed
   const speech=feedback(report,p.id,page.id)
   const checks=suggestions(speech)
   const original=link?.project===p.id ? p.versions.find(v=>v.id===link.version):undefined
@@ -760,11 +748,10 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
       readBranch:async()=>showBranch(await gitHead(directory.current!.root))},p.id)}
     {!proposal&&<header className="draft-toolbar">
       {back&&<button className="draft-toolbar-back" aria-label="打开项目列表" title="打开项目列表" disabled={busy} onClick={back}>项目列表</button>}
-      {!session&&<Tool icon="left" label="返回演讲" disabled={busy} onClick={()=>void run(async()=>{
+      {!session&&!back&&<Tool icon="left" label="返回演讲" disabled={busy} onClick={()=>void run(async()=>{
         if(pendingSave)await flush(p)
         onClose()
       })}/>}
-      {outlineHidden&&<button className="draft-outline-toolbar-toggle" aria-label="展开大纲" title="展开大纲" onClick={()=>session?setOutlineOpen(true):setOutlineCollapsed(false)}><Icon name="right"/>大纲</button>}
       <FileMenu disabled={busy}>
         <fieldset disabled={pendingSave}>{picker}</fieldset>
         {!source&&!folderName&&<div className="draft-pop-group">
@@ -894,14 +881,10 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
           </section>)}
         </div>
       </div>:
-    <fieldset className={'draft-grid'+(outlineHidden?' outline-collapsed':'')+(session&&outlineOpen?' outline-open':'')} disabled={busy}>
+    <fieldset className="draft-grid" disabled={busy}>
       <nav className="draft-nav" aria-label="页面大纲">
         <div className="draft-row draft-outline-head"><strong>大纲 · {draft.pages.length} 页</strong>
-          <div className="draft-actions">
-            <button className="draft-outline-toggle" aria-label={outlineCollapsed?'展开大纲':'收起大纲'} title={outlineCollapsed?'展开大纲':'收起大纲'} aria-expanded={!outlineCollapsed} aria-controls="draft-outline-pages"
-              onClick={()=>session?setOutlineOpen(false):setOutlineCollapsed(true)}><Icon name="left"/></button>
-            <button className="draft-outline-add" aria-label="加页" disabled={draft.pages.length>=maxPages} onClick={()=>insert(false)}><Icon name="add"/></button>
-          </div>
+          <button className="draft-outline-add" aria-label="加页" disabled={draft.pages.length>=maxPages} onClick={()=>insert(false)}><Icon name="add"/></button>
         </div>
         <div id="draft-outline-pages" className="draft-outline-content">
         <PageOutline visible={visiblePages} reorder={lockedTools?undefined:(from,before)=>{
