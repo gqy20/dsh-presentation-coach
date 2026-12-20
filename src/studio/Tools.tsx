@@ -46,7 +46,7 @@ export function Tool({label,icon,disabled,onClick}:{label:string;icon:keyof type
 
 type MenuProps={disabled:boolean;children:ReactNode}
 export function FileMenu(props:MenuProps){
-  return <ToolbarMenu {...props} label="文件" tip="文件与项目"/>
+  return <ToolbarMenu {...props} label="项目" tip="项目与文件" showLabel/>
 }
 export function SettingsButton({disabled,open,onClick}:{disabled:boolean;open:boolean;onClick:()=>void}){
   return <button className="draft-settings" type="button" aria-label="设置" data-tip="设置" aria-haspopup="dialog" aria-expanded={open} disabled={disabled} onClick={onClick}><IconSettingsOutlineRegular size={18}/></button>
@@ -59,7 +59,7 @@ export function ExportMenu({disabled,onExport,children}:MenuProps&{onExport:(for
     <div className="draft-pop-group">{children}</div>
   </ToolbarMenu>
 }
-export function ToolbarMenu({disabled,children,label,tip,exporting,importing}:MenuProps&{label:string;tip:string;exporting?:boolean;importing?:'icon'|'text'}){
+export function ToolbarMenu({disabled,children,label,tip,exporting,importing,showLabel}:MenuProps&{label:string;tip:string;exporting?:boolean;importing?:'icon'|'text';showLabel?:boolean}){
   const [open,setOpen]=useState(false)
   const parent=useRef<HTMLDivElement>(null)
   const trigger=useRef<HTMLButtonElement>(null)
@@ -90,7 +90,7 @@ export function ToolbarMenu({disabled,children,label,tip,exporting,importing}:Me
   }}>
     <button type="button" ref={trigger} className={exporting?'draft-export':undefined} aria-label={label} data-tip={open?undefined:tip} aria-expanded={open}
       disabled={disabled} onClick={()=>setOpen(!open)}>
-      <Icon name={importing?'upload':exporting?'export':'file'} size={18}/>{importing==='text'&&label}
+      <Icon name={importing?'upload':exporting?'export':'file'} size={18}/>{(importing==='text'||showLabel)&&label}
     </button>
     <div className="draft-pop" hidden={!open} role="group" aria-label={exporting?'导出格式':tip}
       onClick={e=>{if((e.target as Element).closest('button')){setOpen(false);trigger.current?.focus()}}}

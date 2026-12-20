@@ -296,15 +296,16 @@ export function Studio(props:Props){
   </>
   const picker=<div className="draft-picker">
     <div className="draft-entry-actions">
-      {selected&&<span title={selected.draft.name}>本机项目 · {selected.draft.name}</span>}
       {!selected&&<h1>{recent?'我的汇报':'PPT 演讲搭子'}</h1>}
       <button className="draft-new" aria-label="新建项目" data-tip="新建项目" onClick={()=>chooseTemplate(true)}><Icon name="add" size={18}/>{!selected&&'新建汇报'}</button>
       {selected?imports:<ToolbarMenu importing="text" disabled={busy} label="导入" tip="导入为独立项目">{imports}</ToolbarMenu>}
       {!selected&&settings}
     </div>
-    {selected&&recent&&<select aria-label="切换项目" title={selected.draft.name} value={selected.id} onChange={event=>openProject(event.currentTarget.value)}>
-      {list.map(it=><option key={it.id} value={it.id}>{it.id===selected?.id ? selected.draft.name : it.name}</option>)}
-    </select>}
+    {selected&&recent&&<label className="draft-project-switch"><span>当前项目</span>
+      <select aria-label="切换项目" title="切换项目" value={selected.id} onChange={event=>openProject(event.currentTarget.value)}>
+        {list.map(it=><option key={it.id} value={it.id}>{it.id===selected?.id ? selected.draft.name : it.name}</option>)}
+      </select>
+    </label>}
     {!selected&&<ProjectBrowser list={list} edit={(id,rename)=>{renameProject(rename?id:undefined);openProject(id)}} loading={busy}/>}
     {selected?sourceActions:<details className="project-more"><summary>更多操作</summary>
       <MultiExport list={list}/>{sourceActions}
