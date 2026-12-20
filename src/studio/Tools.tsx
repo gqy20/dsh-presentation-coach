@@ -32,6 +32,7 @@ const glyph = {
   clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',
   link:'M9 15l6-6m-4-2 2-2a4.25 4.25 0 1 1 6 6l-2 2m-4 4-2 2a4.25 4.25 0 1 1-6-6l2-2',
   slide:'M3 4h18v16H3zM3 9h18M10 9v11',
+  check:'m5 12 4 4L19 6',
 }
 export function Icon({name,size=16}:{name:keyof typeof glyph;size?:number}){
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -45,8 +46,8 @@ export function Tool({label,icon,disabled,onClick}:{label:string;icon:keyof type
 }
 
 type MenuProps={disabled:boolean;children:ReactNode}
-export function FileMenu(props:MenuProps){
-  return <ToolbarMenu {...props} label="项目" tip="项目与文件" showLabel/>
+export function FileMenu({disabled,children,label='项目',showLabel=false}:{disabled:boolean;children:ReactNode;label?:string;showLabel?:boolean}){
+  return <ToolbarMenu disabled={disabled} label={label} tip="切换项目" showLabel>{children}</ToolbarMenu>
 }
 export function SettingsButton({disabled,open,onClick}:{disabled:boolean;open:boolean;onClick:()=>void}){
   return <button className="draft-settings" type="button" aria-label="设置" data-tip="设置" aria-haspopup="dialog" aria-expanded={open} disabled={disabled} onClick={onClick}><IconSettingsOutlineRegular size={18}/></button>
@@ -94,7 +95,7 @@ export function ToolbarMenu({disabled,children,label,tip,exporting,importing,sho
     </button>
     <div className="draft-pop" hidden={!open} role="group" aria-label={exporting?'导出格式':tip}
       onClick={e=>{if((e.target as Element).closest('button')){setOpen(false);trigger.current?.focus()}}}
-      onChange={()=>setOpen(false)}>
+      onChange={e=>{if((e.target as HTMLElement).tagName==='SELECT')setOpen(false)}}>
       {children}
     </div>
   </div>

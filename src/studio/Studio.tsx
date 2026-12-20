@@ -294,6 +294,7 @@ export function Studio(props:Props){
     {props.current&&!props.link&&<button title="只提取已识别的文字和备注，图片、样式与动画不会复制"
       onClick={()=>void run(()=>create(props.current!))}>从课件提取文字</button>}
   </>
+  const [projectQuery,setProjectQuery]=useState('')
   const picker=<div className="draft-picker">
     <div className="draft-entry-actions">
       {!selected&&<h1>{recent?'我的汇报':'PPT 演讲搭子'}</h1>}
@@ -301,11 +302,22 @@ export function Studio(props:Props){
       {selected?imports:<ToolbarMenu importing="text" disabled={busy} label="导入" tip="导入为独立项目">{imports}</ToolbarMenu>}
       {!selected&&settings}
     </div>
-    {selected&&recent&&<label className="draft-project-switch"><span>当前项目</span>
-      <select aria-label="切换项目" title="切换项目" value={selected.id} onChange={event=>openProject(event.currentTarget.value)}>
-        {list.map(it=><option key={it.id} value={it.id}>{it.id===selected?.id ? selected.draft.name : it.name}</option>)}
-      </select>
-    </label>}
+    {selected&&recent&&<section className="draft-project-switch" aria-label="切换项目">
+      <label className="draft-project-search"><span>切换项目</span>
+        <input aria-label="搜索项目" placeholder="搜索项目" value={projectQuery} onChange={event=>setProjectQuery(event.currentTarget.value)}/>
+      </label>
+      <div className="draft-project-list" role="listbox" aria-label="项目列表">
+        {list.filter(it=>!projectQuery.trim()||it.name.toLocaleLowerCase().includes(projectQuery.trim().toLocaleLowerCase())).map(it=>{
+          const current=it.id===selected.id
+          return <button key={it.id} role="option" aria-selected={current} className="draft-project-option" onClick={()=>{setProjectQuery('');void openProject(it.id)}}>
+            <span><strong>{current?selected.draft.name:it.name}</strong><small>{current?selected.draft.pages.length+' 页 · ':''}{compactDate(it.date)}</small></span>
+            {current&&<Icon name="check" size={16}/>}
+          </button>
+        })}
+        {!list.some(it=>!projectQuery.trim()||it.name.toLocaleLowerCase().includes(projectQuery.trim().toLocaleLowerCase()))&&<p className="draft-project-empty">没有匹配的项目</p>}
+      </div>
+      <div className="draft-project-hint">点击项目名称即可切换</div>
+    </section>}
     {!selected&&<ProjectBrowser list={list} edit={(id,rename)=>{renameProject(rename?id:undefined);openProject(id)}} loading={busy}/>}
     {selected?sourceActions:<details className="project-more"><summary>更多操作</summary>
       <MultiExport list={list}/>{sourceActions}
@@ -753,7 +765,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
         if(pendingSave)await flush(p)
         onClose()
       })}/>}
-      <FileMenu disabled={busy}>
+      <FileMenu disabled={busy} label="切换项目">
         <fieldset disabled={pendingSave}>{picker}</fieldset>
         {!source&&!folderName&&<div className="draft-pop-group">
           <button disabled={pendingSave||!!conflict} onClick={()=>void run(async()=>{

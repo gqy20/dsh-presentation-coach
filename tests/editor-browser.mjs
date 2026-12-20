@@ -199,6 +199,7 @@ try{
   assert.equal(await p.locator('.draft-native .draft-main').isVisible(),true,'侧栏展开编辑后应保留主画布')
   assert.notEqual(await p.locator('.draft-native .draft-grid').evaluate(el=>getComputedStyle(el).gridTemplateRows),'none','侧栏展开网格行高应生效')
   assert.notEqual(await p.locator('.draft-native .draft-grid').evaluate(el=>getComputedStyle(el).gridTemplateColumns),'none','侧栏展开网格列宽应生效')
+  assert.equal(await p.locator('.draft-native .draft-pages').evaluate(el=>getComputedStyle(el).flexDirection),'column','侧栏大纲应始终纵向排列')
   console.log('100 页连续切页，最多同时挂载缩略图',maxMounted)
   console.log('模拟配额不足、重新加载、确认恢复与草稿清理通过')
   console.log('编辑器快捷键、批量操作、查找替换、截图粘贴、拖入多图和撤销通过')
