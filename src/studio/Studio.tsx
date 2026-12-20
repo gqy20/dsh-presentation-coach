@@ -530,15 +530,18 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
     if(!session)return
     const root=binding.anchor.current
     if(!root)return
-    const expandWide=()=>{
-      if(!autoExpanded.current&&root.clientWidth>=1200){
+    const syncWidth=()=>{
+      if(root.clientWidth<1200){
+        autoExpanded.current=false
+        expand(false)
+      }else if(!autoExpanded.current){
         autoExpanded.current=true
         expand(true)
       }
     }
-    const observer=new ResizeObserver(expandWide)
+    const observer=new ResizeObserver(syncWidth)
     observer.observe(root)
-    expandWide()
+    syncWidth()
     return ()=>observer.disconnect()
   },[session,binding.anchor])
   const {adopt,disconnect,saveAsFolder,bindSource,retry}=useFolderSync(state,!!(busy||proposal||exporting),followEdit)
