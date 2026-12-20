@@ -35,7 +35,7 @@ export function Preview({deck,index,sheet,playable,play,onPlayEnd}:{deck:Deck;in
     return ()=>{live=false;cancelAnimationFrame(frame)}
   },[deck,index,source,ready,renderKey,attempt])
   const sheetNow=rendered.key===renderKey?rendered.sheet:undefined
-  const canvas=sheetNow&&<Canvas sheet={sheetNow} title={page.title} index={index}/>
+  const canvas=sheetNow&&<Canvas sheet={sheetNow} title={page?.title??''} index={index}/>
   useLayoutEffect(()=>{
     const token=play?.token
     if(!play?.animations.length||token===undefined)return
@@ -47,8 +47,9 @@ export function Preview({deck,index,sheet,playable,play,onPlayEnd}:{deck:Deck;in
     run.finished.then(()=>{if(live)onPlayEnd?.()})
     return ()=>{live=false;if(play.manual)play.manual.current=null;run.cancel()}
   },[play?.token,index,deck,sheetNow?.mathPending])
+  if(!page)return <PreviewPending index={index} error="页面不存在" retry={()=>{}}/>
   if(!sheetNow)return <div ref={root}><PreviewPending index={index} error={rendered.key===renderKey?rendered.error:undefined} retry={()=>{previewCache.get(deck)?.delete(index);setAttempt(value=>value+1)}}/></div>
-  const data=playable&&page.clip&&deck.assets?.[page.clip]?.data
+  const data=playable&&page?.clip&&deck.assets?.[page.clip]?.data
   if(!data)return <div ref={root}>{canvas}</div>
   const Player=data.startsWith('data:video/')?'video':'audio'
   return <div ref={root} style={{position:'relative',width:'100%'}}>{canvas}

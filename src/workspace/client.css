@@ -497,7 +497,8 @@ dialog.coach-text-detail pre {max-height:55vh;overflow:auto;white-space:pre-wrap
   .coach-brand svg,.stage-footer h2 svg {color:var(--coach-accent)}
   .coach-time {font-variant-numeric:tabular-nums;color:#773a31;gap:6px}
   .coach-time:before {content:'';background:#c94e42;width:7px;height:7px;border-radius:50%}
-  .coach-home {width:min(100%,1060px);margin:0 auto;padding:clamp(16px,5cqw,58px) 0 30px;overflow:auto}
+  .coach-home {width:min(100%,1060px);margin:0 auto;padding:clamp(16px,5cqw,58px) 0 30px;overflow:auto;scrollbar-width:none}
+  .coach-home::-webkit-scrollbar {display:none}
   .coach-recovery {margin-bottom:24px;border:1px solid #e2ac24;border-radius:14px;background:#fff8e6;padding:14px 18px}
   .coach-recovery h2 {font-size:16px;margin-bottom:8px;color:#795400}
   .coach-recovery div {display:flex;align-items:center;gap:10px;padding:6px 0;flex-wrap:wrap}

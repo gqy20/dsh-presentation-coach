@@ -49,7 +49,7 @@ function DraftPanel(props:Session){
   const attach=useMemo(()=>((node:HTMLElement|null)=>node?watchStyles(node):undefined),[])
   return createElement('section',{ref:attach,'data-presentation-coach':'','data-native-studio':'',
     'aria-label':'PPT 制作',style:{display:'flex',flexDirection:'column',minWidth:0,minHeight:0,flex:1,
-      height:'100%',width:'100%',overflow:'auto',background:'white'}},
+      height:'100%',width:'100%',overflow:'hidden',background:'white'}},
 
     createElement(App,{session}))
 }
@@ -91,7 +91,7 @@ export function apply(ctx:Runtime) {
   const root = document.createElement('section')
   root.dataset.presentationCoach = ''
   root.setAttribute('aria-label', 'PPT 演讲搭子')
-  root.style.cssText = 'display:block;flex:1;min-width:0;min-height:0;height:100%;width:100%;overflow:auto;background:white'
+  root.style.cssText = 'display:block;flex:1;min-width:0;min-height:0;height:100%;width:100%;overflow:hidden;background:white'
   let stopStyles:(()=>void)|undefined
   const body = document.createElement('div')
   root.append(body)

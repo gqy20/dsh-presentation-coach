@@ -128,6 +128,7 @@
   .draft-native .draft-theme span {display:none}
   .layout-result {position:absolute;z-index:4;bottom:12px;inset-inline:var(--gutter);max-height:35cqh;overflow:auto;flex-wrap:wrap;background:#edf6f1;color:var(--ink);padding:6px var(--gutter)}
   .draft-pending {display:grid;place-content:center;aspect-ratio:16/9;border-radius:7px;background:#f1f5f3;overflow:hidden;padding:7px;font-size:12px}
+  .draft-paper {aspect-ratio:16/9;background:#fff;border-radius:var(--coach-surface);box-shadow:0 0 0 1px #1f38330a,0 3px 12px #182d2612;}
   .draft-preview-pending {display:grid;place-items:center;align-content:center;gap:7px;min-height:240px;aspect-ratio:16/9;border-radius:var(--coach-surface);background:linear-gradient(135deg,#f7faf8 0%,#edf4f0 45%,#f7faf8 100%);background-size:220% 220%;color:var(--subtle);animation:coach-preview-shimmer 1.8s ease-in-out infinite;box-shadow:0 0 0 1px #1f38330a}
   .draft-preview-title {font-size:14px;color:var(--ink);font-weight:600}
   .draft-preview-pending small {font-size:12px}
