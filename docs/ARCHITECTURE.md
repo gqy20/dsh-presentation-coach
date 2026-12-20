@@ -61,7 +61,7 @@ flowchart LR
 ## 浏览器源码分区
 
 - `src/workspace/`：独立演讲工作区。`client.tsx` 为主状态机（打开课件、录音、追问、研读、复盘入口）；`storage.ts` 定义 IndexedDB 访问与 `Report/Line/TraceEvent` 类型；`formats.ts` 负责项目格式信封、未保存日志与损坏判定；`snapshot.ts` 生成材料、规则与提示词版本的 SHA-256 快照；`hooks.ts`、`evidence.ts` 以文本注入方式在构建期内联（见 `build.mjs` 的 define），`definitions.ts` 读取生成后的提示词并拼装最终指令，保证展示与运行同源。
-- `src/studio/`：制作工作区。`model.ts` 定义项目/版本/页与节号规则；`library.ts` 负责项目持久化与乐观锁；`layout.ts` 排版与版面检查；`export.ts` 懒加载导出 PPTX；`agent.ts` 是宿主侧会话改稿桥（打包进 host.cjs，不在浏览器运行）；`LinkedSource.tsx`、`source.ts` 处理 Markdown 只读关联。
+- `src/studio/`：制作工作区。`model.ts` 定义项目/版本/页与节号规则；`library.ts` 负责项目持久化与乐观锁；`layout.ts` 排版与版面检查；`Preview.tsx` 复用页面布局缓存，并只预计算当前页相邻页，不提前创建 SVG 或媒体节点；`export.ts` 懒加载导出 PPTX；`agent.ts` 是宿主侧会话改稿桥（打包进 host.cjs，不在浏览器运行）；`LinkedSource.tsx`、`source.ts` 处理 Markdown 只读关联。
 - `src/shared/`：工作区仍在使用的共享组件与文案（`i18n`、`SlideCanvas`、`SessionsDialog`、`InspectorDialog`、`Controls`），旧版独立入口已删除。
 - `src/pptx/`：PPTX 解包与 XML 解析，供课件导入与预览共用。
 

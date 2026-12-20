@@ -19,6 +19,8 @@
 
 ## 安装
 
+当前稳定版本为 `0.5.2`。
+
 在 DeepSeek Harness 桌面端打开「插件 → 添加插件」，安装后启用。
 
 - **npm 安装**　选择官方源，输入 `@gqy20/dsh-presentation-coach`。
