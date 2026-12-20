@@ -8,6 +8,14 @@ import {runPreviewAnimations,type PreviewPlayback} from './preview-animations'
 
 const previewCache=new WeakMap<Deck,Map<number,{source?:Sheet;ready:boolean;sheet:Sheet}>>()
 
+export function prefetchPreview(deck:Deck,index:number){
+  if(index<0||index>=deck.pages.length||deck.pages[index].hidden)return
+  const cache=previewCache.get(deck)??new Map<number,{source?:Sheet;ready:boolean;sheet:Sheet}>()
+  previewCache.set(deck,cache)
+  if(cache.has(index))return
+  try{cache.set(index,{ready:false,sheet:layout(deck,index)})}catch{}
+}
+
 export function Preview({deck,index,sheet,playable,play,onPlayEnd}:{deck:Deck;index:number;sheet?:Sheet;playable?:boolean;play?:PreviewPlayback|null;onPlayEnd?:()=>void}){
   const page=deck.pages[index]
   const ready=useFormulas(deck)

@@ -43,7 +43,7 @@ import { layout, draftPlanner } from './layout'
 import {trimFigure} from './figure-trim'
 import {reconcile,repairs} from './reconcile'
 import { PageOutline } from './PageOutline'
-import { Preview } from './Preview'
+import { Preview,prefetchPreview } from './Preview'
 import { downloadSource,newDraft, readProject, courseFolders, attachImages, download, picture } from './actions'
 import {pageHeaders} from './design'
 import {frontKinds} from './defense'
@@ -460,6 +460,10 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
   },[idx,draft.pages.length])
   const {sections,results}=useMemo(()=>planner(draft,idx,false,visiblePages),[planner,draft,idx,epoch,mathReady,visiblePages])
   const audit=results[idx].sheet!
+  useEffect(()=>{
+    prefetchPreview(draft,idx-1)
+    prefetchPreview(draft,idx+1)
+  },[draft,idx,mathReady])
   const otherErrors=results.flatMap(({sheet,pending},index)=>pending||index===idx?[]:
     (sheet?.errors??[]).filter(error=>!redundantNotice(error)).map(error=>({id:draft.pages[index].id,index,error})))
   const shownErrors=audit.errors.filter(error=>!redundantNotice(error))
