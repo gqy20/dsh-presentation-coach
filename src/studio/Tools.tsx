@@ -33,6 +33,7 @@ const glyph = {
   link:'M9 15l6-6m-4-2 2-2a4.25 4.25 0 1 1 6 6l-2 2m-4 4-2 2a4.25 4.25 0 1 1-6-6l2-2',
   slide:'M3 4h18v16H3zM3 9h18M10 9v11',
   check:'m5 12 4 4L19 6',
+  pin:'M8 3h8l1 5 3 3v2h-6v8l-2-2-2 2v-8H4v-2l3-3 1-5Z',
 }
 export function Icon({name,size=16}:{name:keyof typeof glyph;size?:number}){
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"

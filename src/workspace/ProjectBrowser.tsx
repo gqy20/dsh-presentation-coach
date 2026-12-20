@@ -3,6 +3,7 @@ import {getCover,getProject,projects} from '../studio/library'
 import {Preview} from '../studio/Preview'
 import type {Deck} from '../studio/model'
 import {Examples,Presentation,copyProject} from './Examples'
+import {Icon} from '../studio/Tools'
 import {compactDate} from './display'
 
 type Entry=Awaited<ReturnType<typeof projects>>[number]
@@ -39,11 +40,11 @@ function ProjectCard({item,pinned,pin,open,disabled,action}:{
       <strong title={name}>{name}</strong>
       <small>{pinned?'已置顶 · ':''}{cover&&cover.pages.length+' 页 · '}{compactDate(item.date)}</small>
     </button>
-    <div className="example-actions">
-      <button disabled={disabled} onClick={()=>action(false)}>放映</button>
-      <button disabled={disabled} onClick={()=>action(true)}>复制</button>
-      <button disabled={disabled} onClick={()=>open(item.id,true)}>重命名</button>
-      <button aria-pressed={pinned} onClick={pin}>{pinned?'取消置顶':'置顶'}</button>
+    <div className="example-actions" aria-label="项目操作">
+      <button className="project-action" aria-label="放映" title="放映" disabled={disabled} onClick={()=>action(false)}><Icon name="play"/></button>
+      <button className="project-action" aria-label="复制" title="复制" disabled={disabled} onClick={()=>action(true)}><Icon name="copy"/></button>
+      <button className="project-action" aria-label="重命名" title="重命名" disabled={disabled} onClick={()=>open(item.id,true)}><Icon name="edit"/></button>
+      <button className="project-action" aria-label={pinned?'取消置顶':'置顶'} title={pinned?'取消置顶':'置顶'} aria-pressed={pinned} onClick={pin}><Icon name="pin"/></button>
     </div>
   </article>
 }

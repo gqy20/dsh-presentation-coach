@@ -109,7 +109,6 @@
   .draft-welcome .draft-entry-actions .draft-new:hover {background:#236153}
   .draft-welcome .draft-entry-actions .draft-import-menu>button {width:auto;padding:0 8px}
   .project-more {border-top:1px solid var(--stroke);padding:12px 0}
-  .project-more summary {cursor:pointer;padding:6px;color:var(--subtle)}
   .project-more>button {width:100%}
   .project-more>button small {overflow:hidden;text-overflow:ellipsis}
 
@@ -382,7 +381,7 @@
   .draft-native.expanded .coach-splitter {display:none}
   .draft-native.expanded .draft-side {grid-column:3;grid-row:1}
   .draft-native.expanded .draft-main {padding-bottom:0;container-type:size;overflow:auto}
-  .draft-native.expanded .draft-main>* {max-width:calc((100cqh - 44px)*16 / 9)}
+  .draft-native.expanded .draft-main>* {max-width:max(408px,calc((100cqh - 44px)*16 / 9))}
   .draft-native.expanded .draft-stage {margin-block:auto}
   .draft-native.expanded .draft-side {
     overflow-y:auto;overscroll-behavior:contain;background:white;padding-top:0;
@@ -449,6 +448,7 @@
 @scope ([data-presentation-coach] .draft-studio) {
   .draft-entry-actions {display:flex;align-items:center;gap:2px}
   .draft-project-home {border:0;background:transparent;color:var(--subtle);padding-inline:4px}
+  .draft-project-home {width:30px;height:30px;padding:0;justify-content:center}
   .draft-project-home:hover {background:var(--wash);color:var(--ink)}
   .draft-entry-actions>span {margin-right:auto;padding-left:10px;color:var(--subtle);font-size:12px}
   .draft-pop .draft-entry-actions button {width:30px;height:30px;padding:0;justify-content:center;color:#435c53}

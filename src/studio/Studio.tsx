@@ -286,18 +286,18 @@ export function Studio(props:Props){
         const directory=await openDirectory(root)
         await create(directory.deck,undefined,false,directory)
       }catch(error){if(!(error instanceof DOMException&&error.name==='AbortError'))throw error}
-    },'打开双向同步目录')}><Icon name="file"/>打开源稿目录<small>MD 同步 / JSON 恢复副本</small></button>
+    },'打开双向同步目录')}><Icon name="file"/>打开源稿目录<small>MD/JSON 同步</small></button>
     <button title="打开为独立项目，制作期间自动读取文件改动" onClick={()=>void run(async()=>{
       try{const source=await chooseSource();await create(source.deck,source)}
       catch(e){if(!(e instanceof DOMException && e.name==='AbortError'))throw e}
-    },'关联 Markdown')}><Icon name="link"/>关联 Markdown<small>只读同步</small></button>
+    },'关联 Markdown')}><Icon name="link"/>关联 Markdown<small>只读</small></button>
     {props.current&&!props.link&&<button title="只提取已识别的文字和备注，图片、样式与动画不会复制"
       onClick={()=>void run(()=>create(props.current!))}>从课件提取文字</button>}
   </>
   const [projectQuery,setProjectQuery]=useState('')
   const picker=<div className="draft-picker">
     <div className="draft-entry-actions">
-      {selected&&recent&&<button className="draft-project-home" aria-label="返回项目列表" title="返回项目列表" onClick={()=>setSelected(undefined)}><Icon name="folderIn" size={17}/>项目列表</button>}
+      {selected&&recent&&<button className="draft-project-home" aria-label="返回项目列表" title="项目列表" onClick={()=>setSelected(undefined)}><Icon name="folderIn" size={17}/></button>}
       {!selected&&<h1>{recent?'我的汇报':'PPT 演讲搭子'}</h1>}
       <button className="draft-new" aria-label="新建项目" data-tip="新建项目" onClick={()=>chooseTemplate(true)}><Icon name="add" size={18}/>{!selected&&'新建汇报'}</button>
       {selected?imports:<ToolbarMenu importing="text" disabled={busy} label="导入" tip="导入为独立项目">{imports}</ToolbarMenu>}
@@ -319,9 +319,9 @@ export function Studio(props:Props){
       </div>
     </section>}
     {!selected&&<ProjectBrowser list={list} edit={(id,rename)=>{renameProject(rename?id:undefined);openProject(id)}} loading={busy}/>}
-    {selected?sourceActions:<details className="project-more"><summary>更多操作</summary>
+    {selected?sourceActions:<div className="project-more">
       <MultiExport list={list}/>{sourceActions}
-    </details>}
+    </div>}
   </div>
   function drop(event:React.DragEvent){
     event.preventDefault()

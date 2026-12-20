@@ -199,6 +199,7 @@ try{
   await p.evaluate(()=>window.openNative())
   await p.locator('.draft-native.expanded').waitFor()
   assert.equal(await p.locator('.draft-native .draft-side').isVisible(),true,'宽侧栏应自动展开右侧编辑信息')
+  assert.ok((await p.locator('.draft-native.expanded .draft-paper svg').boundingBox())?.width>0,'宽屏原生布局的中间预览不可为空')
   await p.getByRole('button',{name:'收起编辑',exact:true}).click()
   assert.equal(await p.locator('.draft-native .draft-outline-toolbar-toggle').count(),0,'侧栏模式不应显示折叠入口')
   await p.getByRole('button',{name:'编辑与版本',exact:true}).click()

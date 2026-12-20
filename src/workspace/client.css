@@ -547,6 +547,8 @@ dialog.coach-text-detail pre {max-height:55vh;overflow:auto;white-space:pre-wrap
   .home-projects .project-name small {display:block;color:#596c65;font-size:13px;margin:0;white-space:normal}
   .home-projects .example-actions {display:flex;flex-wrap:wrap;gap:2px 12px;margin-top:auto;padding-top:4px}
   .home-projects .example-actions button:hover {color:#164c41;text-decoration:underline}
+  .home-projects .example-actions .project-action {display:grid;place-items:center;width:30px;height:30px;padding:0;border-radius:50%;text-decoration:none}
+  .home-projects .example-actions .project-action:hover {background:#e6f3ec;text-decoration:none}
   @container projects (width < 850px){.home-projects{grid-template-columns:repeat(2,minmax(0,1fr))}}
   @container projects (width < 500px){
     .home-projects {grid-template-columns:minmax(0,1fr);gap:14px}
