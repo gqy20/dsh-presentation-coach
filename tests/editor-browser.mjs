@@ -216,6 +216,7 @@ try{
   assert.equal(await p.locator('.draft-native .draft-side').isVisible(),false,'收起全屏后右侧编辑区应自动收缩')
   await p.setViewportSize({width:1400,height:800})
   await p.locator('.draft-native.expanded').waitFor()
+  await p.getByRole('button',{name:'收起编辑',exact:true}).waitFor()
   await p.getByRole('button',{name:'收起编辑',exact:true}).click()
   assert.equal(await p.locator('.draft-native .draft-outline-toolbar-toggle').count(),0,'侧栏模式不应显示折叠入口')
   await p.getByRole('button',{name:'编辑与版本',exact:true}).click()
