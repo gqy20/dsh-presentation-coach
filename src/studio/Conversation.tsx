@@ -169,7 +169,7 @@ export function useConversation(session:Session|undefined, target:Selection,disa
   },[id,enabled,activated,disabled,revision])
   useLayoutEffect(()=>push.current?.(identity),[id,enabled,activated,disabled,revision,identity])
   const linked=enabled&&activated&&!disabled&&state==='active'
-  const hint=disabled?'关联暂停':!enabled?'关联到对话':state==='other'?'其他窗口已关联，点击断开':state==='failed'?'关联失败，点击断开后重试':linked?'解除关联。范围内的文字、讲稿与来源可供会话模型读取。':'正在关联'
+  const hint=disabled?'关联暂停':!enabled?'关联到对话':state==='other'?'已被其他窗口占用':state==='failed'?'关联失败':linked?'已关联':'关联中'
   return {anchor,linked,enabled,button:id?<button className="draft-binding" aria-pressed={linked}
     aria-label={linked?'解除页面关联':enabled?'切换页面关联':'关联对话'}
     data-tip={hint} aria-description={hint} data-link-state={enabled&&!disabled?state:'idle'}

@@ -12,7 +12,7 @@ type Timeline={
 }
 
 export function usageFromTimeline(state:unknown,updatedAt=Date.now()):UsageResponse{
-  if(!state||typeof state!=='object')return {available:false,reason:'当前会话暂无用量数据'}
+  if(!state||typeof state!=='object')return {available:false,reason:'暂无用量数据'}
   const value=state as Timeline,requests=value.requests??[]
   const cacheRead=requests.reduce((sum,row)=>sum+(typeof row.cacheRead==='number'?row.cacheRead:0),0)
   const output=typeof value.generatedAnswerTokens==='number'?value.generatedAnswerTokens:

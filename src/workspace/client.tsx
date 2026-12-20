@@ -145,7 +145,7 @@ function PageNotes({ lines, all, decide, jump, initial, page, researching, flip,
       <section id="coach-research" role="tabpanel" aria-labelledby="coach-research-tab" hidden={traceOpen || tab !== 'research'} tabIndex={0}>
         {line?.error ? <p className="analysis-error">{line.error}</p> : line?.result ? <>
           <Findings line={line} flip={flip}/>
-        </> : <p className="muted" role="status">{researchState === 'pending' ? '研读中…' : '暂无研读'}</p>}
+        </> : <p className="muted" role="status">{researchState === 'pending' ? '研读中' : '暂无研读'}</p>}
       </section>
     </article>
   </aside>

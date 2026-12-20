@@ -41,7 +41,7 @@ export function useStudioExport(state:DraftState,planner:ReturnType<typeof draft
     const finish=startMetric('export.'+format,p.id,draft)
     const stats:Record<string,string|number|boolean>={revision:queue.base,traceId}
     try{
-      if(!draft.name.trim())throw Error('请填写项目名')
+      if(!draft.name.trim())throw Error('项目名缺失 · 填写项目名')
       const start=performance.now()
       await prepareFormulas(draft)
       const full=planner(draft,idx,true)

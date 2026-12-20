@@ -33,7 +33,7 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
   }
   function block(value:string,x:number,y:number,w:number,size:number,limit:number,color=ink,bold=false){
     const rows=wrap(value,w-size*.85,size)
-    if(rows.length>limit)invalid('文字超出版面，请精简或拆页','TEXT_OVERFLOW',value===p.title?'title':'body')
+    if(rows.length>limit)invalid('文字溢出 · 精简或拆页','TEXT_OVERFLOW',value===p.title?'title':'body')
     rows.slice(0,limit).forEach((r,i)=>label(r,x,y+i*Math.round(size*1.38),w,size,color,bold))
     return Math.min(rows.length,limit)*Math.round(size*1.38)
   }
@@ -53,7 +53,7 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
   const body=lines(p)
   const page=String(index+1).padStart(2,'0')
   if(!sectionPattern.test(section))errors.push('请填写有效的章.节编号，如 2.3')
-  if(!p.title.trim()&&!(paper&&p.course?.kind==='figure-only'||p.layout==='figure'&&p.picture&&!body.length))invalid('请填写标题','REQUIRED_FIELD','title')
+  if(!p.title.trim()&&!(paper&&p.course?.kind==='figure-only'||p.layout==='figure'&&p.picture&&!body.length))invalid('标题缺失 · 填写标题','REQUIRED_FIELD','title')
   if(!Number.isInteger(p.seconds)||p.seconds<1||p.seconds>3600)errors.push('预计时长应在 1 至 3600 秒之间')
   if(p.notes.trim() && noteSeconds(p)>p.seconds)warnings.push('讲稿预计超时 '+(noteSeconds(p)-p.seconds)+' 秒')
   if(p.picture && !academic && p.layout!=='figure'&&!(p.layout==='course'&&['poster','plate'].includes(p.course?.kind??'')))warnings.push('此版式不会导出配图')
@@ -70,7 +70,7 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
       const special=kind==='defense-columns'||kind==='defense-feasibility'
       if(special){
         const title=defenseTitle(deck,p,section)
-        if(title.overflow)errors.push('标题过长，请精简')
+        if(title.overflow)errors.push('标题超出区域 · 精简标题')
         title.draw(items)
       }else drawAcademic(deck,p,items,errors,warnings,math,section)
     }
@@ -91,7 +91,7 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
   }else{
     if(deck.theme==='academic'){
       const title=academicTitle(p.title)
-      if(title.overflow)invalid('标题过长，请精简','TEXT_OVERFLOW','title')
+        if(title.overflow)invalid('标题超出区域 · 精简标题','TEXT_OVERFLOW','title')
       title.draw(items)
     }else{
       rect(68,59,9,50,accent)
@@ -99,7 +99,7 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
       label(section,100,55,numberWidth,standard.title,accent,true)
       block(p.title||'填写页面标题',100+numberWidth,55,1110-numberWidth,standard.title,2,ink,true)
     }
-    if(!body.length && !p.vectors?.length && p.layout!=='figure')invalid('请填写正文','REQUIRED_FIELD','body')
+    if(!body.length && !p.vectors?.length && p.layout!=='figure')invalid('正文缺失 · 填写正文','REQUIRED_FIELD','body')
     if(p.layout==='compare'){
       if(body.length!==2)invalid('对照版式需要两行正文，分别对应左右栏','COMPARE_ROWS','body')
       for(let i=0;i<2;i++){
@@ -113,7 +113,7 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
         const size=p.textSize?p.textSize/.75:30,pitch=Math.round(size*1.38)
         const rows=richLines((pair?.[2]??val).trim(),484-size*.85,size)
         const limit=Math.floor(250/pitch)
-        if(rows.length>limit)invalid('对照栏文字超出版面，请精简或拆页','TEXT_OVERFLOW','body')
+        if(rows.length>limit)invalid('对照栏文字溢出 · 精简或拆页','TEXT_OVERFLOW','body')
         rows.slice(0,limit).forEach((row,index)=>label(row.value,x+37,302+index*pitch,484,size,deck.theme==='academic'?paperStyle.ink:ink,false,row.runs))
       }
     }else{
@@ -258,7 +258,7 @@ export function createPlanner(){
   }
 }
 export function problems(deck:Deck,sheets?:Sheet[]) {
-  if(!deck.name.trim())return ['请填写项目名']
+  if(!deck.name.trim())return ['项目名缺失 · 填写项目名']
   if(!deck.pages.length)return ['至少保留一页']
   return deck.pages.flatMap((_,index)=>{
     const sheet=sheets?.[index]??layout(deck,index)

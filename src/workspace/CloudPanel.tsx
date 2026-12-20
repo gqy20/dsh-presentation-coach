@@ -54,7 +54,7 @@ export function useCloudSync(locked:boolean,warn:(message:string)=>void){
         const {path}=await api('project-disk',{action:'settings'})
         if(!alive)return
         const result=await sync(path,s)
-        if(result.conflicts.length)warn('有文件在两台设备上都改过，请在存储与同步中查看')
+        if(result.conflicts.length)warn('同步冲突 · 在存储与同步中处理')
       }catch(e){if(alive)warn(e instanceof Error?e.message:'坚果云同步失败')}
     }
     const timer=setInterval(run,300000)

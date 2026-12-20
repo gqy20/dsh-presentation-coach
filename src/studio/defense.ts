@@ -19,7 +19,7 @@ export function drawDefense(deck:Deck,page:Page,section:string,items:Element[],e
     const requested=size
     let rows=lines(size)
     while(rows.length*size*1.32>h&&size>19)rows=lines(--size)
-    if(rows.length*size*1.32>h)errors.push('答辩文字超出区域，请精简「'+value.slice(0,12)+'」')
+    if(rows.length*size*1.32>h)errors.push('答辩文字溢出 · 精简「'+value.slice(0,12)+'」')
     if(size<requested)warnings.push('「'+value.slice(0,12)+'」已从 '+Math.round(requested*.75)+' pt 缩至 '+(size*.75).toFixed(1)+' pt')
     const top=y+(h-rows.length*size*1.32)/2
     rows.forEach(({value,runs},i)=>items.push({kind:'text',role,requestedPt:pt(requested),value,runs,x,y:top+size*1.32*i,w,h:size*1.32,size,color:c,bold,align:center==='right'?'right':center?'center':undefined}))
@@ -27,7 +27,7 @@ export function drawDefense(deck:Deck,page:Page,section:string,items:Element[],e
   function image(ref:string|undefined,x:number,y:number,w:number,h:number){
     if(!ref)return
     const pic=deck.assets?.[ref]
-    if(!pic){errors.push('请补齐答辩配图');return}
+    if(!pic){errors.push('配图缺失 · 添加答辩图片');return}
     const width=Math.min(w,h*pic.ratio),height=width/pic.ratio
     items.push({kind:'image',usage:ref===brand?.logo?'logo':ref===brand?.background?'background':'illustration',data:pic.data,asset:ref,x:x+(w-width)/2,y:y+(h-height)/2,w:width,h:height})
   }

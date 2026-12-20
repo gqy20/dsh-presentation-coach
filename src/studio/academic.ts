@@ -74,15 +74,15 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
   const sourceSize=runs?14/.75:18
   const reserve=source?Math.min(runs?460:360,Math.ceil(units(source)*sourceSize)+36):0
   const title=defense&&!cover&&kind!=='paper-header'?defenseTitle(deck,page,section):academicTitle(page.title,cover,(deck.design?.numbering??!!page.section)&&!cover&&kind!=='paper-header'&&!/^(参考文献|致谢|目录|references|thanks)$/i.test(page.title.trim())&&page.title.trim()?section:'',defense&&deck.design?.brand?.logo?260:reserve,defense?accent:ink)
-  if(title.overflow)errors.push('标题过长，请精简')
+  if(title.overflow)errors.push('标题超出区域 · 精简标题')
   function text(value:string,x:number,y:number,w:number,size:number,color:string,bold=false,center=false,role?:string,measuredWidth?:number){
-    if((measuredWidth??units(value)*size)>w)errors.push('单行文字过长，请分行或精简')
+    if((measuredWidth??units(value)*size)>w)errors.push('单行文字过长 · 分行或精简')
     items.push({kind:'text',role,value,x,y,w,h:size*1.32,size,color,bold,align:center?'center':undefined})
   }
   let top=title.height?46+title.height:26
   if(source){
     const rows=wrap(source,reserve-32,sourceSize)
-    if(rows.length>2)errors.push('页眉来源超过两行，请缩短来源或关闭页眉来源')
+    if(rows.length>2)errors.push('页眉来源过长 · 缩短来源或关闭页眉来源')
     let cursor=0
     rows.slice(0,2).forEach((value,i)=>{
       const start=source.indexOf(value,cursor)
@@ -113,7 +113,7 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
   if(takeaway){
     const size=22/.75
     const rows=richLines(takeaway,width-24,size)
-    if(rows.length>2)errors.push('核心结论超过两行，请精简')
+    if(rows.length>2)errors.push('核心结论过长 · 精简结论')
     const start=bottom-rows.length*size*1.4
     rows.forEach((row,i)=>{
       text(row.value,left,start+i*size*1.4,width,size,ink,!row.runs?.some(run=>run.bold),true)
@@ -126,7 +126,7 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
   const refs=page.layout==='course'?page.course!.images.filter(item=>item.role==='figure'):[]
   const figures=refs.map(item=>({frame:item as Frame,picture:Object.hasOwn(deck.assets??{},item.ref)?deck.assets![item.ref]:undefined}))
   if(!refs.length&&page.picture)figures.push({frame:{},picture:page.picture})
-  if(only&&(body.length||takeaway))errors.push('纯图片页请清空正文，或切换到大图解读')
+  if(only&&(body.length||takeaway))errors.push('纯图片页含正文 · 清空正文或切换版式')
   const focus=kind==='figure-focus'
   const header=kind==='paper-header'
   const direction=kind==='figure-top'?deck.design?.direction??'top':kind.slice(7)
@@ -158,9 +158,9 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
   let textLeft=columnStart
   const max=pairSide?2:header?1:kind==='figure-grid'?6:kind==='figure-pair'?2:kind.startsWith('figure-')?1:0
   if(max&&(!figures.length||figures.length>max||kind==='figure-pair'&&figures.length!==2))
-    errors.push(max===6?'实验图组需要 1 至 6 张图':'此版式需要 '+max+' 张图')
-  if(!max&&figures.length)warnings.push('此版式不显示配图')
-  if(!max&&!table&&!cover&&!body.length)errors.push('请填写正文')
+    errors.push(max===6?'实验图组需要 1–6 张图':'此版式需要 '+max+' 张图')
+  if(!max&&figures.length)warnings.push('当前版式不显示配图')
+  if(!max&&!table&&!cover&&!body.length)errors.push('正文缺失 · 填写正文')
   const grouped=side&&body.some(line=>line.startsWith('### '))
   const size=page.textSize?page.textSize/.75:!cover&&deck.design?.scale?.body?px(scale.body):cover?paperStyle.coverBody:side?32:max?22/.75:table?paperStyle.figureBody:paperStyle.body
   const gap=(page.paragraphGap??(max?paperStyle.figureGap:paperStyle.gap))/.75
@@ -194,7 +194,7 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
       return {x:320+side*640-span/2,w:Math.min(col,box)}
     })
     const used=rows.reduce((sum,r)=>sum+r.space+r.height,0)
-    if(used>bottom-top){errors.push('讨论内容过长，请精简两栏文字');return}
+    if(used>bottom-top){errors.push('讨论内容过长 · 精简两栏文字');return}
     let y=top+(bottom-top-used)/2
     rows.forEach(({columns,pt,w,space,height},index)=>{
       y+=space
@@ -234,7 +234,7 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
     const h=Math.max(...[1,3].map(i=>richLines(body[i].slice(4),col-12,headingSize).length*headingSize*1.48))
     const contentHeight=h+16+Math.max(...[2,4].map(i=>richLines(body[i],col-12,size).length*size*1.48))
     const space=(footTop-leadEnd-contentHeight)/2
-    if(space<24){errors.push('讨论内容过长，请精简两栏文字');return}
+    if(space<24){errors.push('讨论内容过长 · 精简两栏文字');return}
     const y=leadEnd+space
     items.push({kind:'rect',x:640,y,w:2,h:contentHeight,color:paperStyle.tableLine})
     for(const i of [1,3]){
@@ -250,7 +250,7 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
     const lead=body.shift()!.replace(/^### /,'')
     const heading=richLines(lead,width-52,32)
     const height=heading.length*44+32
-    if(top+height>bottom)errors.push('研究问题过长，请精简')
+    if(top+height>bottom)errors.push('研究问题过长 · 精简问题')
     items.push({kind:'rect',x:left,y:top,w:width,h:height,color:palettes[deck.theme][1]})
     heading.forEach((row,index)=>{
       text(row.value,left+24,top+16+index*44,width-48,32,accent,true)
@@ -370,7 +370,7 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
   const available=side?bottom-top:header?titleTop-top-20:bodyTop-top-(body.length?figureGap:0)
   if(table){
     const {table:rows,alignments}=blocks(page.body)
-    if(!rows.length){errors.push('请填写 Markdown 表格');return}
+    if(!rows.length){errors.push('表格缺失 · 填写 Markdown 表格');return}
     const options={...deck.design?.table,...page.table}
     const design={...deck.design,table:options,latinFont:page.latinFont??deck.design?.latinFont,
       latinScale:page.latinScale??deck.design?.latinScale,codeFont:page.codeFont??deck.design?.codeFont}
@@ -414,9 +414,9 @@ export function drawAcademic(deck:Deck,page:Page,items:Element[],errors:string[]
     const area=pair&&index===0?bottom-top:cellHeight
     const imageHeight=area-(split&&!pair?0:captionRows?captionHeight+captionGap:0)
     if(imageHeight<110||captionRows>(pairSide?6:3)||split&&!pair&&captionHeight>height+figureGap-10){
-      errors.push('图文空间不足，请精简图注、正文或拆页');return
+      errors.push('图文空间不足 · 精简图注、正文或拆页');return
     }
-    if(!picture){errors.push('第 '+(index+1)+' 张配图缺失，请补图');return}
+    if(!picture){errors.push('第 '+(index+1)+' 张配图缺失 · 添加图片');return}
     const x=pair&&index?left+columnWidth+paperStyle.columnGap:imageLeft+(index%columns)*(cellWidth+paperStyle.columnGap),y=top+Math.floor(index/columns)*(cellHeight+paperStyle.rowGap)
     const size=100/(frame.zoom??(focus&&index===1?200:100))
     const sizeY=frame.zoomY?100/frame.zoomY:size

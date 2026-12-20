@@ -41,7 +41,7 @@ export function drawDiagram(deck:Deck,page:Page,items:Element[],errors:string[],
   function label(value:string,b:Box,font:number,fill:string,bold=false,role='body',left=false){
     const rows=value.split('\n').flatMap(v=>wrap(v,b.w-6,font))
     const pitch=font*1.32
-    if(rows.length*pitch>b.h+.5)errors.push('流程文字空间不足，请精简或拆分「'+value.slice(0,14)+'」')
+    if(rows.length*pitch>b.h+.5)errors.push('流程文字空间不足 · 精简或拆分「'+value.slice(0,14)+'」')
     rows.forEach((value,i)=>items.push({...b,kind:'text',role,value,y:b.y+(b.h-rows.length*pitch)/2+i*pitch,h:pitch,
       color:fill,bold,size:font,align:left?undefined:'center'}))
   }

@@ -29,7 +29,7 @@ test('正式 sessionProjections.stateOf 读取当前会话并拒绝旧 get 兼�
 
 test('宿主缺少 dsh-context 或会话数据时返回可解释状态',()=>{
   assert.deepEqual(readUsage(undefined,'session'),{available:false,reason:'宿主未提供 dsh-context 用量服务'})
-  assert.deepEqual(readUsage({stateOf:()=>undefined},'session'),{available:false,reason:'当前会话暂无用量数据'})
+  assert.deepEqual(readUsage({stateOf:()=>undefined},'session'),{available:false,reason:'暂无用量数据'})
 })
 
 test('本机 DSH 安装的 dsh-context 暴露正式投影契约',async t=>{

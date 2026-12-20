@@ -79,7 +79,7 @@ type Props={
 }
 // These are already visible as field placeholders; keep them for export blocking,
 // but do not repeat them under the preview.
-function redundantNotice(text:string){return /(^| · )(请填写标题|请填写正文|请填写项目名)$/.test(text)}
+function redundantNotice(text:string){return /(^| · )(标题缺失 · 填写标题|正文缺失 · 填写正文|项目名缺失 · 填写项目名)$/.test(text)}
 function ReplaceImage({pick}:{pick:(file:File)=>void}){
   const input=useRef<HTMLInputElement>(null)
   return <>
@@ -303,8 +303,8 @@ export function Studio(props:Props){
       {selected?imports:<ToolbarMenu importing="text" disabled={busy} label="导入" tip="导入为独立项目">{imports}</ToolbarMenu>}
       {!selected&&settings}
     </div>
-    {selected&&recent&&<section className="draft-project-switch" aria-label="切换项目">
-      <label className="draft-project-search"><span>切换项目</span>
+    {selected&&recent&&<section className="draft-project-switch" aria-label="项目列表">
+      <label className="draft-project-search">
         <input aria-label="搜索项目" placeholder="搜索项目" value={projectQuery} onChange={event=>setProjectQuery(event.currentTarget.value)}/>
       </label>
       <div className="draft-project-list" role="listbox" aria-label="项目列表">
@@ -317,7 +317,6 @@ export function Studio(props:Props){
         })}
         {!list.some(it=>!projectQuery.trim()||it.name.toLocaleLowerCase().includes(projectQuery.trim().toLocaleLowerCase()))&&<p className="draft-project-empty">没有匹配的项目</p>}
       </div>
-      <div className="draft-project-hint">点击项目名称即可切换</div>
     </section>}
     {!selected&&<ProjectBrowser list={list} edit={(id,rename)=>{renameProject(rename?id:undefined);openProject(id)}} loading={busy}/>}
     {selected?sourceActions:<details className="project-more"><summary>更多操作</summary>
@@ -446,12 +445,16 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
   const autoNow=useRef(autoApply)
   autoNow.current=autoApply
   const [epoch,refresh]=useState(0)
-  const [visiblePages,setVisiblePages]=useState<Set<number>>(()=>new Set(Array.from({length:Math.min(8,draft.pages.length)},(_,i)=>i)))
+  const outlineWindow=(index:number)=>{
+    const count=Math.min(8,draft.pages.length)
+    const start=Math.max(0,Math.min(index-2,draft.pages.length-count))
+    return Array.from({length:count},(_,offset)=>start+offset)
+  }
+  const [visiblePages,setVisiblePages]=useState<Set<number>>(()=>new Set(outlineWindow(idx)))
   useEffect(()=>{
     setVisiblePages(previous=>{
       const next=new Set(previous)
-      for(let i=0;i<Math.min(8,draft.pages.length);i++)next.add(i)
-      next.add(idx)
+      for(const i of outlineWindow(idx))next.add(i)
       return next.size===previous.size?previous:next
     })
   },[idx,draft.pages.length])
@@ -522,6 +525,22 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
         requestAnimationFrame(()=>binding.anchor.current?.querySelector<SVGSVGElement>('.draft-select')?.focus({preventScroll:true}))}},
     session,report,autoApply,feedbackEnabled,busy,tab,idx,sections,grant,scopeNow,proposal,preview,output,saveNative
   })
+  const autoExpanded=useRef(false)
+  useEffect(()=>{
+    if(!session)return
+    const root=binding.anchor.current
+    if(!root)return
+    const expandWide=()=>{
+      if(!autoExpanded.current&&root.clientWidth>=1200){
+        autoExpanded.current=true
+        expand(true)
+      }
+    }
+    const observer=new ResizeObserver(expandWide)
+    observer.observe(root)
+    expandWide()
+    return ()=>observer.disconnect()
+  },[session,binding.anchor])
   const {adopt,disconnect,saveAsFolder,bindSource,retry}=useFolderSync(state,!!(busy||proposal||exporting),followEdit)
   function reportRepair(deck:Deck){
     const stats=repairs.get(deck)
@@ -721,7 +740,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
     },'保存会话改稿',true)
   }
   async function play(){
-    if(!draft.name.trim())throw Error('请填写项目名')
+    if(!draft.name.trim())throw Error('项目名缺失 · 填写项目名')
     await prepareFormulas(draft)
     if(current.current!==p)throw Error('项目已变化，请重新试讲')
     const audit=layout(draft,idx)
@@ -789,7 +808,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
         placeholder="项目名" maxLength={120} value={draft.name} onChange={e=>edit({name:e.target.value})}/>
       <span className="draft-state" role="status" aria-label={saveStatus} title={applied||saveStatus}
         data-applied={!!applied&&saveStatus==='已保存'}>
-        {saveStatus==='保存中…'?<i className="draft-saving" aria-hidden="true"/>:
+        {saveStatus==='保存中'?<i className="draft-saving" aria-hidden="true"/>:
           saveStatus==='未保存'?<Icon name="warning"/>:null}
       </span>
         <fieldset className="draft-tools" disabled={busy}>
@@ -982,7 +1001,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
           </div>
         </div>
         </div>
-        {(!session||!expanded)&&notesField}
+        {notesField}
         {shownErrors.length>0&&<p role="alert">{shownErrors.join(' · ')}</p>}
         {audit.warnings.length>0&&<small className="draft-warning">{audit.warnings.join(' · ')}</small>}
         {!!otherErrors.length&&<select className="draft-issues" aria-label="跳转到排版问题" value="" onChange={event=>go(event.target.value)}>
@@ -1147,7 +1166,6 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
           </div>
           {page.imageRef && !page.picture&&<small>原稿配图 {page.imageRef.split('/').pop()}。请用图文版式补图。</small>}
           {page.layout==='compare'&&page.body.trim()&&!page.body.includes('：')&&<small>用「标签：内容」设置栏标题。</small>}
-          {session&&expanded&&notesField}
           <div className="draft-row">音视频
             <InputFile label="插入音视频" accept=".mp4,.mp3" onPick={files=>void run(async()=>{
               const pic=await readClip(files[0])
@@ -1205,7 +1223,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
         retry={!conflict&&saveError&&saveStatus==='未保存'?()=>void run(()=>flush(p),'重试保存'):undefined}/>
     </div>
     {folderName&&<div className="draft-source" aria-label="源稿目录" data-attention={!!(incoming||syncError)}>
-      <span role="status" title={sourceDiff?.details.join('；')||[folderName,branch].filter(Boolean).join(' · ')}><Icon name={incoming||syncError?'warning':'reflow'} size={14}/>{incoming?(!directory.current?'源稿与当前项目不同':directory.current.deck!==draft?'本地和源稿都有修改':'源稿删除了页面'):syncError?'仅本机保存 · '+syncError:pendingSave?'同步中':managed?'已写入目录':'双向同步'}{sourceDiff&&' · '+sourceDiff.summary}</span>
+      <span role="status" title={sourceDiff?.details.join('；')||[folderName,branch].filter(Boolean).join(' · ')}><Icon name={incoming||syncError?'warning':'reflow'} size={14}/>{incoming?(!directory.current?'源稿有更新':directory.current.deck!==draft?'存在同步冲突':'源稿已删除页面'):syncError?'本机保存失败 · '+syncError:pendingSave?'同步中':managed?'已同步':'双向同步'}{sourceDiff&&' · '+sourceDiff.summary}</span>
       {managed&&!incoming&&<button title={folderName} onClick={()=>void run(async()=>{await navigator.clipboard.writeText(folderName)},'复制项目路径')}>复制路径</button>}
       {incoming?<button disabled={busy||pendingSave||!!proposal} onClick={()=>void run(async()=>{
         const latest=await openDirectory(incoming.root,incoming,true)

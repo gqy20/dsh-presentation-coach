@@ -89,7 +89,7 @@ export function compose(deck:Deck,index:number,items:Element[],errors:string[]){
     if(item.kind==='text'){
       if(style.size&&!style.h)item.h=item.size*1.32
       if(item.runs)item.runs=item.runs.map(run=>({...run,...(style.size&&{size:style.size}),...(style.color&&{color:style.color}),...(style.bold!==undefined&&{bold:style.bold})}))
-      if(units(item.value)*item.size>item.w+item.size||item.y+item.h>721||item.h<item.size)errors.push('调整后文字超出版面')
+      if(units(item.value)*item.size>item.w+item.size||item.y+item.h>721||item.h<item.size)errors.push('调整后文字溢出 · 缩小字号或拆页')
     }
   }
   const stale=Object.keys(page.adjustments??{}).filter(id=>!aliases.has(id)&&!items.some(item=>item.id===id))

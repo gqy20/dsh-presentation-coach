@@ -26,7 +26,7 @@ export async function projectFiles(deck:Deck){
   if(!deck.name.trim()||/[\r\n]/.test(deck.name)||deck.pages.some(page=>/[\r\n]/.test(page.source)))throw Error('请检查项目名和单行来源')
   const files=new Map<string,string>()
   async function include(pic?:Picture){
-    if(!pic)throw Error('缺少源稿素材，请补齐后再保存')
+    if(!pic)throw Error('源稿素材缺失 · 补齐后再保存')
     const ext=pic.data.startsWith('data:image/svg+xml')?'svg':pic.data.startsWith('data:video/')?'mp4':pic.data.startsWith('data:audio/')?'mp3':pic.data.startsWith('data:image/gif')?'gif':pic.data.startsWith('data:image/png')?'png':'jpg'
     const path='assets/'+await assetId(pic)+'.'+ext
     files.set(path,pic.data)
@@ -36,7 +36,7 @@ export async function projectFiles(deck:Deck){
     const course=page.course&&{...page.course,images:await Promise.all(page.course.images.map(async item=>({...item,ref:await include(deck.assets?.[item.ref])})))}
     const clip=page.clip&&await include(deck.assets?.[page.clip])
     const imageRef=page.picture?await include(page.picture):page.imageRef
-    if(imageRef&&!page.picture)throw Error('请补齐原稿配图')
+    if(imageRef&&!page.picture)throw Error('原稿配图缺失 · 添加图片')
     const vectors=page.vectors&&await Promise.all(page.vectors.map(async item=>({...item,ref:await include(deck.assets?.[item.ref])})))
     return {...page,course,clip,imageRef,vectors}
   }))

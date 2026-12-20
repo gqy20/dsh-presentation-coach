@@ -53,6 +53,8 @@ try{
      await p.getByRole('button',{name:'切换项目'}).waitFor()
      await p.getByRole('button',{name:'切换项目'}).click()
      assert.equal(await p.locator('select[aria-label="切换项目"]').count(),0,'项目切换不应使用原生下拉框')
+     assert.equal(await p.getByText('点击项目名称即可切换',{exact:true}).count(),0,'项目列表不应显示重复操作说明')
+     assert.equal(await p.locator('.draft-project-search > span').count(),0,'项目列表不应重复显示切换标题')
      await p.getByRole('textbox',{name:'搜索项目'}).fill('汇报 20')
      assert.equal(await p.locator('.draft-project-list [role="option"]').count(),1,'项目搜索应过滤列表')
      await p.locator('.draft-project-list [role="option"]').click()

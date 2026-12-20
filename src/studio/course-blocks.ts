@@ -81,5 +81,5 @@ export function tableNode(rows:string[][],box:{x:number;y:number;w:number;h:numb
     const used=height+extra*rows.length
     return {kind:'table',three:false,...box,y:box.y+(box.h-used)/2,h:used,widths,heights,cells,line}
   }
-  errors.push('表格超出版面，请精简或拆页')
+  errors.push('表格溢出 · 精简或拆页')
 }

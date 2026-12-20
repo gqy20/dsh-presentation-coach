@@ -25,17 +25,17 @@ export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],er
     return image&&deck.assets?.[image.ref]
   }
   const missing=images.filter(item=>!deck.assets?.[item.ref]&&!(item.role==='figure'&&page.picture&&item===refs('figure')[0]))
-  if(missing.length)warnings.push('未加载 '+missing.length+' 张素材，如 '+missing[0].ref.split('/').pop()+'，请从含共享素材的上级目录导入')
+  if(missing.length)warnings.push('素材未加载 · '+missing.length+' 张，重新打开含共享素材的上级目录')
   if(fenced)errors.push('代码块未闭合')
   const pictures=[...refs('figure'),...refs('inset')].map(item=>deck.assets?.[item.ref]).filter((item):item is Picture=>!!item)
   if(page.picture&&(kind==='plate'||kind==='poster'))pictures.splice(0,1,page.picture)
-  if(kind==='table'&&!table.length)errors.push('请用竖线分隔表格各列')
-  if(kind==='code'&&!hasCode)errors.push('请用三个反引号包围代码')
-  if(kind==='context'&&(groups.length!==2||intro.length))errors.push('记录对照需要两组三级标题和对应内容')
+  if(kind==='table'&&!table.length)errors.push('表格缺失 · 使用竖线分隔各列')
+  if(kind==='code'&&!hasCode)errors.push('代码块缺失 · 用三个反引号包围代码')
+  if(kind==='context'&&(groups.length!==2||intro.length))errors.push('记录对照需两组三级标题和对应内容')
   if(page.course?.highlight&&page.course.highlight>code.length)warnings.push('高亮行超出代码范围')
   if((kind==='branch'||kind==='cycle')&&groups.length!==6)errors.push('此流程需要六个三级标题')
   if(kind==='summary'&&groups.length!==5)errors.push('架构概览需要五个三级标题')
-  if((kind==='columns'||kind==='flow')&&groups.length<2)warnings.push('用 ### 小标题划分两组以上内容')
+  if((kind==='columns'||kind==='flow')&&groups.length<2)warnings.push('建议用 ### 小标题划分两组以上内容')
   function fit(image:Picture|undefined,area:Box,usage:Role='figure'){
     if(!image)return
     const w=Math.min(area.w,area.h*image.ratio),h=w/image.ratio
@@ -64,7 +64,7 @@ export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],er
       const height=offset
       if(height>area.h||drawn.some(node=>Math.max(units(node.value)*node.size,spanWidth(node.runs??[{text:node.value,bold:node.bold}],node.size,node))+(node.tracking??0)*node.value.length>area.w)){
         if(shrink<10)continue
-        errors.push('课程内容超出版面，请精简或拆页')
+        errors.push('课程内容溢出 · 精简或拆页')
       }
       const start=area.y+Math.max(0,(area.h-height)/2)
       for(const node of drawn)items.push({...node,y:start+node.y})
@@ -86,7 +86,7 @@ export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],er
     gallery(box(0,0,1280,full?720:628))
     return
   }
-  if(kind==='poster'||kind==='plate'&&!pictures.length&&!all.length)errors.push('请补齐原稿配图')
+  if(kind==='poster'||kind==='plate'&&!pictures.length&&!all.length)errors.push('配图缺失 · 添加原稿图片')
   if(special)fit(picture('background'),box(0,0,1280,720),'background')
   fit(picture('logo'),kind==='cover'?box(1108,47,82,40):box(1110,24,86,40),'logo')
   if(kind==='cover'){
@@ -147,7 +147,7 @@ export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],er
   const title=!/^\d+\.0$/.test(section)&&(page.section||!images.length)?section+'　'+page.title:page.title
   stack([headline(title,style.title,ink)],box(titleStart,17,titleEnd-titleStart,104))
   if(keyword)stack([{value:keyword,color:accent,size:24,right:true}],box(810,34,258,72))
-  if(!page.body.trim()&&!pictures.length)errors.push('请填写正文')
+  if(!page.body.trim()&&!pictures.length)errors.push('正文缺失 · 填写正文')
   function gallery(area:Box){
     if(!pictures.length)return
     const cols=pictures.length<=2?pictures.length:Math.ceil(Math.sqrt(pictures.length))

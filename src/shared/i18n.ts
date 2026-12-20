@@ -61,7 +61,7 @@ export const DICTIONARIES: Record<'zh' | 'en', Dictionary> = {
     'rail.empty.transcript': '还没有原话',
     'rail.empty.questions': '暂无追问',
     'rail.empty.study': '暂无研读',
-    'rail.study.running': '研读中…',
+    'rail.study.running': '研读中',
     'rail.study.failed': '研读未完成',
     'settings.open': '设置',
     'settings.title': '设置',

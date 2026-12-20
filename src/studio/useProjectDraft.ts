@@ -24,7 +24,7 @@ export function useProjectDraft(initial:Project,folder:Directory|undefined,onSav
   const [queue]=useState(()=>new DraftQueue(initial))
   const [id,select]=useState(()=>link?.project===p.id && p.draft.pages.some(s=>s.id===link.pages[position-1])?
     link.pages[position-1]:p.draft.pages[0].id)
-  const [saveStatus,status]=useState<'已保存'|'保存中…'|'未保存'>('已保存')
+  const [saveStatus,status]=useState<'已保存'|'保存中'|'未保存'>('已保存')
   const [saveError,fail]=useState('')
   const [conflict,resolveConflict]=useState<{saved:Project;local:Project;base:Deck}>()
   const [choices,pick]=useState<Record<string,'local'|'saved'>>({})
@@ -67,7 +67,7 @@ export function useProjectDraft(initial:Project,folder:Directory|undefined,onSav
   async function flush(value:Project){
     clearTimeout(timeout.current)
     timeout.current=undefined
-    status('保存中…')
+    status('保存中')
     try{
       await measured('save',()=>queue.save(value),value.id,value.draft)
       // A slower commit must not delete the snapshot of a newer edit.
@@ -142,7 +142,7 @@ export function useProjectDraft(initial:Project,folder:Directory|undefined,onSav
     }
     const clean=prune(next.draft)
     if(clean!==next.draft)next={...next,draft:clean}
-    setConfirmation(undefined);current.current=next;set(next);status('保存中…')
+    setConfirmation(undefined);current.current=next;set(next);status('保存中')
     // Journal first: closing events never carry the final durability guarantee.
     record(next)
     clearTimeout(timeout.current)
