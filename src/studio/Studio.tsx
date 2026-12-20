@@ -759,7 +759,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
       clearCache:()=>cache.clear(),folder:directory.current?.root.kind==='directory'?folderName:undefined,branch,
       readBranch:async()=>showBranch(await gitHead(directory.current!.root))},p.id)}
     {!proposal&&<header className="draft-toolbar">
-      {back&&<button className="draft-toolbar-back" aria-label="返回项目列表" disabled={busy} onClick={back}>‹ 项目列表</button>}
+      {back&&<button className="draft-toolbar-back" aria-label="打开项目列表" title="打开项目列表" disabled={busy} onClick={back}>项目列表</button>}
       {!session&&<Tool icon="left" label="返回演讲" disabled={busy} onClick={()=>void run(async()=>{
         if(pendingSave)await flush(p)
         onClose()

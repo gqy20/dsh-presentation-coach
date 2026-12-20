@@ -69,7 +69,7 @@
   .draft-pop {position:absolute;z-index:2;top:calc(100% + 6px);left:0;display:grid;gap:6px;width:min(268px,78cqw);max-height:calc(100cqh - 75px);
     overflow:auto;background:white;padding:6px;border:1px solid var(--stroke);box-shadow:0 8px 28px #1f383324;border-radius:var(--coach-surface)}
   .draft-pop button {border-radius:var(--coach-control)}
-  .draft-multi {padding:18px;min-width:260px;max-width:90vw;max-height:70vh;overflow:auto;border-radius:12px;border:1px solid var(--stroke);background:var(--surface,#fff);color:inherit}
+  .draft-multi {padding:18px;min-width:260px;max-width:90vw;max-height:70vh;overflow:auto;border-radius:var(--coach-surface);border:1px solid var(--stroke);background:var(--surface,#fff);color:inherit}
   .draft-multi::backdrop {background:#10242044}
   .draft-multi-list {max-height:40vh;overflow:auto}
   .draft-multi label {display:block;position:relative;padding:7px 10px;margin-block:4px;border-radius:6px;cursor:pointer;background:var(--wash);overflow-wrap:anywhere}
@@ -477,8 +477,8 @@
   }
 }
 
-.coach-template-picker {
-  color:inherit;background:white;border:0;border-radius:18px;padding:20px;
+  .coach-template-picker {
+  color:inherit;background:white;border:0;border-radius:var(--coach-surface);padding:20px;
   width:min(540px,90vw);max-height:90vh;box-sizing:border-box;overflow:auto;
   box-shadow:0 14px 60px #172d2933;
 }
@@ -513,7 +513,7 @@
 @scope ([data-presentation-coach] .draft-studio) {
   .draft-editor {position:relative}
   .draft-pagebar .draft-actions>button:not(.draft-icon) {padding:0 5px;border:none;font-size:12px;color:var(--focus);height:28px;background:transparent}
-  .draft-batch {width:min(540px,calc(100vw - 24px));max-height:min(680px,90dvh);box-sizing:border-box;padding:14px;margin:auto;overflow:auto;border:1px solid var(--stroke);border-radius:14px;color:var(--ink);background:white;box-shadow:0 14px 60px #12281f25}
+  .draft-batch {width:min(540px,calc(100vw - 24px));max-height:min(680px,90dvh);box-sizing:border-box;padding:14px;margin:auto;overflow:auto;border:1px solid var(--stroke);border-radius:var(--coach-surface);color:var(--ink);background:white;box-shadow:0 14px 60px #12281f25}
   .draft-batch::backdrop {background:#112a243d}
   .draft-batch[open] {display:flex;flex-direction:column;gap:12px}
   .draft-batch header,.batch-row,.batch-list>div {display:flex;align-items:center;gap:6px;flex-wrap:wrap}

@@ -296,7 +296,7 @@
 
 /* DSH portals Modal to the document body. Keep its light palette local to this card. */
 [role="dialog"].coach-settings-modal {
-  display:grid; position:relative; isolation:isolate; border-radius:20px; overflow:hidden;
+  display:grid; position:relative; isolation:isolate; border-radius:var(--coach-surface,16px); overflow:hidden;
   --coach-control:9px; --coach-group:12px;
   grid-template-columns:164px minmax(0,1fr) 52px;
   grid-template-rows:60px minmax(0,1fr);
@@ -420,7 +420,7 @@
 .coach-def-body pre {  white-space:pre-wrap; overflow-wrap:anywhere; padding:10px; border-radius:8px; background:#f5f6f5; font-size:12px; }
 :is([data-presentation-coach],.coach-settings-modal) button.coach-detail-link {display:block;border:0;background:none;padding:4px 0;color:#176348;cursor:pointer;font-size:12px}
 .coach-detail-link:hover {text-decoration:underline}
-dialog.coach-text-detail {margin:auto;padding:18px;width:min(620px,88vw);max-height:78vh;background:white;color:#20342d;border:none;border-radius:16px;box-shadow:0 12px 48px #10242033}
+dialog.coach-text-detail {margin:auto;padding:18px;width:min(620px,88vw);max-height:78vh;background:white;color:#20342d;border:none;border-radius:var(--coach-surface,16px);box-shadow:0 12px 48px #10242033}
 .coach-text-detail::backdrop {background:#10242044}
 .coach-text-detail header {display:flex;justify-content:space-between;align-items:center}
 .coach-text-detail header button {width:30px;height:30px;border:0;border-radius:50%;background:#eef4f1;font-size:18px;cursor:pointer}
@@ -535,22 +535,29 @@ dialog.coach-text-detail pre {max-height:55vh;overflow:auto;white-space:pre-wrap
   }
   .project-thumb>div,.project-thumb svg.draft-canvas {display:block;width:100%;height:100%;min-width:0}
   .home-projects button.example-cover:hover .project-thumb {box-shadow:0 0 0 2px #267258}
-  .home-projects .example-cover strong {
+  .home-projects button.project-name {
+    display:grid;grid-template-columns:minmax(0,1fr);gap:4px;width:100%;height:auto;min-width:0;text-align:left;
+    padding:0;border:0;background:none;white-space:normal;align-content:start
+  }
+  .home-projects button.project-name:hover strong {color:#164c41;text-decoration:underline;text-underline-offset:3px}
+  .home-projects .project-name strong {
     display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;
     margin-top:6px;font-weight:600;font-size:15px;line-height:1.45
   }
-  .home-projects .example-cover small {display:block;color:#596c65;font-size:13px;margin:0;white-space:normal}
+  .home-projects .project-name small {display:block;color:#596c65;font-size:13px;margin:0;white-space:normal}
   .home-projects .example-actions {display:flex;flex-wrap:wrap;gap:2px 12px;margin-top:auto;padding-top:4px}
   .home-projects .example-actions button:hover {color:#164c41;text-decoration:underline}
   @container projects (width < 850px){.home-projects{grid-template-columns:repeat(2,minmax(0,1fr))}}
   @container projects (width < 500px){
     .home-projects {grid-template-columns:minmax(0,1fr);gap:14px}
     .home-projects article {border-bottom:1px solid #e6ece9;padding-bottom:8px}
-    .home-projects button.example-cover {grid-template-columns:32% minmax(0,1fr);gap:2px 12px;align-items:center}
-    .home-projects .project-thumb {grid-row:1/3;border-radius:6px}
-    .home-projects .example-cover strong {margin:0;font-size:14px;align-self:end}
-    .home-projects .example-cover small {align-self:start;font-size:12px}
-    .home-projects .example-actions {justify-content:flex-end;gap:0 14px}
+    .home-projects article {display:grid;grid-template-columns:minmax(0,32%) minmax(0,1fr);gap:2px 12px;align-items:center;min-width:0}
+    .home-projects button.example-cover {grid-column:1;grid-row:1/3}
+    .home-projects .project-thumb {border-radius:6px}
+    .home-projects button.project-name {grid-column:2;grid-row:1/3;align-self:center}
+    .home-projects .project-name strong {margin:0;font-size:14px}
+    .home-projects .project-name small {align-self:start;font-size:12px}
+    .home-projects .example-actions {grid-column:1/-1;justify-content:flex-end;gap:0 14px}
   }
   .example-show {background:#111820;color:white;border:0;padding:0;width:min(96vw,149vh);max-width:96vw;max-height:96vh}
   .example-show::backdrop {background:#080e15ee}

@@ -32,8 +32,10 @@ function ProjectCard({item,pinned,pin,open,disabled,action}:{
   },[item.id,item.date])
   const name=item.name||'未命名项目'
   return <article ref={root}>
-    <button className="example-cover" disabled={disabled} onClick={()=>open(item.id)}>
+    <button className="example-cover" aria-label={'打开项目 · '+name} disabled={disabled} onClick={()=>open(item.id)}>
       <div className="project-thumb">{cover?<Preview deck={cover} index={0}/>:cover===null?'封面不可用':'PPT'}</div>
+    </button>
+    <button className="project-name" disabled={disabled} onClick={()=>open(item.id)}>
       <strong title={name}>{name}</strong>
       <small>{pinned?'已置顶 · ':''}{cover&&cover.pages.length+' 页 · '}{compactDate(item.date)}</small>
     </button>

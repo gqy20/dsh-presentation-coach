@@ -73,6 +73,7 @@ try{
   assert.deepEqual(await titles(),['实验一','实验二'])
   await key('Control+f')
   const dialog=p.locator('.draft-batch')
+  assert.equal(await dialog.evaluate(el=>getComputedStyle(el).borderRadius),'16px','编辑工具弹窗圆角应统一')
   await dialog.getByLabel('查找文字').fill('实验')
   await dialog.getByLabel('替换文字').fill('结果')
   await dialog.getByText('全部替换',{exact:false}).click()
