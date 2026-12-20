@@ -148,7 +148,7 @@
   .draft-outline-head {justify-content:space-between}
   .draft-outline-head .draft-actions {gap:2px}
   .draft-outline-content {display:flex;flex-direction:column;min-height:0;flex:1;overflow:hidden}
-  .draft-outline-content>small {padding:12px 4px 0;border-top:1px solid var(--stroke);font-variant-numeric:tabular-nums}
+  .draft-outline-content>small {display:flex;align-items:center;gap:5px;min-height:42px;padding:10px 12px;border-top:1px solid var(--stroke);font-variant-numeric:tabular-nums;color:var(--subtle)}
   .draft-pages {display:flex;flex-direction:column;gap:4px;min-height:0;flex:1;overflow:auto;scrollbar-width:thin;padding:2px}
   .draft-pages button {height:auto;flex:none;display:grid;grid-template-columns:1.5ch minmax(0,1fr);gap:5px;align-items:baseline;
     border-color:transparent;padding:11px 8px;text-align:left;white-space:normal}
@@ -395,8 +395,8 @@
   .draft-native.expanded .draft-main {grid-column:2;grid-row:1;overflow:auto}
   .draft-native.expanded .coach-splitter {display:none}
   .draft-native.expanded .draft-side {grid-column:3;grid-row:1}
-  .draft-native.expanded .draft-main {padding-bottom:0;container-type:size;overflow:auto}
-  .draft-native.expanded .draft-main>* {max-width:max(408px,calc((100cqh - 44px)*16 / 9))}
+  .draft-native.expanded .draft-main {height:100%;padding-bottom:0;overflow:auto}
+  .draft-native.expanded .draft-main>* {width:100%;max-width:100%}
   .draft-native.expanded .draft-stage {margin-block:auto}
   .draft-native.expanded .draft-side {
     overflow-y:auto;overscroll-behavior:contain;background:white;padding-top:0;
