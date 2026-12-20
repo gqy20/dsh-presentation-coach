@@ -142,7 +142,7 @@
   .draft-outline-content {display:flex;flex-direction:column;min-height:0;flex:1;overflow:hidden}
   .draft-outline-content>small {padding:12px 4px 0;border-top:1px solid var(--stroke);font-variant-numeric:tabular-nums}
   .draft-pages {display:flex;flex-direction:column;gap:4px;min-height:0;flex:1;overflow:auto;scrollbar-width:thin;padding:2px}
-  .draft-pages button {height:auto;flex:none;display:grid;grid-template-columns:2.3ch 1fr;gap:8px;align-items:baseline;
+  .draft-pages button {height:auto;flex:none;display:grid;grid-template-columns:1.5ch minmax(0,1fr);gap:5px;align-items:baseline;
     border-color:transparent;padding:11px 8px;text-align:left;white-space:normal}
   .draft-pages button {border-radius:var(--coach-group)}
   .draft-pages button span {text-wrap:pretty;font-size:14px;overflow-wrap:anywhere;line-height:1.5}
@@ -449,6 +449,8 @@
 
 @scope ([data-presentation-coach] .draft-studio) {
   .draft-entry-actions {display:flex;align-items:center;gap:2px}
+  .draft-project-home {border:0;background:transparent;color:var(--subtle);padding-inline:4px}
+  .draft-project-home:hover {background:var(--wash);color:var(--ink)}
   .draft-entry-actions>span {margin-right:auto;padding-left:10px;color:var(--subtle);font-size:12px}
   .draft-pop .draft-entry-actions button {width:30px;height:30px;padding:0;justify-content:center;color:#435c53}
   .draft-toolbar button.draft-export,.draft-toolbar .draft-file>button {width:34px;padding:0;justify-content:center}
@@ -458,6 +460,8 @@
   .draft-toolbar>.draft-actions button.draft-primary {width:var(--control);min-width:var(--control);padding:0;border-radius:50%;justify-content:center}
   .draft-side .draft-tabs button {height:32px}
   .draft-toolbar-back {border:0;background:var(--wash);color:var(--focus);padding:5px 9px;white-space:nowrap;border-radius:var(--coach-control)}
+  .draft-toolbar .draft-name {border-color:transparent;background:transparent;border-radius:6px;padding-inline:4px;font-size:18px;font-weight:650;max-width:min(460px,42cqw)}
+  .draft-toolbar .draft-name:hover {background:var(--wash)}
   .draft-entry-actions>span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .draft-tabs button[aria-pressed=false]:enabled:hover {background:#ffffff85}
   .draft-body-field .draft-typography {justify-content:flex-start;gap:5px}
@@ -486,7 +490,7 @@
   .draft-pages button[aria-current] b {font-weight:700;color:var(--focus)}
   .draft-nav>div:first-child button {width:30px;padding:0}
   @container(max-width:985px){
-    .draft-pages button {width:122px;padding:4px}
+    .draft-pages button {width:auto;padding:4px}
     .draft-pages .draft-canvas {margin:1px 0 3px}
     .draft-pages b {margin:0}
   }

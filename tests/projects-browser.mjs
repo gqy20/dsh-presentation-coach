@@ -50,14 +50,15 @@ try{
    }
    if(mode==='studio'){
      await cards.first().locator('.project-name').click()
-     await p.getByRole('button',{name:'打开项目列表'}).waitFor()
+     await p.getByRole('button',{name:'切换项目'}).waitFor()
      await p.getByRole('button',{name:'切换项目'}).click()
      assert.equal(await p.locator('select[aria-label="切换项目"]').count(),0,'项目切换不应使用原生下拉框')
      await p.getByRole('textbox',{name:'搜索项目'}).fill('汇报 20')
      assert.equal(await p.locator('.draft-project-list [role="option"]').count(),1,'项目搜索应过滤列表')
      await p.locator('.draft-project-list [role="option"]').click()
      if(process.env.COACH_SCREENSHOTS)await p.screenshot({path:'.build-tmp/project-editor-path.png'})
-     await p.getByRole('button',{name:'打开项目列表'}).click()
+     await p.getByRole('button',{name:'切换项目'}).click()
+     await p.getByRole('button',{name:'返回项目列表'}).click()
      await cards.first().waitFor()
      await click('导入')
      await p.getByRole('button',{name:'Markdown / JSON'}).waitFor()

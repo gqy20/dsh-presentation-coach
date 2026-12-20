@@ -297,6 +297,7 @@ export function Studio(props:Props){
   const [projectQuery,setProjectQuery]=useState('')
   const picker=<div className="draft-picker">
     <div className="draft-entry-actions">
+      {selected&&recent&&<button className="draft-project-home" aria-label="返回项目列表" title="返回项目列表" onClick={()=>setSelected(undefined)}><Icon name="folderIn" size={17}/>项目列表</button>}
       {!selected&&<h1>{recent?'我的汇报':'PPT 演讲搭子'}</h1>}
       <button className="draft-new" aria-label="新建项目" data-tip="新建项目" onClick={()=>chooseTemplate(true)}><Icon name="add" size={18}/>{!selected&&'新建汇报'}</button>
       {selected?imports:<ToolbarMenu importing="text" disabled={busy} label="导入" tip="导入为独立项目">{imports}</ToolbarMenu>}
@@ -445,7 +446,15 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
   const autoNow=useRef(autoApply)
   autoNow.current=autoApply
   const [epoch,refresh]=useState(0)
-  const [visiblePages,setVisiblePages]=useState<Set<number>>(()=>new Set())
+  const [visiblePages,setVisiblePages]=useState<Set<number>>(()=>new Set(Array.from({length:Math.min(8,draft.pages.length)},(_,i)=>i)))
+  useEffect(()=>{
+    setVisiblePages(previous=>{
+      const next=new Set(previous)
+      for(let i=0;i<Math.min(8,draft.pages.length);i++)next.add(i)
+      next.add(idx)
+      return next.size===previous.size?previous:next
+    })
+  },[idx,draft.pages.length])
   const {sections,results}=useMemo(()=>planner(draft,idx,false,visiblePages),[planner,draft,idx,epoch,mathReady,visiblePages])
   const audit=results[idx].sheet!
   const otherErrors=results.flatMap(({sheet,pending},index)=>pending||index===idx?[]:
@@ -760,7 +769,6 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
       clearCache:()=>cache.clear(),folder:directory.current?.root.kind==='directory'?folderName:undefined,branch,
       readBranch:async()=>showBranch(await gitHead(directory.current!.root))},p.id)}
     {!proposal&&<header className="draft-toolbar">
-      {back&&<button className="draft-toolbar-back" aria-label="打开项目列表" title="打开项目列表" disabled={busy} onClick={back}>项目列表</button>}
       {!session&&!back&&<Tool icon="left" label="返回演讲" disabled={busy} onClick={()=>void run(async()=>{
         if(pendingSave)await flush(p)
         onClose()

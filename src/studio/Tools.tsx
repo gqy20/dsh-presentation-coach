@@ -47,7 +47,7 @@ export function Tool({label,icon,disabled,onClick}:{label:string;icon:keyof type
 
 type MenuProps={disabled:boolean;children:ReactNode}
 export function FileMenu({disabled,children,label='项目',showLabel=false}:{disabled:boolean;children:ReactNode;label?:string;showLabel?:boolean}){
-  return <ToolbarMenu disabled={disabled} label={label} tip="切换项目" showLabel>{children}</ToolbarMenu>
+  return <ToolbarMenu disabled={disabled} label={label} tip="切换项目" showLabel={showLabel}>{children}</ToolbarMenu>
 }
 export function SettingsButton({disabled,open,onClick}:{disabled:boolean;open:boolean;onClick:()=>void}){
   return <button className="draft-settings" type="button" aria-label="设置" data-tip="设置" aria-haspopup="dialog" aria-expanded={open} disabled={disabled} onClick={onClick}><IconSettingsOutlineRegular size={18}/></button>
