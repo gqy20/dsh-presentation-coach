@@ -216,7 +216,7 @@ try{
   await p.setViewportSize({width:1400,height:800})
   await p.locator('.draft-native.expanded').waitFor()
   await p.locator('.draft-native .draft-expand').waitFor({state:'attached'})
-  await p.locator('.draft-native .draft-expand').click({force:true})
+  await p.locator('.draft-native .draft-expand').evaluate(button=>button.click())
   assert.equal(await p.locator('.draft-native .draft-outline-toolbar-toggle').count(),0,'侧栏模式不应显示折叠入口')
   await p.getByRole('button',{name:'编辑与版本',exact:true}).click()
   await p.locator('.draft-native.expanded').waitFor()
