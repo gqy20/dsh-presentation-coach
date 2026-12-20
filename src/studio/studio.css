@@ -128,6 +128,15 @@
   .draft-native .draft-theme span {display:none}
   .layout-result {position:absolute;z-index:4;bottom:12px;inset-inline:var(--gutter);max-height:35cqh;overflow:auto;flex-wrap:wrap;background:#edf6f1;color:var(--ink);padding:6px var(--gutter)}
   .draft-pending {display:grid;place-content:center;aspect-ratio:16/9;border-radius:7px;background:#f1f5f3;overflow:hidden;padding:7px;font-size:12px}
+  .draft-preview-pending {display:grid;place-items:center;align-content:center;gap:7px;min-height:240px;aspect-ratio:16/9;border-radius:var(--coach-surface);background:linear-gradient(135deg,#f7faf8 0%,#edf4f0 45%,#f7faf8 100%);background-size:220% 220%;color:var(--subtle);animation:coach-preview-shimmer 1.8s ease-in-out infinite;box-shadow:0 0 0 1px #1f38330a}
+  .draft-preview-title {font-size:14px;color:var(--ink);font-weight:600}
+  .draft-preview-pending small {font-size:12px}
+  .draft-preview-mark {display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#dceee6;color:var(--focus);font-size:20px;line-height:1}
+  .draft-preview-pending.is-error {background:#fff8f3;animation:none;color:#8a4a2c}
+  .draft-preview-pending.is-error .draft-preview-mark {background:#f7dfd2;color:#a14d2b;font-weight:700}
+  .draft-preview-pending button {min-height:30px;border:0;background:#e4f1eb;color:#17523e;border-radius:var(--coach-control);padding-inline:12px}
+  @keyframes coach-preview-shimmer {0%,100%{background-position:0 50%}50%{background-position:100% 50%}}
+  @media(prefers-reduced-motion:reduce){.draft-preview-pending{animation:none}}
   .draft-grid {display:grid;flex:1;min-height:0;overflow:hidden;grid-template-columns:clamp(208px,19cqw,300px) minmax(0,1fr) clamp(320px,25cqw,400px)}
   .draft-nav,.draft-side,.draft-main,.draft-diff {min-width:0;min-height:0;overflow:auto;scrollbar-width:thin}
   .draft-nav,.draft-side,.draft-main {display:flex;flex-direction:column}

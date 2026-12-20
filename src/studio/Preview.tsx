@@ -1,17 +1,41 @@
 import {pathData} from './diagram'
-import {memo,useLayoutEffect,useRef} from 'react'
+import {memo,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {useFormulas} from './math-client'
 import {layout,type Sheet} from './layout'
 import type { Deck } from './model'
 import {drawables,fontFamily,type Element as Item} from './geometry'
 import {runPreviewAnimations,type PreviewPlayback} from './preview-animations'
 
+const previewCache=new WeakMap<Deck,Map<number,{source?:Sheet;ready:boolean;sheet:Sheet}>>()
+
 export function Preview({deck,index,sheet,playable,play,onPlayEnd}:{deck:Deck;index:number;sheet?:Sheet;playable?:boolean;play?:PreviewPlayback|null;onPlayEnd?:()=>void}){
   const page=deck.pages[index]
   const ready=useFormulas(deck)
   const root=useRef<HTMLDivElement>(null)
-  const sheetNow=sheet&&!(ready&&sheet.mathPending)?sheet:layout(deck,index)
-  const canvas=<Canvas sheet={sheetNow} title={page.title} index={index}/>
+  const source=sheet&&!(ready&&sheet.mathPending)?sheet:undefined
+  const renderKey=String(index)+'-'+(source?'sheet':'layout')+'-'+(ready?'ready':'pending')
+  const [rendered,setRendered]=useState<{key:string;sheet?:Sheet;error?:string}>({key:''})
+  const [attempt,setAttempt]=useState(0)
+  useEffect(()=>{
+    let live=true
+    const cache=previewCache.get(deck)??new Map<number,{source?:Sheet;ready:boolean;sheet:Sheet}>()
+    previewCache.set(deck,cache)
+    const cached=cache.get(index)
+    if(cached&&cached.source===source&&cached.ready===ready){setRendered({key:renderKey,sheet:cached.sheet});return}
+    setRendered({key:renderKey})
+    const frame=requestAnimationFrame(()=>{
+      try{
+        const next=source??layout(deck,index)
+        cache.set(index,{source,ready,sheet:next})
+        if(live)setRendered({key:renderKey,sheet:next})
+      }catch(error){
+        if(live)setRendered({key:renderKey,error:error instanceof Error?error.message:'页面预览失败'})
+      }
+    })
+    return ()=>{live=false;cancelAnimationFrame(frame)}
+  },[deck,index,source,ready,renderKey,attempt])
+  const sheetNow=rendered.key===renderKey?rendered.sheet:undefined
+  const canvas=sheetNow&&<Canvas sheet={sheetNow} title={page.title} index={index}/>
   useLayoutEffect(()=>{
     const token=play?.token
     if(!play?.animations.length||token===undefined)return
@@ -22,13 +46,22 @@ export function Preview({deck,index,sheet,playable,play,onPlayEnd}:{deck:Deck;in
     let live=true
     run.finished.then(()=>{if(live)onPlayEnd?.()})
     return ()=>{live=false;if(play.manual)play.manual.current=null;run.cancel()}
-  },[play?.token,index,deck,sheetNow.mathPending])
+  },[play?.token,index,deck,sheetNow?.mathPending])
+  if(!sheetNow)return <div ref={root}><PreviewPending index={index} error={rendered.key===renderKey?rendered.error:undefined} retry={()=>{previewCache.get(deck)?.delete(index);setAttempt(value=>value+1)}}/></div>
   const data=playable&&page.clip&&deck.assets?.[page.clip]?.data
   if(!data)return <div ref={root}>{canvas}</div>
   const Player=data.startsWith('data:video/')?'video':'audio'
   return <div ref={root} style={{position:'relative',width:'100%'}}>{canvas}
     <Player key={page.id} controls preload="metadata" src={data} onKeyDown={event=>event.stopPropagation()} onClick={event=>event.stopPropagation()}
       style={{position:'absolute',left:'15%',top:'11.6667%',width:'70%',height:'70%',background:'#192e33'}}/>
+  </div>
+}
+function PreviewPending({index,error,retry}:{index:number;error?:string;retry:()=>void}){
+  return <div className={'draft-preview-pending'+(error?' is-error':'')} role={error?'alert':'status'} aria-label={error?'页面预览失败':'正在加载第 '+(index+1)+' 页'}>
+    <span className="draft-preview-mark" aria-hidden="true">{error?'!':'·'}</span>
+    <span className="draft-preview-title">{error?'页面预览失败':'正在加载页面'}</span>
+    <small>{error?error:'正在准备画布与图片'}</small>
+    {error&&<button type="button" onClick={retry}>重新加载</button>}
   </div>
 }
 const Canvas=memo(function Canvas({sheet,title,index}:{sheet:Sheet;title:string;index:number}){
