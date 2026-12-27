@@ -1,6 +1,6 @@
 import {pathData} from './diagram'
 import {PDFDocument} from 'pdf-lib'
-import {drawables,fontFamily,type Drawable} from './geometry'
+import {arrowPath,drawables,fontFamily,type Drawable} from './geometry'
 import type {Sheet} from './layout'
 
 function drawText(ctx:CanvasRenderingContext2D,node:Extract<Drawable,{kind:'text'}>){
@@ -28,30 +28,36 @@ async function paintPage(ctx:CanvasRenderingContext2D,sheet:Sheet){
   ctx.fillRect(0,0,1280,720)
   for(const node of drawables(sheet.items)){
     if(node.kind==='rect'){
+      ctx.save()
+      ctx.globalAlpha=node.opacity??1
       ctx.fillStyle='#'+node.color
-      const {x,y,w,h}=node
-      if(node.path){
-        ctx.save()
+      const {x,y,w,h,gradient}=node
+      if(gradient){
+        const fill=ctx.createLinearGradient(x,y,x+w,y)
+        const alpha=(value:number)=>Math.round(value*255).toString(16).padStart(2,'0')
+        fill.addColorStop(0,'#'+node.color+alpha(gradient.fromOpacity))
+        fill.addColorStop(1,'#'+gradient.to+alpha(gradient.toOpacity))
+        ctx.fillStyle=fill
+      }
+      if(node.arrow)ctx.fill(new Path2D(arrowPath(node)))
+      else if(node.path){
         ctx.translate(x,y)
         const path=new Path2D(pathData(node.path))
         ctx.lineWidth=2.5
         ctx.strokeStyle='#'+node.color
         if(node.solid)ctx.fill(path)
         else ctx.stroke(path)
-        ctx.restore()
-      }else if(node.radius){
-        ctx.beginPath()
-        ctx.roundRect(x,y,w,h,node.radius)
-        ctx.fill()
-        if(node.stroke){ctx.strokeStyle='#'+node.stroke;ctx.lineWidth=1.5;ctx.stroke()}
-      }else if(node.shape==='circle'||node.shape==='diamond'){
+      }else if(node.radius||node.stroke||node.shape==='circle'||node.shape==='diamond'){
         ctx.beginPath()
         if(node.shape==='circle')ctx.ellipse(x+w/2,y+h/2,w/2,h/2,0,0,Math.PI*2)
-        else{
+        else if(node.shape==='diamond'){
           ctx.moveTo(x+w/2,y);ctx.lineTo(x+w,y+h/2);ctx.lineTo(x+w/2,y+h);ctx.lineTo(x,y+h/2)
-        }
+          ctx.closePath()
+        }else ctx.roundRect(x,y,w,h,node.radius??0)
         ctx.fill()
+        if(node.stroke){ctx.strokeStyle='#'+node.stroke;ctx.lineWidth=1.5;ctx.stroke()}
       }else ctx.fillRect(x,y,w,h)
+      ctx.restore()
     }else if(node.kind==='image'){
       const image=new Image()
       image.src=node.data

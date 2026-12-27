@@ -1,9 +1,9 @@
 import {pathData} from './diagram'
-import {memo,useEffect,useLayoutEffect,useRef,useState} from 'react'
+import {Fragment,memo,useEffect,useId,useLayoutEffect,useRef,useState} from 'react'
 import {useFormulas} from './math-client'
 import {layout,type Sheet} from './layout'
 import type { Deck } from './model'
-import {drawables,fontFamily,type Element as Item} from './geometry'
+import {arrowPath,drawables,fontFamily,type Element as Item} from './geometry'
 import {runPreviewAnimations,type PreviewPlayback} from './preview-animations'
 
 const previewCache=new WeakMap<Deck,Map<number,{source?:Sheet;ready:boolean;sheet:Sheet}>>()
@@ -81,6 +81,7 @@ const Canvas=memo(function Canvas({sheet,title,index}:{sheet:Sheet;title:string;
 })
 
 export function Drawing({items}:{items:Item[]}){
+  const prefix=useId()
   return <>{drawables(items).map((n,i)=>{
       const id=n.id?{'data-coach-id':n.id,'data-series':n.seriesIndex,'data-category':n.categoryIndex}:{}
       if(n.kind==='image'&&n.crop)return <svg key={i} {...id} x={n.x} y={n.y} width={n.w} height={n.h} overflow="hidden">
@@ -88,9 +89,19 @@ export function Drawing({items}:{items:Item[]}){
       </svg>
       if(n.kind==='image')return <image key={i} {...id} x={n.x} y={n.y} width={n.w} height={n.h} href={n.data}/>
       if(n.kind==='rect'&&n.path)return <path key={i} {...id} transform={'translate('+n.x+' '+n.y+')'} d={pathData(n.path)} fill={n.solid?'#'+n.color:'none'} stroke={n.solid?'none':'#'+n.color} strokeWidth={2.5}/>
-      if(n.kind==='rect'&&n.shape==='circle')return <ellipse key={i} {...id} cx={n.x+n.w/2} cy={n.y+n.h/2} rx={n.w/2} ry={n.h/2} fill={'#'+n.color}/>
-      if(n.kind==='rect'&&n.shape==='diamond')return <polygon key={i} {...id} points={[n.x+n.w/2,n.y,n.x+n.w,n.y+n.h/2,n.x+n.w/2,n.y+n.h,n.x,n.y+n.h/2].join(' ')} fill={'#'+n.color}/>
-      if(n.kind==='rect')return <rect key={i} {...id} rx={n.radius} stroke={n.stroke?'#'+n.stroke:undefined} strokeWidth={1.5} x={n.x} y={n.y} width={n.w} height={n.h} fill={'#'+n.color}/>
+      if(n.kind==='rect'){
+        const g=n.gradient,gradientId=prefix+'-fill-'+i
+        const paint={...id,fill:g?`url(#${gradientId})`:'#'+n.color,fillOpacity:n.opacity,
+          ...(n.stroke&&{stroke:'#'+n.stroke,strokeWidth:1.5,strokeOpacity:n.opacity})}
+        const shape=n.arrow?<path {...paint} d={arrowPath(n)}/>:
+          n.shape==='circle'?<ellipse {...paint} cx={n.x+n.w/2} cy={n.y+n.h/2} rx={n.w/2} ry={n.h/2}/>:
+          n.shape==='diamond'?<polygon {...paint} points={[n.x+n.w/2,n.y,n.x+n.w,n.y+n.h/2,n.x+n.w/2,n.y+n.h,n.x,n.y+n.h/2].join(' ')}/>:
+          <rect {...paint} rx={n.radius} x={n.x} y={n.y} width={n.w} height={n.h}/>
+        return <Fragment key={i}>{g&&<defs><linearGradient id={gradientId}>
+          <stop offset="0" stopColor={'#'+n.color} stopOpacity={g.fromOpacity}/>
+          <stop offset="1" stopColor={'#'+g.to} stopOpacity={g.toOpacity}/>
+        </linearGradient></defs>}{shape}</Fragment>
+      }
       return <text key={i} {...id} x={n.x+(n.align==='right'?n.w:n.align?n.w/2:0)} textAnchor={n.align==='right'?'end':n.align?'middle':'start'} y={n.y+n.size} fill={'#'+n.color} fontSize={n.size}
         fontFamily={fontFamily(n.font)} letterSpacing={n.tracking} fontWeight={n.bold?700:400} xmlSpace="preserve">
         {n.runs?n.runs.map((run,index)=><tspan key={index} fontStyle={run.italic?'italic':undefined} fontWeight={run.bold||n.bold?700:400}

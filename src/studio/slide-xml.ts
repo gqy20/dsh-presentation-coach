@@ -2,10 +2,11 @@ import {DOMParser,XMLSerializer,type Element as XmlElement} from '@xmldom/xmldom
 import {phase,type Animation} from './animations'
 import {timingXml,type ResolvedAnimation} from './timing'
 import {transitions,type Transition} from './model'
+import type {RectElement} from './geometry'
 
 const NS={p:'http://schemas.openxmlformats.org/presentationml/2006/main',a:'http://schemas.openxmlformats.org/drawingml/2006/main',
   r:'http://schemas.openxmlformats.org/officeDocument/2006/relationships'}
-export type SlideEnhance={charts?:Map<string,{series:number;category:number;reverse:boolean;keyRows:number[]}>;title:string;link?:string;transition?:Transition;animations?:Animation[];legacyAppear?:boolean}
+export type SlideEnhance={gradients?:Map<string,RectElement>;charts?:Map<string,{series:number;category:number;reverse:boolean;keyRows:number[]}>;title:string;link?:string;transition?:Transition;animations?:Animation[];legacyAppear?:boolean}
 
 // Post-processes one slide with a real DOM: object ids are renumbered so animation targets
 // resolve reliably, and transition/timing are inserted in CT_Slide order (cSld, clrMapOvr,
@@ -26,6 +27,42 @@ export function enhanceSlide(xml:string,opts:SlideEnhance):string{
     const name=nv.getAttribute('name')
     if(name&&!nameToId.has(name))nameToId.set(name,String(next))
     next++
+  }
+
+  // PptxGenJS emits only solid fills. Replace the shape fill, leaving the
+  // shape's stroke, geometry, stacking order and animation identity intact.
+  if(opts.gradients?.size){
+    let written=0
+    for(const shape of all('p:sp')){
+      const name=shape.getElementsByTagName('p:cNvPr').item(0)?.getAttribute('name')
+      const node=name?opts.gradients.get(name):undefined
+      if(!node?.gradient)continue
+      const style=shape.getElementsByTagName('p:spPr').item(0)!
+      const fill=Array.from(style.childNodes).find(n=>n.nodeName==='a:solidFill')
+      if(!fill)throw Error('渐变形状缺少填充')
+      const grad=doc.createElementNS(NS.a,'a:gradFill')
+      const child=(parent:XmlElement,tag:string)=>{
+        const element=doc.createElementNS(NS.a,'a:'+tag)
+        parent.appendChild(element)
+        return element
+      }
+      const stops=child(grad,'gsLst')
+      const add=(pos:string,color:string,alpha:number)=>{
+        const stop=child(stops,'gs')
+        stop.setAttribute('pos',pos)
+        const rgb=child(stop,'srgbClr')
+        rgb.setAttribute('val',color)
+        child(rgb,'alpha').setAttribute('val',String(Math.round(alpha*(node.opacity??1)*100000)))
+      }
+      add('0',node.color,node.gradient.fromOpacity)
+      add('100000',node.gradient.to,node.gradient.toOpacity)
+      const linear=child(grad,'lin')
+      linear.setAttribute('ang','0')
+      linear.setAttribute('scaled','0')
+      style.replaceChild(grad,fill)
+      written++
+    }
+    if(written!==opts.gradients.size)throw Error('渐变形状与图层不匹配')
   }
 
   if(opts.link){

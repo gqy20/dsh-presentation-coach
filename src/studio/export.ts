@@ -56,7 +56,14 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
       // Every object is named after its element id so animations can target it by name.
       const objectName='coach-'+(node.id??page.id)
       if(node.kind==='rect'){
-        if(node.path){
+        const transparency=Math.round((1-(node.opacity??1))*100)
+        const line=node.stroke?{color:node.stroke,width:1.125,transparency}:{transparency:100}
+        if(node.arrow){
+          const v=node.vertical
+          slide.addShape(pptx.ShapeType.line,{objectName,x:box.x+(v?box.w/2:0),y:box.y+(v?0:box.h/2),w:v?0:box.w,h:v?box.h:0,
+            line:{color:node.color,transparency,width:(v?node.w:node.h)*.75,
+              beginArrowType:node.arrow==='right'?'none':'triangle',endArrowType:node.arrow==='left'?'none':'triangle'}})
+        }else if(node.path){
           // PptxGenJS 4 supports custom geometry at runtime but omits it in SHAPE_NAME.
           const points:NonNullable<PptxGenJS.ShapeProps['points']>=node.path.map(p=>{
             const xy={x:p.x/96,y:p.y/96}
@@ -67,8 +74,9 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
           if(node.solid)points.push({close:true})
           slide.addShape('custGeom' as PptxGenJS.SHAPE_NAME,{...box,objectName,points,
             fill:{color:node.color,transparency:node.solid?0:100},line:node.solid?{transparency:100}:{color:node.color,width:1.875}})
-        }else if(node.radius)slide.addShape(pptx.ShapeType.roundRect,{...box,objectName,rectRadius:node.radius/96,line:node.stroke?{color:node.stroke,width:1.125}:{transparency:100},fill:{color:node.color}})
-        else slide.addShape(node.shape==='circle'?pptx.ShapeType.ellipse:node.shape==='diamond'?pptx.ShapeType.diamond:pptx.ShapeType.rect,{...box,objectName,line:{transparency:100},fill:{color:node.color}})
+        }else if(node.shape==='circle'||node.shape==='diamond')slide.addShape(node.shape==='circle'?pptx.ShapeType.ellipse:pptx.ShapeType.diamond,{...box,objectName,line,fill:{color:node.color,transparency}})
+        else if(node.radius)slide.addShape(pptx.ShapeType.roundRect,{...box,objectName,rectRadius:node.radius/96,line,fill:{color:node.color,transparency}})
+        else slide.addShape(pptx.ShapeType.rect,{...box,objectName,line,fill:{color:node.color,transparency}})
       }else if(node.kind==='image'){
         if(node.data.startsWith('data:image/svg'))throw Error('公式缺少兼容预览图')
         if(node.crop){
@@ -146,7 +154,9 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
       }
     }
   })
-  const enhanced=deck.pages.flatMap((page,i)=>page.link||page.effect||page.animations?.length?[i]:[])
+  const gradients=sheets.map((sheet,i)=>new Map(sheet.items.flatMap(node=>node.kind==='rect'&&node.gradient?
+    [['coach-'+(node.id??deck.pages[i].id),node] as const]:[])))
+  const enhanced=deck.pages.flatMap((page,i)=>page.link||page.effect||page.animations?.length||gradients[i].size?[i]:[])
   const vectors=sheets.some(sheet=>sheet.items.some(item=>item.kind==='image'&&item.svg))
   const charts=sheets.some(sheet=>sheet.items.some(n=>n.kind==='chart'))
   if(!charts&&!vectors&&!covers.length&&!aliases.size&&!enhanced.length)return buffer
@@ -166,7 +176,7 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
   for(const i of enhanced){
     const page=deck.pages[i],path='ppt/slides/slide'+(i+1)+'.xml'
     if(page.link&&!validLink(page.link))throw Error('请使用有效的 HTTP 或 HTTPS 链接')
-    zip.file(path,enhanceSlide(await zip.file(path)!.async('string'),{title:page.title,link:page.link,
+    zip.file(path,enhanceSlide(await zip.file(path)!.async('string'),{title:page.title,link:page.link,gradients:gradients[i],
       charts:new Map(sheets[i].items.flatMap(n=>n.kind==='chart'&&n.id?[[n.id,{series:n.series.length,category:n.labels.length,
         reverse:n.chartType==='bar'||n.chartType==='stacked',keyRows:chartFrame(n).key.map(row=>row.categoryIndex!)}] as const]:[])),
       transition:page.effect&&page.effect!=='appear'?page.effect:undefined,animations:page.animations,legacyAppear:page.effect==='appear'}))

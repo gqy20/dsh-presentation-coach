@@ -4,13 +4,30 @@ import type {ChartType,ChartSort,ChartLabelPos,ChartFormat} from './chart-option
 import {chartStyle,labelInk} from './chart-options'
 export type Element = {categoryIndex?:number;seriesIndex?:number;role?:string;requestedPt?:number;id?:string;asset?:string;tex?:string;origin?:{field:'title'|'body'|'source';offset:number}} & (
   | {kind:'text';x:number;y:number;w:number;h:number;value:string;size:number;color:string;bold:boolean;align?:'center'|'right';font?:string;tracking?:number;runs?:Run[]}
-  | {kind:'rect';stroke?:string;radius?:number;path?:import('./diagram').PathPoint[];solid?:boolean;shape?:'circle'|'diamond'|'square'|'dash';x:number;y:number;w:number;h:number;color:string}
+  | {kind:'rect';stroke?:string;radius?:number;path?:import('./diagram').PathPoint[];solid?:boolean;shape?:'circle'|'diamond'|'square'|'dash';x:number;y:number;w:number;h:number;color:string;
+     gradient?:{to:string;fromOpacity:number;toOpacity:number};opacity?:number;arrow?:'left'|'right'|'both';vertical?:boolean}
   | {kind:'image';usage?:'resource'|'figure'|'logo'|'icon'|'background'|'title'|'inset'|'illustration';x:number;y:number;w:number;h:number;data:string;svg?:string;crop?:{x:number;y:number;size:number;sizeY:number}}
   | {kind:'chart';x:number;y:number;w:number;h:number;name:string;labels:string[];series:{name:string;values:number[];color:string}[];chartType?:ChartType;sort?:ChartSort;labelPos?:ChartLabelPos;format?:ChartFormat;digits?:number;gap?:number;grid?:boolean;colors?:string[]}
   | {kind:'table';paddingX?:number;font?:string;score?:number;three?:boolean;x:number;y:number;w:number;h:number;widths:number[];heights:number[];cells:Cell[][];line:string})
 export type Cell={lines:string[];runs?:(Run[]|undefined)[];size:number;bold:boolean;color:string;align?:'center'|'right'}
 export type Run={text:string;italic?:boolean;doi?:string;bold:boolean;font?:string;color?:string;size?:number;tracking?:number}
 export type Drawable=Exclude<Element,{kind:'table'|'chart'}>
+export type RectElement=Extract<Drawable,{kind:'rect'}>
+
+// Use the short side as the stroke width. DrawingML's medium triangular ends
+// extend three stroke widths along the line and are centered on its axis.
+export function arrowPath(node:RectElement){
+  const {x,y,w,h,vertical,arrow}=node
+  const length=vertical?h:w,width=vertical?w:h
+  const start=arrow!=='right',end=arrow!=='left'
+  const head=Math.min(width*3,length/(start&&end?2:1))
+  const a=start?head:0,b=end?length-head:length
+  const point=(t:number,r:number)=>vertical?`${x+w/2+r} ${y+t}`:`${x+t} ${y+h/2+r}`
+  return ['M',point(a,-width/2),'L',point(b,-width/2),
+    ...(end?[point(b,-1.5*width),point(length,0),point(b,1.5*width)]:[]),
+    point(b,width/2),point(a,width/2),
+    ...(start?[point(a,1.5*width),point(0,0),point(a,-1.5*width)]:[]),'Z'].join(' ')
+}
 export function drawables(items:Element[]):Drawable[]{
   const result:Drawable[]=[]
   for(const node of items){
@@ -190,7 +207,7 @@ function arcSlice(cx:number,cy:number,r:number,inner:number,start:number,end:num
 }
 export const {palettes,typography,academic:paperStyle,standard}=theme
 export function fontFamily(face=typography.font){
-  const fallback=face===typography.serif?'"Source Han Serif SC","华文中宋","Songti SC",serif':
+  const fallback=face===typography.serif||/Songti|Serif|宋体/i.test(face)?'"Source Han Serif SC","华文中宋","Songti SC","SimSun",serif':
     '"思源黑体","Source Han Sans CN","Microsoft YaHei","PingFang SC","Hiragino Sans GB",sans-serif'
   return '"'+face+'",'+(face==='Consolas'?'"Menlo",':'')+fallback
 }
