@@ -72,7 +72,7 @@ export function sameAssets(left:Deck,right:Deck){
     (a[k]===b[k]||a[k].ratio===b[k].ratio&&a[k].data===b[k].data))
 }
 export const footerOf = (deck:Deck) => deck.footer ?? (deck.theme==='academic'?'page':'ruled')
-export type Version = { renderer?:{version:string;build:string;themeVersion:number}; id:string; date:number; reason:string; deck:Deck }
+export type Version = { renderer?:{version:string;build:string;themeVersion:number}; id:string; date:number; reason:string; deck:Deck; task?:{id:string;base:string;step:number} }
 export type Project = { id:string; revision:number; draft:Deck; versions:Version[]; schema?:number }
 export type Binding = { project:string; version:string; pages:string[] }
 export const uid = () => crypto.randomUUID()
@@ -127,17 +127,37 @@ export function continuation(page:Page,copy=false):Page {
   return next
 }
 
-export function checkpoint(p:Project, reason:string): Project {
+function atCheckpoint(p:Project) {
   const last=p.versions[0]?.deck
-  if(last===p.draft || (last?.name===p.draft.name && last.theme===p.draft.theme && last.defaultFont===p.draft.defaultFont && JSON.stringify(last.design)===JSON.stringify(p.draft.design) && last.defaultGap===p.draft.defaultGap && footerOf(last)===footerOf(p.draft) &&
+  return last===p.draft || (last?.name===p.draft.name && last.theme===p.draft.theme && last.defaultFont===p.draft.defaultFont && JSON.stringify(last.design)===JSON.stringify(p.draft.design) && last.defaultGap===p.draft.defaultGap && footerOf(last)===footerOf(p.draft) &&
     sameAssets(last,p.draft) && last.pages.length===p.draft.pages.length && last.pages.every((page,i)=>{
       const other=p.draft.pages[i]
       if(page===other)return true
       const {picture:a,...left}=page, {picture:b,...right}=other
       return a?.ratio===b?.ratio && a?.data===b?.data && JSON.stringify(left)===JSON.stringify(right)
-    })))return p
+    }))
+}
+export function checkpoint(p:Project, reason:string): Project {
+  if(atCheckpoint(p))return p
   const v = {renderer,id:uid(), date:Date.now(), reason, deck:p.draft}
   return {...p,versions:[v,...p.versions]}
+}
+// Each successful save is a restore point. Consecutive automatic saves in a
+// task share one undo entry, only while the draft still matches the last save.
+export function taskUndo(p:Project){
+  const task=p.versions[0]?.task
+  if(!task||!atCheckpoint(p))return
+  return p.versions.find(v=>v.id===task.base)?.deck
+}
+export function taskCheckpoint(p:Project,draft:Deck,reason:string,batch:boolean,taskId?:string){
+  const before=checkpoint(p,batch?'批量修改前':'修改前')
+  const next=checkpoint({...before,draft},reason)
+  const head=before.versions[0],prior=head.task
+  if(!taskId||next.versions===before.versions)return {next,base:p.draft,continued:false}
+  const start=prior?.id===taskId?before.versions.find(v=>v.id===prior.base):undefined
+  const step=start&&prior?prior.step+1:1
+  next.versions[0].task={id:taskId,base:(start??head).id,step}
+  return {next,base:start?.deck??head.deck,continued:!!start}
 }
 export function bind(p:Project): Binding {
   const v=p.versions[0]

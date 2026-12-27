@@ -1,7 +1,7 @@
 import {preflight} from './preflight'
 import {reviewPixels} from './visual-review'
 import {prepareFormulas} from './math-client'
-import {useMemo,useRef,useState,type RefObject} from 'react'
+import {useLayoutEffect,useMemo,useRef,useState,type RefObject} from 'react'
 import type {Report} from '../workspace/storage'
 import {useConversation,type Quotes,type Session} from './Conversation'
 import {acknowledge} from './launch'
@@ -15,16 +15,18 @@ import {reconcile} from './reconcile'
 import {measured} from './performance'
 import {feedback,suggestions} from './rehearsal'
 import {textOf,uid,footerOf,sectionPattern,themes,footers,continuation,checkedPage,changePage,type Deck} from './model'
-import type {Grant} from './Scope'
+import type {Grant,LinkControl} from './Scope'
+import {visualRevisions} from './visual-revision'
 import {message,type DraftState} from './useProjectDraft'
 
-export type Proposal={deck:Deck;index:number;count:number;reason:string;detail?:string;native?:boolean;batch?:number[];followId?:string;traceId?:string}
+export type Proposal={deck:Deck;index:number;count:number;reason:string;detail?:string;native?:boolean;batch?:number[];followId?:string;traceId?:string;taskId?:string;canWrite?:()=>boolean}
 type AgentOptions={
   quotes:Quotes
+  linkControl:LinkControl
   session?:Session;report?:Report;autoApply?:string;feedbackEnabled?:boolean;busy:boolean;tab:string
   idx:number;sections:string[];grant:Grant;scopeNow:RefObject<Grant>;proposal?:Proposal
   preview:(proposal:Proposal)=>void;output:(format:OutputFormat,agent:boolean,traceId?:string)=>Promise<string>
-  saveNative:(proposal:Proposal,automatic:boolean)=>Promise<void>
+  saveNative:(proposal:Proposal,automatic:boolean)=>Promise<number>
 }
 export function useStudioAgent(state:DraftState,options:AgentOptions){
   const {p,current,live,directory,incoming,syncError,pendingSave,fail}=state
@@ -35,37 +37,47 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
   const autoNow=useRef(autoApply)
   autoNow.current=autoApply
   const revision=useMemo(()=>uid(),[draft,generation,grant])
+  const previousVisuals=useRef<ReturnType<typeof visualRevisions>|undefined>(undefined)
+  const visuals=useMemo(()=>visualRevisions(draft,previousVisuals.current),[draft])
+  useLayoutEffect(()=>{previousVisuals.current=visuals},[visuals])
   const snapshots=useMemo(()=>grant.scope==='page'?undefined:draft.pages.flatMap((item,index)=>
-    grant.scope==='all'||grant.ids?.includes(item.id)?[{...textOf(item),number:index+1,section:sections[index],
-      clip:item.clip,course:item.course,canvas:item.canvas,source:item.source,hasPicture:!!item.canvas?.items.some(n=>n.kind==='image')||!!item.picture||!!item.course?.images.some(image=>image.role==='figure')}]:[]),[draft,grant,sections])
+    grant.scope==='all'||grant.ids?.includes(item.id)?[{...textOf(item),number:index+1,section:sections[index],pageId:item.id,visualRevision:visuals.get(item.id)?.revision,
+      clip:item.clip,course:item.course,canvas:item.canvas,source:item.source,hasPicture:!!item.canvas?.items.some(n=>n.kind==='image')||!!item.picture||!!item.course?.images.some(image=>image.role==='figure')}]:[]),[draft,grant,sections,visuals])
   const selectedIndex=proposal?.native?proposal.index:
     grant.scope==='selected'&&!grant.ids?.includes(page.id)&&snapshots?.length?snapshots[0].number-1:idx
   const active=draft.pages[selectedIndex]
+  const visiblePage=useRef(page.id)
+  visiblePage.current=page.id
   const access:Access={scope:grant.scope,numbers:snapshots?.map(row=>row.number)??[selectedIndex+1]}
   const binding=useConversation(session,{
     references:options.quotes.references,scope:grant.scope,snapshots,design:draft.design,theme:draft.theme,footer:footerOf(draft),
-    project:p.id,revision,pageId:active.id,index:selectedIndex,total:draft.pages.length,section:sections[selectedIndex],
-    name:draft.name,page:textOf(active),clip:active.clip,course:active.course,canvas:active.canvas,hasPicture:!!active.canvas?.items.some(n=>n.kind==='image')||!!active.picture||!!active.course?.images.some(item=>item.role==='figure'),source:active.source,autoApply,feedback:feedbackEnabled,
+    project:p.id,revision,pageId:active.id,visualRevision:visuals.get(active.id)?.revision,readOnly:grant.readOnly,index:selectedIndex,total:draft.pages.length,section:sections[selectedIndex],
+    name:draft.name,page:textOf(active),clip:active.clip,course:active.course,canvas:active.canvas,hasPicture:!!active.canvas?.items.some(n=>n.kind==='image')||!!active.picture||!!active.course?.images.some(item=>item.role==='figure'),source:active.source,autoApply:grant.readOnly?undefined:autoApply,feedback:feedbackEnabled,
     candidate:proposal?.native?proposal.deck.pages.slice(proposal.index,proposal.index+proposal.count).map(textOf):undefined,
     remarks:tab==='review'?feedback(report,p.id,active.id).slice(-6).map(l=>[l.text,l.question,...suggestions([l]).map(c=>c.text)].filter(Boolean).join(' · ')).join('\n'):undefined
   },busy||!!incoming||!!syncError||pendingSave||!!proposal?.batch||!!(proposal&&!proposal.native)||!access.numbers.length||!sectionPattern.test(sections[selectedIndex]),answer=>{
+    const canRead=():boolean=>binding.allowed.current&&live.current&&scopeNow.current===grant&&current.current===p&&
+      (grant.scope!=='page'||visiblePage.current===answer.pageId)
+    const canWrite=():boolean=>canRead()&&!grant.readOnly
     if(answer.batch&&answer.receipt&&session){
       void acknowledge(session.sessionId,answer.receipt,async()=>{
-        if(answer.project!==p.id||answer.revision!==revision||current.current!==p||busy||pendingSave||proposal||
-          answer.access?.scope!==access.scope||answer.access.scope!=='page'&&answer.access.numbers.join()!==access.numbers.join()||
-          draft.pages[answer.index]?.id!==answer.pageId)
-          throw new CoachError('REVISION_CONFLICT','项目、版本或授权范围已变化，请重新发送',{next:'new_turn'})
+        if(!binding.allowed.current||grant.readOnly&&!answer.auditPages&&!answer.format&&answer.previewPage===undefined)
+          throw new CoachError('SCOPE_CHANGED','项目关联已解除或当前只允许查看',{next:'stop'})
+        if(answer.project!==p.id||answer.revision!==revision||!canRead()||busy||pendingSave||proposal||
+           answer.access?.scope!==access.scope||answer.access.numbers.join()!==access.numbers.join()||
+           !access.numbers.includes(answer.index+1)||draft.pages[answer.index]?.id!==answer.pageId)
+          throw new CoachError('REVISION_CONFLICT','项目、版本或授权范围已变化，请读取最新版本',{next:'read'})
         if(answer.auditPages){
           const pages=answer.auditPages
           if(pages.some(n=>access.scope==='page'?n!==answer.index+1:!access.numbers.includes(n)))throw Error('页面未授权')
           if(answer.auditFormat){
             await prepareFormulas(draft)
-            if(!live.current||current.current!==p||scopeNow.current!==grant)throw Error('检查授权已改变')
+            if(!canRead())throw Error('检查授权已改变')
             const numbers=[...pages].sort((a,b)=>a-b)
             const sheets=numbers.map(n=>layout(draft,n-1,sections[n-1]))
             for(const [i,sheet] of sheets.entries()){
               await reviewPixels(numbers[i],sheet)
-              if(!live.current||current.current!==p||scopeNow.current!==grant)throw Error('检查授权已改变')
+              if(!canRead())throw Error('检查授权已改变')
             }
             const report=preflight(draft,sheets,answer.auditFormat,undefined,numbers)
             return JSON.stringify({...report,format:answer.auditFormat,numbers,totalIssues:report.issues.length,
@@ -85,13 +97,13 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
           const type=/\.gif$/i.test(ref)?'image/gif':/\.png$/i.test(ref)?'image/png':/\.svg$/i.test(ref)?'image/svg+xml':'image/jpeg'
           imported[ref]=await picture(new File([Uint8Array.from(atob(bytes),char=>char.charCodeAt(0))],ref,{type}),1800)
         }
-        if(!live.current||current.current!==p||scopeNow.current!==grant||autoNow.current!==autoApply)throw new CoachError('REVISION_CONFLICT','项目或权限已变化，请重新发送',{next:'new_turn'})
+        if(!canRead()||autoNow.current!==autoApply)throw new CoachError('REVISION_CONFLICT','项目或权限已变化，请读取最新版本',{next:'read'})
         const buildCandidate=()=>applyBatch(draft,answer.batch!,access.scope==='page'?{scope:'page',numbers:[answer.index+1]}:access,answer.media?imported:undefined)
         if(answer.previewPage!==undefined){
           const checked=answer.batch?.updates?.map(row=>row.number)
           const candidate=Object.keys(answer.batch!).length?buildCandidate().deck:draft
           await prepareFormulas(candidate)
-          if(!live.current||current.current!==p||scopeNow.current!==grant)throw Error('预览授权已改变')
+          if(!canRead())throw Error('预览授权已改变')
           const sheet=layout(candidate,answer.previewPage-1)
           if(answer.elementOffset!==undefined)return JSON.stringify(elementReport(sheet.items,candidate.pages[answer.previewPage-1].animations??[],answer.elementOffset))
           const counts=new Map<string,number>()
@@ -103,7 +115,7 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
           const {previewSheet}=await import('./pdf-export')
           const png=await previewSheet(sheet).catch(()=>undefined)
           await reviewPixels(answer.previewPage,sheet)
-          if(!live.current||current.current!==p||scopeNow.current!==grant)throw Error('预览授权已改变')
+          if(!canRead())throw Error('预览授权已改变')
           const tables=sheet.items.flatMap(t=>t.kind==='table'?[{widthPercent:Math.round(t.w/12.8),columnsPx:t.widths.map(Math.round),rowsPt:t.heights.map(h=>Math.round(h*.75)),fontPt:t.cells[0][0].size*.75,score:t.score}]:[])
           const {aliases,stale,invalid}=sheet.adjustments
           const saved=candidate.pages[answer.previewPage-1].adjustments
@@ -120,19 +132,21 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
           JSON.stringify(draft.design)!==JSON.stringify(deck.design)&&'科研排版',draft.footer!==deck.footer&&'页脚 · '+footers[footerOf(deck)],answer.batch!.insert?.length&&'新增 '+answer.batch!.insert.length+' 页',
           answer.batch!.delete?.length&&'删除原第 '+answer.batch!.delete.join('、')+' 页',answer.batch!.order&&'调整顺序',
           answer.batch!.updates?.length&&'改写原第 '+answer.batch!.updates.map(item=>item.number).join('、')+' 页'].filter(Boolean).join('　')
-        const result:Proposal={deck,index:0,count:deck.pages.length,reason:'批量改稿 · '+deck.pages.length+' 页',native:true,batch,detail,followId,traceId:answer.traceId}
+        if(!canWrite())throw new CoachError('SCOPE_CHANGED','当前项目不可修改',{next:'stop'})
+        const result:Proposal={deck,index:0,count:deck.pages.length,reason:'批量改稿 · '+deck.pages.length+' 页',native:true,batch,detail,followId,traceId:answer.traceId,taskId:answer.taskId,canWrite}
         if(autoApply&&answer.autoApply===autoApply){
-          await saveNative(result,true)
+          const undoSteps=await saveNative(result,true)
           if(directory.current&&directory.current.deck!==result.deck)return JSON.stringify({state:'saved',name:deck.name,total:deck.pages.length,sync:'paused',message:'仅已保存到本机，源稿目录同步暂停，请在右栏处理。'})
           return JSON.stringify({state:'saved',name:deck.name,total:deck.pages.length,updated:answer.batch!.updates?.filter(row=>batch.includes(row.number-1)).map(row=>row.number),
-            inserted:answer.batch!.insert?.length,removed:answer.batch!.delete,undo:true,message:'整批已保存，已保留修改前版本，可一次撤销。'})
+            inserted:answer.batch!.insert?.length,removed:answer.batch!.delete,undo:true,undoSteps,
+            message:undoSteps>1?`已保存，可一次撤销本任务连续的 ${undoSteps} 次修改，中间稿保留在版本中。`:'整批已保存，已保留修改前版本，可一次撤销。'})
         }
         setCompare('both');preview(result)
         return JSON.stringify({state:'pending',name:deck.name,total:deck.pages.length,next:'wait_user',message:'整批候选已送达，等待讲者确认，尚未写入。'})
       }).catch(()=>fail('无法发送保存回执，请核对当前版本'))
       return
     }
-    if(answer.project!==p.id || answer.revision!==revision || current.current.draft!==draft)return
+    if(!canWrite()||answer.project!==p.id || answer.revision!==revision || !access.numbers.includes(answer.index+1))return
     const original=draft.pages[answer.index]
     if(!original || original.id!==answer.pageId)return
     try{
@@ -141,7 +155,7 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
         return {...checkedPage(next,base),seconds:next.seconds}
       })
       const result={deck:reconcile(draft,changePage(draft,original,pages),new Set([original.id])),index:answer.index,count:pages.length,
-        reason:answer.reason,native:true,followId:pages.at(-1)!.id,traceId:answer.traceId}
+        reason:answer.reason,native:true,followId:pages.at(-1)!.id,traceId:answer.traceId,taskId:answer.taskId,canWrite}
       if(original.layout==='course'){
         const audit=layout(result.deck,answer.index)
         if(audit.errors.length)throw Error(audit.errors[0])
@@ -153,6 +167,6 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
         preview(result)
       }
     }catch(e){fail(message(e))}
-  },options.quotes)
+  },options.quotes,options.linkControl)
   return {binding,compare,setCompare,reset}
 }

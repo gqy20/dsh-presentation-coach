@@ -1,9 +1,36 @@
-import {useState} from 'react'
+import {useLayoutEffect,useRef,useState} from 'react'
 import {pageRange,type Scope} from './batch'
 import type {Deck} from './model'
+import {restoreLink,storeLink,type Grant} from './link-state'
 
-export type Grant={scope:Scope;ids?:string[]}
-export function ScopePicker({draft,grant,change}:{draft:Deck;grant:Grant;change:(value:Grant)=>void}){
+export type {Grant}
+export type LinkControl={token?:string;explicit:{current?:string};toggle:(value:boolean)=>void}
+export function useProjectLink(session:string|undefined,project:string,draft:Deck,pageId:string,select:(id:string)=>void){
+  const key=JSON.stringify([session,project])
+  const initial=()=>({key,...restoreLink(session,project,draft.pages.map(p=>p.id))})
+  const [link,update]=useState(initial)
+  if(link.key!==key)update(initial())
+  const {grant,token}=link
+  const explicit=useRef<string|undefined>(undefined)
+  useLayoutEffect(()=>{
+    if(token&&link.pageId&&grant.scope==='page')select(link.pageId)
+  },[key])
+  // Persist immediately on a click (before a reload) and when navigating.
+  function persist(next:typeof link){
+    if(session)storeLink(session,project,{...next,pageId})
+    update(next)
+  }
+  useLayoutEffect(()=>{
+    if(session&&link.key===key)storeLink(session,project,{grant,token,pageId})
+  },[session,project,pageId,token,grant])
+  function toggle(on:boolean){
+    const token=on?crypto.randomUUID():undefined
+    explicit.current=token
+    persist({...link,token})
+  }
+  return {grant,setGrant:(grant:Grant)=>persist({...link,grant}),linkControl:{token,explicit,toggle}}
+}
+export function ScopePicker({draft,grant,change,autoApply,onAuto}:{draft:Deck;grant:Grant;change:(value:Grant)=>void;autoApply?:string;onAuto?:(auto:boolean)=>void}){
   const [choosing,choose]=useState(false)
   const [value,setValue]=useState('')
   const [error,fail]=useState('')
@@ -11,22 +38,32 @@ export function ScopePicker({draft,grant,change}:{draft:Deck;grant:Grant;change:
   function submit(){
     try{
       const ids=pageRange(value,draft.pages.length).map(number=>draft.pages[number-1].id)
-      change({scope:'selected',ids})
+      change({scope:'selected',ids,readOnly:grant.readOnly})
       choose(false)
     }catch(error){fail((error as Error).message)}
   }
   return <div className="draft-scope">
-    <select aria-label="关联范围" title="会话模型可读取并修改范围内的页面" value={grant.scope}
+    <select aria-label="关联范围" title="仅允许当前对话访问所选范围" value={grant.scope}
       onChange={event=>{
         const scope=event.target.value as Scope|'choose'
         if(scope==='selected'||scope==='choose'){
           setValue(selected.join(','));fail('');choose(true)
-        }else{choose(false);change({scope})}
+        }else{choose(false);change({scope,readOnly:grant.readOnly})}
       }}>
       <option value="page">当前页</option>
       <option value="selected">{grant.scope==='selected'?'已选 '+selected.length+' 页':'选定页面'}</option>
       {grant.scope==='selected'&&<option value="choose">调整页码…</option>}
       <option value="all">整份项目</option>
+    </select>
+    <select aria-label="AI 修改方式" title="仅查看可分析页面，确认后修改需手动接受，自动应用会保留改前版本"
+      value={grant.readOnly?'view':autoApply?'auto':'confirm'} onChange={e=>{
+        const mode=e.target.value
+        if(mode!=='view'&&onAuto)onAuto(mode==='auto')
+        change({...grant,readOnly:mode==='view'})
+      }}>
+      <option value="view">仅查看</option>
+      {(onAuto||!autoApply)&&<option value="confirm">先确认</option>}
+      {(onAuto||autoApply)&&<option value="auto">自动应用</option>}
     </select>
     {choosing&&<div className="draft-range" role="group" aria-label="选择页码">
       <input autoFocus aria-label="授权页码" placeholder="例如 1,3,5-12" value={value}

@@ -1,0 +1,143 @@
+import {chromium} from 'playwright-core'
+import {build} from 'esbuild'
+import {readFileSync} from 'node:fs'
+import assert from 'node:assert/strict'
+
+// Run the real host bridge and editor on opposite sides of the HTTP transport.
+// The browser context has its own IndexedDB; no user project or DSH URL is used.
+const host=await build({entryPoints:['src/studio/agent.ts'],platform:'node',bundle:true,write:false,format:'esm'})
+const {SlideBridge}=await import('data:text/javascript;base64,'+Buffer.from(host.outputFiles[0].contents).toString('base64'))
+const agent={id:'test-session',status:'running'},hooks={}
+const bridge=new SlideBridge()
+bridge.install({agents:{get:id=>id===agent.id?agent:undefined},on:(name,fn)=>hooks[name]=fn,tools:{register(){},guard(){}}})
+async function enter(){
+  const message={id:crypto.randomUUID(),source:{kind:'user'},content:[]}
+  hooks['agent/inbox/inserted']({agent,message})
+  const {messages}=await hooks['agent/pre-step']({agent,messages:[message]},async()=>({kind:'enter',messages:[message]}))
+  const ref=messages[1]?.content[0].text.match(/ref=([a-f0-9-]+)/)?.[1]
+  assert.ok(ref,'The linked session should issue a reference')
+  return ref
+}
+const execute=async(action,ref,params)=>{
+  const input={action,ref,payload:JSON.stringify(params)},exec={agent,signal:AbortSignal.timeout(6000)}
+  const rejected=bridge.guard({...exec,name:'ppt_studio',arguments:input})
+  if(rejected)throw Error(rejected)
+  return JSON.parse(await bridge.tool.execute(input,exec))
+}
+const bundle=await build({stdin:{contents:`
+import {createRoot} from 'react-dom/client'
+import {useState} from 'react'
+import {Editor} from './src/studio/Studio'
+import {blank} from './src/studio/model'
+import {getProject,createProject,storeProject} from './src/studio/library'
+const session={sessionId:'test-session',watch:fn=>{fn(true);return ()=>{}},publish:()=>()=>{},open(){}}
+async function mount(){
+  const project=sessionStorage.testProject?await getProject(sessionStorage.testProject):await createProject({name:'连续编辑',theme:'jade',pages:[{...blank('原始标题'),body:'原始正文',notes:'保留讲稿'}]})
+  sessionStorage.testProject=project.id
+  sessionStorage.testAuto??=crypto.randomUUID()
+  window.saved=()=>getProject(project.id)
+  window.verifyGuard=async()=>{
+    const before=await window.saved()
+    try{await storeProject({...before,draft:{...before.draft,name:'禁止写入'}},()=>{throw Error('撤销授权')})}
+    catch(e){return e.message==='撤销授权'&&(await window.saved()).revision===before.revision}
+    return false
+  }
+  function App(){
+    const [busy,setBusy]=useState(false)
+    return <Editor p={project} initial={1} list={[]} session={session} autoApply={sessionStorage.testAuto}
+      feedbackProps={{}} blocked={{current:false}} settings={props=>{window.draft=props.draft;return null}} busy={busy}
+      run={async(fn,label,propagate)=>{setBusy(true);try{await fn()}catch(e){window.testError=e.message;if(propagate)throw e}finally{setBusy(false)}}} onSaved={()=>{}}/>
+  }
+  createRoot(document.querySelector('.draft-studio')).render(<App/>)
+}
+mount()
+`,loader:'tsx',resolveDir:process.cwd()},plugins:[{name:'editor-entry',setup(b){
+  b.onResolve({filter:/dsh-client-ui-primitives/},()=>({path:'ui',namespace:'host'}))
+  b.onLoad({filter:/.*/,namespace:'host'},()=>({contents:"export const Button='button',IconSettingsOutlineRegular=()=>null"}))
+  b.onLoad({filter:/[\\/]Studio\.tsx$/},({path})=>({contents:readFileSync(path,'utf8')+'\nexport {Editor}',loader:'tsx'}))
+}}],define:{coachBuild:'"test"'},jsx:'automatic',bundle:true,write:false,format:'iife'})
+const browser=await chromium.launch({channel:'chrome',headless:true}).catch(()=>chromium.launch({channel:'msedge',headless:true}))
+try{
+  const p=await browser.newPage({viewport:{width:1250,height:820}})
+  p.setDefaultTimeout(5000)
+  const errors=[]
+  p.on('pageerror',error=>errors.push(error.message))
+  await p.route('**/*',async route=>{
+    const request=route.request()
+    if(request.isNavigationRequest())return route.fulfill({contentType:'text/html',body:'<div data-presentation-coach><div class="draft-studio"></div></div>'})
+    const endpoint=request.url().split('/').at(-1)
+    if(!['studio-focus','studio-result'].includes(endpoint))return route.abort()
+    const data=JSON.parse(request.postData())
+    const json=endpoint==='studio-focus'?bridge.focus(data):{ok:bridge.commands.reply(data.sessionId,data.id,data.error,data.status,data.issue)}
+    await route.fulfill({json})
+  })
+  async function mount(){
+    await p.goto('http://localhost/')
+    await p.addStyleTag({content:readFileSync('src/studio/studio.css','utf8')})
+    await p.addScriptTag({content:bundle.outputFiles[0].text})
+    await p.locator('.draft-binding').waitFor()
+  }
+  const active=p.locator('.draft-binding[data-link-state="active"]')
+  await mount()
+  await p.getByLabel('关联对话',{exact:true}).click()
+  await active.waitFor()
+  const ref=await enter()
+  const read=async()=> (await execute('read',ref,{pages:[1],fields:['title','notes']}))[0]
+  assert.equal((await read()).title,'原始标题')
+  for(const title of ['第一次修改','第二次修改']){
+    const result=await execute('batch',ref,{updates:[{number:1,title}]})
+    assert.equal(result.state,'saved')
+    assert.equal(result.undoSteps,title==='第一次修改'?1:2)
+    assert.equal((await read()).title,title)
+    assert.equal(await p.evaluate(async()=>(await window.saved()).draft.pages[0].title),title)
+  }
+  assert.equal((await execute('audit',ref,{pages:[1]})).totalIssues,0)
+  assert.equal(await p.evaluate(()=>window.verifyGuard()),true)
+  assert.deepEqual(await p.evaluate(async()=>(await window.saved()).versions.map(v=>v.deck.pages[0].title)),['第二次修改','第一次修改','原始标题'])
+  await mount()
+  await active.waitFor()
+  assert.equal((await read()).title,'第二次修改')
+  await p.locator('.draft-paper').focus();await p.keyboard.press('Control+z')
+  await p.waitForFunction(()=>window.draft.pages[0].title==='原始标题')
+  await p.locator('.draft-state[aria-label="已保存"]').waitFor()
+  assert.equal(await p.evaluate(async()=>(await window.saved()).draft.pages[0].title),'原始标题')
+  await active.waitFor()
+  assert.equal((await read()).notes,'保留讲稿')
+  await p.getByLabel('重做',{exact:true}).click()
+  await p.waitForFunction(()=>window.draft.pages[0].title==='第二次修改')
+  await p.locator('.draft-state[aria-label="已保存"]').waitFor()
+  assert.equal(await p.evaluate(async()=>(await window.saved()).draft.pages[0].title),'第二次修改')
+  await active.waitFor()
+  assert.equal((await read()).title,'第二次修改')
+  // The user writes notes between the Agent's last read and its next batch.
+  // Rebase the independent title change but start a fresh undo group.
+  await p.getByLabel('讲者备注').fill('手动新讲稿')
+  await p.getByLabel('讲者备注').blur()
+  await p.locator('.draft-state[aria-label="已保存"]').waitFor()
+  await active.waitFor()
+  const merged=await execute('batch',ref,{updates:[{number:1,title:'用户编辑之后'}]})
+  assert.equal(merged.state,'saved')
+  assert.equal(merged.undoSteps,1)
+  assert.equal((await read()).notes,'手动新讲稿')
+  await p.getByLabel('撤销',{exact:true}).click()
+  await p.locator('.draft-state[aria-label="已保存"]').waitFor()
+  const restored=await p.evaluate(async()=>(await window.saved()).draft.pages[0])
+  assert.equal(restored.title,'第二次修改')
+  assert.equal(restored.notes,'手动新讲稿')
+  await p.getByLabel('AI 修改方式').selectOption('view')
+  await mount()
+  await active.waitFor()
+  assert.equal(await p.getByLabel('AI 修改方式').inputValue(),'view')
+  const view=await enter()
+  assert.equal((await execute('status',view)).readOnly,true)
+  await assert.rejects(execute('batch',view,{updates:[{number:1,title:'禁止写入'}]}),/SCOPE_DENIED/)
+  assert.equal(await p.evaluate(async()=>(await window.saved()).draft.pages[0].title),'第二次修改')
+  await active.click()
+  await p.getByLabel('关联对话',{exact:true}).waitFor()
+  await mount()
+  await p.getByLabel('关联对话',{exact:true}).waitFor()
+  await assert.rejects(execute('read',view,[1]),/REF_REVOKED|REF_EXPIRED/)
+  assert.deepEqual(errors,[])
+  assert.equal(await p.evaluate(()=>window.testError),undefined)
+  console.log('Continuous editing: two saved batches, read-back, audit, reload, task undo/redo, transaction guard, read-only and persisted unlink passed.')
+}finally{bridge.commands.close();await browser.close()}

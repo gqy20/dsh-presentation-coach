@@ -37,7 +37,7 @@ import {Conflict,createProject,projects,getProject} from './library'
 import {
   type Page, type Deck, type Project, type Binding, type Layout,
   themes,paragraphGaps,pageFonts,layouts,transitions,blank,bind,duration,splitPage,lines,noteSeconds,diffDecks,
-  heading,continuation,checkpoint,changePage,markdown,maxPages
+  heading,continuation,checkpoint,taskCheckpoint,changePage,markdown,maxPages
 } from './model'
 import { layout, draftPlanner } from './layout'
 import {trimFigure} from './figure-trim'
@@ -49,7 +49,7 @@ import {pageHeaders} from './design'
 import {frontKinds} from './defense'
 import { defenseKinds, courseKinds, paperKinds, type Reference } from './course'
 import {assetId} from './assets'
-import { ScopePicker, type Grant } from './Scope'
+import { ScopePicker, useProjectLink } from './Scope'
 import { useStudioPanel } from './launch'
 import {mathPages,hasMath} from './formula'
 import {formatExcerpt} from './inline-edit'
@@ -68,6 +68,7 @@ type Props={
   renameId?:string
   session?:Session
   autoApply?:string
+  onAuto?:(auto:boolean)=>void
   settings:(project:ProjectControls,id?:string)=>React.ReactNode
   settingsOpen:boolean
   openSettings:()=>void
@@ -397,7 +398,7 @@ type EditorProps=Props & {
   onSaved:(p:Project)=>void; run:(fn:()=>Promise<void>,name?:string,propagate?:boolean)=>Promise<void>; back?:()=>void
 }
 
-function Editor({renameId,list,folder,source,detach,session,autoApply,settings,settingsOpen,openSettings,feedbackEnabled,p:initial,initial:position,report,revisionLine,clearRevision,link,onClose,onRehearse,busy,picker,onSaved,run,blocked,feedbackProps,back}:EditorProps){
+function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,settings,settingsOpen,openSettings,feedbackEnabled,p:initial,initial:position,report,revisionLine,clearRevision,link,onClose,onRehearse,busy,picker,onSaved,run,blocked,feedbackProps,back}:EditorProps){
   const bodyId=useId()
   const state=useProjectDraft(initial,folder,onSaved,link,position)
   const {p,set,current,persisted,id,select,queue,confirmation,setConfirmation,applied,history,undo,remember,redo,forward,
@@ -421,7 +422,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
   const [tools,openTools]=useState<EditorTool>()
   const [over,draggingImages]=useState(false)
   const [proposal,preview]=useState<Proposal>()
-  const [grant,setGrant]=useState<Grant>({scope:'all'})
+  const {grant,setGrant,linkControl}=useProjectLink(session?.sessionId,p.id,p.draft,id,select)
   const [expanded,expand]=useState(!session||report?.studio?.project===initial.id)
   const [inspected,inspectLayer]=useState<{page:string;object:string}>()
   useEffect(()=>{
@@ -527,6 +528,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
     if(document.activeElement===document.body)focusRequest.current={key,source:document.body}
   },[revisionLine])
   const {binding,compare,setCompare,reset}=useStudioAgent(state,{
+    linkControl,
     quotes:{references,focusRequest,consume:keys=>setSelection(previous=>({...previous,refs:previous.refs.filter(ref=>!ref.key||!keys.includes(ref.key))})),
       clear:()=>setSelection({deck:draft,refs:[]}),
       remove:ref=>setSelection({deck:draft,refs:references.filter(item=>item!==ref)}),
@@ -755,17 +757,22 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
     setTab('edit')
   }
   async function saveNative(result:Proposal,automatic:boolean){
-    const before=checkpoint(p,result.batch?'批量修改前':'修改前')
-    const next=checkpoint({...before,draft:result.deck},(automatic?'自动应用 · ':'')+result.reason)
+    const {next,base,continued}=taskCheckpoint(p,result.deck,(automatic?'自动应用 · ':'')+result.reason,!!result.batch,automatic?result.taskId:undefined)
+    const guard=()=>{
+      if(!state.live.current||!binding.allowed.current||scopeNow.current!==grant||grant.readOnly||automatic&&autoNow.current!==autoApply)
+        throw new CoachError('SCOPE_CHANGED','项目关联或修改权限已变化，已停止保存',{next:'stop'})
+      if(pendingSave||current.current!==p)throw new CoachError('REVISION_CONFLICT','项目已变化，请读取最新版本',{next:'read'})
+      if(!result.canWrite?.())throw new CoachError('SCOPE_CHANGED','原改稿授权已失效，已停止保存',{next:'stop'})
+    }
     await run(async()=>{
       const formulaPages=mathPages(result.deck).flatMap((page,index)=>hasMath(page)?[index]:[])
       if(formulaPages.length){
         await prepareFormulas(result.deck)
         checkDeck(result.deck,formulaPages)
-        if(!state.live.current||scopeNow.current!==grant||automatic&&autoNow.current!==autoApply)throw Error('项目或权限已变化，请重新发送')
       }
-      if(pendingSave||current.current!==p)throw new CoachError('REVISION_CONFLICT','项目已变化，请重新发送',{next:'new_turn'})
-      try{await measured('save',()=>queue.save(next),p.id,next.draft,result.traceId)}catch(error){
+      guard()
+      try{await measured('save',()=>queue.save(next,guard),p.id,next.draft,result.traceId)}catch(error){
+        if(error instanceof CoachError)throw error
         if(error instanceof Conflict)throw new CoachError('REVISION_CONFLICT','已有更新版本，请核对项目',{next:'new_turn'})
         if(error instanceof Error&&error.name==='QuotaExceededError')throw new CoachError('STORAGE_FULL','本机空间不足，请清理存储',{next:'stop'})
         throw new CoachError('SAVE_FAILED','写入失败，请核对项目版本和本地存储',{next:'check_status'})
@@ -773,12 +780,13 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
       reportRepair(next.draft)
       persisted.current=next;current.current=next;set(next);onSaved(next)
       if(directory.current)await syncDraft(next.draft)
-      remember(previous=>[draft,...previous].slice(0,50));forward([])
+      remember(previous=>continued&&previous[0]===base?previous:[base,...previous].slice(0,50));forward([])
       followEdit(next.draft,result.followId)
       if(!automatic)setTab('edit')
       preview(undefined)
-      setConfirmation({applied:true,text:result.batch?'已批量更新':'第 '+(result.index+1)+' 页已更新'})
+      setConfirmation({applied:true,text:continued?'已合并本次任务的修改，可一起撤销':result.batch?'已批量更新':'第 '+(result.index+1)+' 页已更新'})
     },'保存会话改稿',true)
+    return next.versions[0]?.task?.step??1
   }
   async function play(){
     if(!draft.name.trim())throw Error('项目名缺失 · 填写项目名')
@@ -884,7 +892,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
       <div className="draft-actions">
         {session&&<div className="draft-association">
           {binding.button}
-          {binding.enabled&&<ScopePicker draft={draft} grant={grant} change={setGrant}/>}
+          <ScopePicker draft={draft} grant={grant} change={value=>{setSelection({deck:draft,refs:[]});setGrant(value)}} autoApply={autoApply} onAuto={onAuto}/>
         </div>}
         <SettingsButton disabled={busy} open={settingsOpen} onClick={openSettings}/>
         <ExportMenu disabled={busy||!!exporting} onExport={format=>void output(format).catch(()=>{})}>
@@ -1257,6 +1265,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
             return <div className="draft-version" key={v.id}>
               <div>
               <strong title={v.reason}>V{p.versions.length-i} · {v.reason}</strong>
+              {v.task&&<small>任务第 {v.task.step} 次保存 · 从 V{p.versions.length-p.versions.findIndex(row=>row.id===v.task?.base)} 开始</small>}
               <small title={new Date(v.date).toLocaleString()+' · '+v.deck.pages.length+' 页'}>{compactDate(v.date)}</small>
               <small data-same={!diff.details.length}>{diff.summary}</small>
               </div>

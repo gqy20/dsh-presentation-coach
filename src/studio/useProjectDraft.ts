@@ -5,7 +5,7 @@ import {DraftQueue} from './actions'
 import {saveDirectory,type Directory} from './directory'
 import {prune} from './project-files'
 import {Conflict,createProject} from './library'
-import {mergeDecks,type Binding,type Project,type Deck} from './model'
+import {mergeDecks,taskUndo,type Binding,type Project,type Deck} from './model'
 import {rememberSource,syncReason} from './source-binding'
 import {startMetric,measured} from './performance'
 
@@ -31,7 +31,10 @@ export function useProjectDraft(initial:Project,folder:Directory|undefined,onSav
   const [confirmation,setConfirmation]=useConfirmation()
   const applied=confirmation?.applied?confirmation.text:''
 
-  const [undo,remember]=useState<Deck[]>([])
+  const [undo,remember]=useState<Deck[]>(()=>{
+    const base=taskUndo(initial)
+    return base?[base]:[]
+  })
   const [redo,forward]=useState<Deck[]>([])
   const current=useRef(p)
   const persisted=useRef(p)
@@ -157,7 +160,7 @@ export function useProjectDraft(initial:Project,folder:Directory|undefined,onSav
       onSaved(copy)
       // The original project keeps the other window's saved draft; the copy holds local edits.
       current.current=saved;persisted.current=saved
-      set(saved)
+      set(saved);remember([]);forward([])
       await journal.clear().catch(()=>{})
       resolveConflict(undefined)
       status('已保存')
@@ -170,7 +173,7 @@ export function useProjectDraft(initial:Project,folder:Directory|undefined,onSav
     resolveConflict(undefined)
     current.current=merged;persisted.current=saved
     record(merged)
-    set(merged);setConfirmation(undefined)
+    set(merged);remember([]);forward([]);setConfirmation(undefined)
     if(!deck.pages.some(s=>s.id===id))select(deck.pages[0].id)
     await flush(merged)
   }
@@ -181,6 +184,8 @@ export function useProjectDraft(initial:Project,folder:Directory|undefined,onSav
     if(back){remember(from.slice(1));forward([draft,...redo])}
     else{forward(from.slice(1));remember([draft,...undo])}
     change({...p,draft:target},false)
+    // Undo and redo are discrete actions. Do not defer them like keystrokes.
+    void flush(current.current).catch(()=>{})
     if(!target.pages.some(t=>t.id===id))select(target.pages[Math.min(idx,target.pages.length-1)].id)
   }
   return {recovery,recover,history,p,set,current,persisted,live,id,select,queue,confirmation,setConfirmation,applied,undo,remember,redo,forward,

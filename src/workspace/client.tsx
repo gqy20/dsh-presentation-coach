@@ -23,6 +23,7 @@ import { Feedback, useSessionWork } from './progress'
 import { Icon } from '../studio/Tools'
 import { Home, Timer, Hints } from './Home'
 import { Studio } from '../studio/Studio'
+import {restoreAuto,storeAuto} from '../studio/link-state'
 import { fromText } from '../studio/actions'
 import type { Binding, Deck } from '../studio/model'
 import { numbers, uid } from '../studio/model'
@@ -161,7 +162,16 @@ function QuestionPanel(props: PageNotesProps) {
 }
 
 export function App({session}:{session?:import('../studio/Conversation').Session}) {
-  const [autoApply,setAutoApply]=useState<string|undefined>(()=>uid())
+  const conversation=session?.sessionId
+  const [apply,setApply]=useState<{conversation?:string;token?:string}>(()=>({conversation,token:restoreAuto(conversation)}))
+  if(apply.conversation!==conversation)setApply({conversation,token:restoreAuto(conversation)})
+  const autoApply=apply.token
+  function onAuto(value:boolean){
+    const token=value?uid():undefined
+    storeAuto(conversation,token)
+    setApply({conversation,token})
+  }
+  useEffect(()=>{if(apply.conversation===conversation)storeAuto(conversation,autoApply)},[conversation,autoApply])
   const [feedbackEnabled,setFeedbackEnabled]=useState(true)
   const [projectId,chooseProject]=useState<string>()
   const [renameId,rename]=useState<string>()
@@ -583,7 +593,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
     const editing=pane==='studio'
     const files=id&&prepared?.id===id?prepared:undefined
     return <CoachSettings project={project} definition={definition} onDefinition={setDefinition}
-      agent={session?{autoApply:!!autoApply,feedback:feedbackEnabled,onApply:value=>setAutoApply(value?uid():undefined),onFeedback:setFeedbackEnabled}:undefined}
+      agent={session?{autoApply:!!autoApply,feedback:feedbackEnabled,onApply:onAuto,onFeedback:setFeedbackEnabled}:undefined}
       open={editing?editingSettings:pane==='settings'} onClose={()=>editing?showSettings(false):setPane(null)}
       rules={rules} onRules={value=>{
         rulesTouched.current=true
@@ -599,7 +609,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
   }
   if(pane==='studio')return <Studio settings={settings} settingsOpen={editingSettings} openSettings={()=>openSettingsPage('deck')} projectId={projectId} renameId={renameId} session={session} onClose={()=>{setRevisionLine(undefined);setPane(null)}} initial={page} link={studio}
     revisionLine={revisionLine} clearRevision={()=>setRevisionLine(undefined)}
-    autoApply={autoApply}
+    autoApply={autoApply} onAuto={onAuto}
     feedbackEnabled={feedbackEnabled}
     report={report.current} current={pdf&&!studio&&texts.length<=100?fromText(deckName,texts,notes):undefined}
     onRehearse={async(draft,link)=>{

@@ -1,8 +1,9 @@
-import { useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore } from 'react'
+import { useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore } from 'react'
 import type {Reference} from './elements'
 import { Icon } from './Tools'
 import { api } from '../workspace/transport'
 import type { Selection,Suggestion } from './agent'
+import type {LinkControl} from './Scope'
 
 export type Session={sessionId:string;open:()=>void;publish:(key:string,status:'running'|'attention',text:string)=>()=>void;watch:(listener:(running:boolean)=>void)=>(()=>void)|undefined}
 export type Quotes={consume:(keys:string[])=>void;references:Reference[];locate:(ref:Reference)=>void;remove:(ref:Reference)=>void;clear:()=>void;focusRequest:{current?:{key:string;source:Element}}}
@@ -70,10 +71,12 @@ function send(id:string,payload:object){
   return task
 }
 export function useConversation(session:Session|undefined, target:Selection,disabled:boolean,
-  receive:(suggestion:Suggestion)=>void,quotes?:Quotes){
+  receive:(suggestion:Suggestion)=>void,quotes:Quotes|undefined,control:LinkControl){
   const quoteRef=useRef(quotes)
   quoteRef.current=quotes
-  const [enabled,setEnabled]=useState(true)
+  const {token,explicit}=control,enabled=!!token
+  const latestControl=useRef(control)
+  latestControl.current=control
   const [activatedSession,activate]=useState<string>()
   const [state,status]=useState<'linking'|'active'|'failed'|'other'>('linking')
   const anchor=useRef<HTMLDivElement>(null)
@@ -81,9 +84,12 @@ export function useConversation(session:Session|undefined, target:Selection,disa
   const activated=!!id&&activatedSession===id
   const latest=useRef(receive)
   latest.current=receive
-  const revision=target.revision
-  const identity=JSON.stringify(target)
-  const push=useRef<((s:string)=>void)|undefined>(undefined)
+  const allowed=useMemo(()=>({current:false}),[id,token])
+  const references=target.references?.filter(ref=>target.scope==='all'||(target.scope==='selected'?
+    target.snapshots?.some(page=>page.number===ref.number):ref.number===target.index+1))
+  const identity=JSON.stringify({...target,references})
+  const push=useRef<((s:string,paused:boolean)=>void)|undefined>(undefined)
+  const disconnect=useRef<(()=>void)|undefined>(undefined)
   const running=useRef(false)
   useEffect(()=>{
     if(!id||!anchor.current||activated)return
@@ -98,20 +104,31 @@ export function useConversation(session:Session|undefined, target:Selection,disa
     return session.watch(next=>{running.current=next})
   },[session])
   useLayoutEffect(()=>{
-    if(!id||!enabled||!activated||disabled)return
-    const token=crypto.randomUUID()
+    if(!id||!token||!activated)return
     const base={sessionId:id,token}
-    let disposed=false,serial=0,cursor=0,polling=false,owned=true
-    let currentTarget=''
+    let disposed=false,serial=0,cursor=0,polling=false,owned=true,connecting=false
+    let currentTarget='',revision='',paused=true,hidden=false,started=false
+    let holding=!navigator.locks,release:(()=>void)|undefined
     let label:Hint|undefined
     const clear=(forget=true)=>{
       if(label&&hints.get(id)===label)show(id)
       if(forget)label=undefined
     }
-    const stop=()=>{
+    const unlink=()=>{
       if(disposed)return
-      disposed=true;clear()
+      owned=false;allowed.current=false;serial++;clear()
+      latestControl.current.toggle(false)
+      quoteRef.current?.clear()
       void send(id,{...base,clear:true}).catch(()=>{})
+    }
+    disconnect.current=unlink
+    const suspend=()=>{
+      serial++;connecting=false;clear()
+      if(started&&owned)void send(id,{...base,suspend:true}).catch(()=>{})
+    }
+    const lost=()=>{
+      owned=false;allowed.current=false;clear();status('other')
+      latestControl.current.toggle(false)
     }
     function handle(data:{answer?:Suggestion;consumed?:string[]}){
       const keys=data.consumed
@@ -121,32 +138,43 @@ export function useConversation(session:Session|undefined, target:Selection,disa
         latest.current(data.answer)
       }
     }
-    const sync=(data:string,resume=false)=>{
-      if(disposed||!owned)return
-      currentTarget=data
+    const sync=()=>{
+      if(disposed||!owned||paused||hidden||!holding||!currentTarget)return
+      const data=currentTarget,resume=explicit.current!==token
+      explicit.current=undefined
+      started=true;connecting=true
       const current=++serial,selection:Selection=JSON.parse(data)
+      revision=selection.revision
       const range=selection.scope==='all'?'整份项目 · '+selection.total+' 页':selection.scope==='selected'?
         '选定 '+selection.snapshots?.length+' 页':selection.section+' · 第 '+(selection.index+1)+' 页'
-      const text='PPT · '+range
+      const text='PPT · '+range+' · '+(selection.readOnly?'仅查看':selection.autoApply?'自动应用':'先确认')
       // Navigation changes the host target, but not a project/selection badge.
       const stable=label&&hints.get(id)===label&&label.text===text&&
         label.quotes?.references===quoteRef.current?.references
       if(!stable){clear();status('linking')}
       void send(id,{...base,target:selection,cursor,resume}).then(resp=>{
         if(disposed||current!==serial)return
-        if(!resp.linked){owned=false;clear();status('other');return}
+        if(!resp.linked){lost();return}
+        allowed.current=true
         if(!stable){
-          label={text,quotes:quoteRef.current,unlink:()=>{quoteRef.current?.clear();setEnabled(false)}}
+          label={text,quotes:quoteRef.current,unlink}
           show(id,label)
           status('active')
         }
         handle(resp)
       }).catch(()=>{if(!disposed && current===serial){clear();status('failed')}})
+        .finally(()=>{if(current===serial)connecting=false})
     }
-    push.current=sync
+    push.current=(data,disabled)=>{
+      currentTarget=data
+      if(disabled&&!paused)suspend()
+      paused=disabled
+      sync()
+    }
     let ticks=0
     const timer=setInterval(()=>{
-      if(disposed||!owned||polling||(!running.current && ++ticks%5!==0))return
+      if(disposed||!owned||paused||hidden||polling||connecting||(!running.current && ++ticks%5!==0))return
+      if(!label){sync();return}
       polling=true
       const current=serial
       void send(id,{...base,cursor}).then(resp=>{
@@ -156,24 +184,47 @@ export function useConversation(session:Session|undefined, target:Selection,disa
           if(resp.reason==='missing' && currentTarget){
             // A restarted Host has a fresh result cursor. Never take over a different tab.
             cursor=0
-            sync(currentTarget,true)
-          }else {owned=false;status('other')}
+            sync()
+          }else lost()
           return
         }
         if(label&&hints.get(id)!==label){show(id,label);status('active')}
         handle(resp)
       }).catch(()=>{if(!disposed && serial===current){clear(false);status('failed')}}).finally(()=>{polling=false})
     },450)
-    window.addEventListener('pagehide',stop)
-    return ()=>{stop();push.current=undefined;clearInterval(timer);window.removeEventListener('pagehide',stop)}
-  },[id,enabled,activated,disabled,revision])
-  useLayoutEffect(()=>push.current?.(identity),[id,enabled,activated,disabled,revision,identity])
+    // Duplicating a tab clones sessionStorage. Only the original tab may
+    // silently resume its token; a duplicate needs a fresh explicit click.
+    function claim(){
+      if(!navigator.locks){sync();return}
+      void navigator.locks.request('ppt-link:'+token,{ifAvailable:true},async lock=>{
+        if(disposed||hidden||!owned)return
+        if(!lock){lost();return}
+        holding=true;sync()
+        await new Promise<void>(done=>{release=done})
+      }).catch(()=>{if(!disposed&&!hidden)lost()})
+    }
+    function hide(){hidden=true;allowed.current=false;suspend();holding=!navigator.locks;release?.()}
+    function restore(){if(hidden){hidden=false;claim()}}
+    claim()
+    window.addEventListener('pagehide',hide)
+    window.addEventListener('pageshow',restore)
+    return ()=>{
+      if(!hidden)suspend()
+      release?.()
+      allowed.current=false;disposed=true;push.current=undefined;disconnect.current=undefined
+      clearInterval(timer);window.removeEventListener('pagehide',hide);window.removeEventListener('pageshow',restore)
+    }
+  },[id,token,activated])
+  useLayoutEffect(()=>push.current?.(identity,disabled),[id,token,activated,disabled,identity])
   const linked=enabled&&activated&&!disabled&&state==='active'
-  const hint=disabled?'关联暂停':!enabled?'关联到对话':state==='other'?'已被其他窗口占用':state==='failed'?'关联失败':linked?'已关联':'关联中'
-  return {anchor,linked,enabled,button:id?<button className="draft-binding" aria-pressed={linked}
-    aria-label={linked?'解除页面关联':enabled?'切换页面关联':'关联对话'}
-    data-tip={hint} aria-description={hint} data-link-state={enabled&&!disabled?state:'idle'}
-    onClick={()=>{if(enabled)quoteRef.current?.clear();setEnabled(!enabled)}} disabled={disabled}>
-    <Icon name={enabled&&!disabled&&state==='failed'?'warning':'link'} size={16}/>{!enabled&&'关联对话'}
+  const hint=disabled?'关联暂停':state==='other'?'其他窗口已关联，点击切换到此处':!enabled?'按所选范围和方式关联当前对话':state==='failed'?'正在重连，点击解除关联':linked?'已关联，点击解除':'关联中'
+  return {anchor,linked,enabled,allowed,button:id?<button className="draft-binding" aria-pressed={linked}
+    aria-label={enabled?'解除页面关联':'关联对话'}
+    data-tip={hint} aria-description={hint} data-link-state={!disabled&&(enabled||state==='other')?state:'idle'}
+    onClick={()=>{
+      if(enabled&&disconnect.current){disconnect.current();return}
+      status('linking');control.toggle(!enabled)
+    }} disabled={disabled&&!enabled}>
+    <Icon name={enabled&&!disabled&&state==='failed'?'warning':'link'} size={16}/>{!enabled?(state==='other'?'切换到此处':'关联对话'):state==='failed'?'重连中':null}
   </button>:null}
 }

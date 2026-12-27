@@ -27,11 +27,13 @@ export class Conflict extends Error {
   }
 }
 // Keep the index and project in one transaction. Two open windows may not overwrite each other.
-export async function storeProject(p:Project){
+export async function storeProject(p:Project,guard?:()=>void){
   const next={...p,revision:p.revision+1}
   const packed=await separate(next)
   try{
     await update<unknown,Entry[]>(key(p.id),listKey,(prev,list=[])=>{
+      // Permission and active project may change during asset encoding or queueing.
+      guard?.()
       const saved=prev===undefined?undefined:unpackProject(prev)
       if((saved?.revision??0)!==p.revision)throw new Conflict(saved??next)
       return [packProject(packed.project),[{id:p.id,name:p.draft.name,date:Date.now()},...list.filter(x=>x.id!==p.id)]]

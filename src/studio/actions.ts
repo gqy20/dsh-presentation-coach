@@ -229,9 +229,9 @@ export class DraftQueue {
   constructor(initial:Project){this.revision=initial.revision}
   get base(){return this.revision}
   reset(revision:number){this.revision=revision}
-  save(p:Project) {
+  save(p:Project,guard?:()=>void) {
     const task=this.tail.then(async()=>{
-      const saved=await storeProject({...p,revision:this.revision})
+      const saved=await storeProject({...p,revision:this.revision},guard)
       this.revision=saved.revision
     })
     this.tail=task.catch(()=>{})
