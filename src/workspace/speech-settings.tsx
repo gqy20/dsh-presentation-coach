@@ -2,16 +2,21 @@ import { useEffect, useState } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Feedback, useConfirmation } from './progress'
 import { api } from './transport'
+import {SavedCredential} from './SavedCredential'
 
 export function SpeechSettings({locked}: {locked: boolean}) {
   const [source, setSource] = useState<'plugin' | 'system' | 'none'>()
+  const [origin,setOrigin]=useState('')
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useConfirmation()
   const [error, setError] = useState('')
   useEffect(() => {
     let active = true
-    api('speech-status').then(r => { if (active) setSource(r.source) })
+    api('speech-status').then(r => { if (active) {
+      setSource(r.source)
+      if(r.ref)setOrigin((r.environment?'环境变量':'DSH 凭据')+' · '+r.ref)
+    } })
       .catch(() => { if (active) setError('读取配置失败，请重新打开设置') })
     return () => { active = false }
   }, [])
@@ -26,8 +31,9 @@ export function SpeechSettings({locked}: {locked: boolean}) {
   return <form className="coach-def-body coach-speech" onSubmit={e => { e.preventDefault(); void submit() }}>
     <div className="coach-key-line">
       <label htmlFor="coach-speech-key">千问 API Key</label>
-      <p id="coach-key-hint">{source === 'system' ? '本机密钥' : source === 'plugin' ? '已配置' : '需要开通实时语音服务的千问或百炼密钥'}</p>
+      <p id="coach-key-hint">{source === 'system' ? origin||'本机密钥' : source === 'plugin' ? '已保存到 DSH 凭据服务' : '需要开通实时语音服务的千问或百炼密钥'}</p>
     </div>
+    {source==='plugin'&&!busy&&!key&&<SavedCredential kind="speech"/>}
     <div className="coach-speech-actions">
     <input aria-describedby="coach-key-hint" id="coach-speech-key" type="password" autoComplete="off" spellCheck={false}
       value={key} disabled={locked || busy} onChange={e => { setKey(e.currentTarget.value); setNotice(undefined); setError('') }}

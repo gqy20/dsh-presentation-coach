@@ -6,12 +6,12 @@ import workspace from '../workspace-assets/host.cjs'
 const valid={text:'现场观察到混合信号',evidence:[{id:'P1',quote:'观察到混合信号'}]}
 const invalid={text:'其他解释已被排除',evidence:[{id:'R50',quote:'其他解释已被排除'}]}
 const study={page:1,question:'如何排除其他解释？',sources:[{id:'P1',text:'观察到混合信号'},{id:'R50',text:'其他解释已被排除'}]}
-function harness(t,drive,metrics,sessionProjections){
+function harness(t,drive,metrics,sessionProjections,resolve=async()=>({value:'offline'})){
   let route, disposed=false, ids=new Set()
   const cleanup=[]
   t.after(()=>{cleanup.reverse().forEach(fn=>fn())})
   workspace.apply({
-    credentials:{resolve:async()=>({value:'offline'})},effect:fn=>cleanup.push(fn()),
+    credentials:{resolve},effect:fn=>cleanup.push(fn()),
     sessionProjections,
     webServer:{register:r=>{route=r;return ()=>{}}},
     agentDefaultModel:{currentSelection:()=>({provider:'fake',model:'offline'})},
@@ -32,11 +32,14 @@ function harness(t,drive,metrics,sessionProjections){
       },dispose:async()=>{disposed=true}}
     }}
   },undefined,metrics)
-  return {ids,disposed:()=>disposed,route:()=>route,request:async (input,path='research',peer)=>{
+  return {ids,disposed:()=>disposed,route:()=>route,request:async (input,path='research',peer,remoteAddress,origin)=>{
     const req=Object.assign(Readable.from([Buffer.from(JSON.stringify(input))]),{
-      method:'POST',url:route.path+'/'+path,headers:{'x-presentation-coach':'1'}})
+      method:'POST',url:route.path+'/'+path,socket:{remoteAddress},headers:{'x-presentation-coach':'1',origin}})
     let status,body
-    await route.handler(req,{writeHead:s=>{status=s},end:b=>{body=JSON.parse(b)}},peer)
+    await route.handler(req,{writeHead:(s,headers)=>{
+      status=s
+      if(path==='saved-credential')assert.equal(headers['cache-control'],'no-store')
+    },end:b=>{body=JSON.parse(b)}},peer)
     return {status,body}
   }}
 }
@@ -131,6 +134,33 @@ test('0.3 连接身份来自宿主，非所有者不能管理凭据或更换页�
     assert.equal((await host.request({owner:true},op,peer)).status,403)
   }
   assert.equal((await host.request({},'speech-status',{principal:{kind:'owner'}})).status,200)
+})
+
+test('凭据仅本机桌面所有者按固定用途读取，状态不含明文，系统回退密钥不可导出',async t=>{
+  const refs=[]
+  let stored=true
+  const host=harness(t,null,null,null,async ref=>{
+    refs.push(ref)
+    if(ref==='PRESENTATION_COACH_QIANWEN_API_KEY')return stored?{value:'test-speech'}:undefined
+    if(ref==='PRESENTATION_COACH_JIANGUOYUN')return {value:JSON.stringify({root:'other',password:'test-cloud'})}
+    return {value:'system-key'}
+  })
+  const owner={principal:{kind:'owner'}}
+  const path='saved-credential',local='127.0.0.1'
+  for(const peer of [undefined,{principal:{kind:'guest'}}]){
+    assert.equal((await host.request('speech',path,peer,local)).status,403)
+  }
+  assert.equal((await host.request('speech',path,owner,'192.0.2.1')).status,403)
+  assert.equal((await host.request('speech',path,owner,local,'http://localhost')).status,403)
+  assert.equal((await host.request('QIANWEN_API_KEY',path,owner,local)).status,400)
+  assert.deepEqual(refs,[])
+  assert.deepEqual((await host.request('speech',path,owner,local)).body,{value:'test-speech'})
+  assert.equal((await host.request('cloud',path,owner,local)).status,404)
+  stored=false
+  const status=await host.request({},'speech-status',owner)
+  assert.equal(status.body.source,'system')
+  assert.ok(!JSON.stringify(status).includes('system-key'))
+  assert.equal((await host.request('speech',path,owner,local)).status,404)
 })
 
 test('PDF 转换拒绝无效的文件，不启动 PowerPoint',async t=>{

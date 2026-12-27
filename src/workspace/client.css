@@ -674,6 +674,12 @@ dialog.coach-text-detail pre {max-height:55vh;overflow:auto;white-space:pre-wrap
 .coach-cloud button.cloud-primary {background:#184e40;color:white;padding-inline:14px}
 .coach-cloud button.cloud-primary:hover {background:#226655}
 .coach-cloud .cloud-linked {display:grid;gap:6px;overflow-wrap:anywhere}
+.coach-saved-secret {display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:13px;margin:4px 0}
+.coach-saved-secret span {margin-right:4px}
+.coach-settings-modal .coach-saved-secret button {min-height:30px;padding:4px 10px;border:0;border-radius:8px;background:#e7f1ed;color:#185742;cursor:pointer}
+.coach-settings-modal .coach-saved-secret button:hover {background:#d9ebe3}
+.coach-saved-secret small {color:var(--subtle)}
+.coach-settings-modal .coach-saved-secret input {flex:1 0 100%;min-width:0;box-sizing:border-box;border:0;border-radius:8px;background:#f2f5f4;color:#24312c;padding:8px 10px;font:13px/1.5 Consolas,monospace}
 .coach-cloud [role=alert] {font-size:13px;color:#984410;margin:0}
 .coach-cloud [role=status] {color:#126247}
 .coach-storage .storage-modes {display:flex;flex-wrap:wrap;gap:2px;border-radius:18px;background:var(--field);padding:3px}

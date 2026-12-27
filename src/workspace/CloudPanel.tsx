@@ -1,6 +1,7 @@
 import {Icon} from '../studio/Tools'
 import {useEffect,useState} from 'react'
 import {api} from './transport'
+import {SavedCredential} from './SavedCredential'
 import {read,save} from './storage'
 import {readPersonal,parsePersonal,storePersonal} from '../studio/templates'
 import {discoverProjects} from '../studio/managed'
@@ -144,6 +145,7 @@ export function CloudPanel({root,disabled,scope}:{root:string;disabled:boolean;s
     </div>
     {state?.connected?<div className="cloud-linked">
       <div>{state.account.replace(/^(.).*(@.*)$/,'$1***$2')} · /{state.folder}</div>
+      {!busy&&<SavedCredential key={root+state.account} kind="cloud"/>}
       <small>{state.last?'上次同步 '+new Date(state.last).toLocaleString():'尚未同步'} · {state.auto?'每 5 分钟同步':'手动同步'}</small>
       {failure&&<p role="alert" title={failure.traceId}>{stages[failure.stage]??'同步'}失败 · {failure.code} · {failure.traceId.slice(0,8)}{retry&&'，请在 '+retry+' 后重试'}</p>}
       {state.summary&&!failure&&<small title={state.summary.traceId}>上次上传 {state.summary.uploaded} · 下载 {state.summary.downloaded} · 复用 {state.summary.reused} · {(state.summary.durationMs/1000).toFixed(1)} 秒</small>}

@@ -117,7 +117,8 @@ flowchart LR
 |---|---|---|
 | `/start` `/audio` `/finish` `/events` | 同上 | 0.3 语音链路（浏览器轮询 events） |
 | `/question` `/research` | 同上 | 追问、研读与独立核查（DSH 默认 agents） |
-| `/speech-status` `/speech-verify` `/speech-forget` | 同上 | 凭据验证与遗忘，密钥不回传 |
+| `/speech-status` `/speech-verify` `/speech-forget` | 同上 | 凭据状态、验证与遗忘，均不返回密钥 |
+| `/saved-credential` | 本机桌面所有者 | 仅在点击显示或复制时读取插件保存的语音密钥或当前连接的坚果云应用密码。只接受固定用途，不接受任意凭据名。响应禁止缓存 |
 | `/studio-focus`、`/studio-command`、`/studio-result` | 同上 | 范围快照、打开与新建请求、右栏结果回执 |
 | `/import` | 同上 | PPT/PPTX 文本导入（PowerShell） |
 | `/export-pdf` | 同上 | 桌面宿主用 PowerPoint 将不含讲稿的临时 PPTX 转成 PDF，返回二进制并清理临时目录 |
@@ -134,7 +135,7 @@ flowchart LR
 录音期间每约 5 秒将新增 PCM 按序提交，结束后在同一事务内写 WAV 并移除分块。中途回听按需合并，识别断开时保留本机录音。`interrupted` 标记在正常结束时清除。异常中断后可回听最后一次成功保存的录音。
 
 1. 浏览器 `capture.js`（AudioWorklet）采集 16 kHz 单声道 PCM，`transport.ts` 按真实速率 POST 到宿主；同一份 PCM 在浏览器拼 WAV 留档。
-2. 宿主打开千问 realtime WebSocket（`qwen-audio-3.0-realtime-plus`，转写 `gummy-realtime-v1`），凭据取自 DSH 凭据服务或 `QIANWEN_API_KEY`/`DASHSCOPE_API_KEY`，只发千问域名，不回传、不落日志。
+2. 宿主打开千问 realtime WebSocket（`qwen-audio-3.0-realtime-plus`，转写 `gummy-realtime-v1`），凭据取自 DSH 凭据服务或 `QIANWEN_API_KEY`/`DASHSCOPE_API_KEY`，语音请求只发千问域名，录音接口不返回密钥，日志不记录密钥。
 3. 字幕定稿先写入报告原话，再触发追问（DSH 默认模型，15 s 超时）。模型只见截至该句已展示页文本与已发生原话（`hooks.ts` 约束上下文）。模型失败只影响该条产出，音轨与字幕不受影响。
 4. 研读异步进行：经 `agent.ts` 建独立 DSH 会话，模型用只读 `coach_sources` 工具 search/read/submit（≤16 次调用、90 s）。每条结论必须携带能在来源逐字定位的引文，再由独立核查 agent 放行（每条一次、40 s），不通过即丢弃或标待复核。
 

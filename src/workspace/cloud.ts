@@ -92,6 +92,10 @@ function attachment(key:string,bytes:Buffer){
   if(f?.kind!==(audio?'audio':'deck')||typeof f.hash!=='string'||!hash.test(f.hash))throw Error('试讲附件信息无效')
   return {kind:audio?'audio':'objects',id:f.hash as string}
 }
+export async function cloudConfig(credentials:Credentials):Promise<Config|undefined>{
+  const saved=(await credentials.resolve(ref))?.value
+  try{return saved?JSON.parse(saved):undefined}catch{throw Error('坚果云凭据无效，请重新连接')}
+}
 export function cloudSync(credentials:Credentials,location:()=>Promise<string>,scope:()=>Promise<{enabled:boolean;audio:boolean}>,
   home=process.env.DSH_HOME||join(homedir(),'.dsh'),request:typeof fetch=fetch){
   const storage=join(home,'talk-lab','cloud')
@@ -103,9 +107,7 @@ export function cloudSync(credentials:Credentials,location:()=>Promise<string>,s
     let stage='prepare',http:number|undefined,uploaded=0,downloaded=0,reused=0
     const log=(message:string,fields:Record<string,unknown>={})=>emit(message,{traceId,stage,...fields})
     const root=await location()
-    const saved=(await credentials.resolve(ref))?.value
-    let old:Config|undefined
-    try{old=saved?JSON.parse(saved):undefined}catch{throw Error('坚果云凭据无效，请重新连接')}
+    const old=await cloudConfig(credentials)
     if(input.action==='disconnect'){
       if(busy)throw Error('正在同步，请稍后断开')
       await credentials.unset(ref)

@@ -16,6 +16,12 @@ const dir=await mkdtemp(resolve('.build-tmp/desktop-'))
 const home=join(dir,'home')
 const profile=join(home,'profiles/desktop')
 await mkdir(profile,{recursive:true})
+const speechKey='demo-speech-'+crypto.randomUUID()
+const cloudPassword='demo-cloud-'+crypto.randomUUID()
+await writeFile(join(home,'.credentials.yaml'),JSON.stringify({
+  PRESENTATION_COACH_QIANWEN_API_KEY:speechKey,
+  PRESENTATION_COACH_JIANGUOYUN:JSON.stringify({root:join(home,'talk-lab','projects'),account:'coach@example.org',folder:'demo',password:cloudPassword,auto:false,personal:false}),
+}))
 // pnpm 12 exposes a native executable. Older releases expose a Node script.
 const runPnpm=(...args)=>/\.[cm]?js$/i.test(pnpm)
   ?execFileSync(process.execPath,[pnpm,...args],{stdio:'inherit'})
@@ -157,6 +163,40 @@ try{
   assert.equal(await settings.getByLabel('西文字号比例').inputValue(),'100')
   assert.equal(await settings.getByLabel('科研代码字体').inputValue(),'Consolas')
   if(process.env.COACH_TOOLBAR_PREVIEW)await settings.screenshot({path:resolve('.build-tmp/coach-settings.png')})
+  for(const [section,label,value] of [['语音识别','语音密钥',speechKey],['存储与同步','坚果云应用密码',cloudPassword]]){
+    await category(section)
+    const field=settings.getByLabel('已保存的'+label,{exact:true})
+    const reveal=settings.getByRole('button',{name:'显示'+label,exact:true})
+    await reveal.waitFor({timeout:6000})
+    assert.equal(await field.count(),0)
+    const original=await page.evaluateHandle(()=>{
+      const previous=Object.getOwnPropertyDescriptor(navigator,'clipboard')
+      Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.testCopy=text}}})
+      return previous
+    })
+    try{
+      await category('复制'+label)
+      await settings.getByText('已复制',{exact:true}).waitFor({timeout:4000})
+      assert.ok(await page.evaluate(expected=>window.testCopy===expected,value))
+      assert.equal(await field.count(),0)
+    }finally{
+      await page.evaluate(previous=>{
+        delete window.testCopy
+        if(previous)Object.defineProperty(navigator,'clipboard',previous)
+        else delete navigator.clipboard
+      },original)
+      await original.dispose()
+    }
+    await reveal.click()
+    assert.ok(await field.inputValue()===value)
+    await category('隐藏'+label)
+    await field.waitFor({state:'detached'})
+    await reveal.click()
+    await field.waitFor()
+    await page.evaluate(()=>window.dispatchEvent(new Event('blur')))
+    await field.waitFor({state:'detached'})
+  }
+  console.log('本机凭据 OK · 默认隐藏、直接复制、显示、手动隐藏和失焦清除')
   await category('试讲规则')
   await category('现场分析')
   await settings.locator('.coach-rule-list').waitFor()

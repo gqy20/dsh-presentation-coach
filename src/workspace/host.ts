@@ -1,5 +1,5 @@
 import {capabilities} from './capabilities'
-import {cloudSync} from './cloud'
+import {cloudConfig,cloudSync} from './cloud'
 import {archiveDisk,compress} from './archive-disk'
 import {projectDisk} from './project-disk'
 import { SlideBridge, type ConversationHost } from '../studio/agent'
@@ -189,8 +189,9 @@ type Credentials = {
 const savedKey = 'PRESENTATION_COACH_QIANWEN_API_KEY'
 async function credential(service: Credentials) {
   for (const ref of [savedKey, 'QIANWEN_API_KEY', 'DASHSCOPE_API_KEY']) {
-    const value = ((await service.resolve(ref))?.value || process.env[ref])?.trim()
-    if (value) return { value, source: ref === savedKey ? 'plugin' : 'system' }
+    const saved=(await service.resolve(ref))?.value?.trim()
+    const value=saved||process.env[ref]?.trim()
+    if(value)return {value,source:ref===savedKey&&saved?'plugin':'system',ref,environment:!saved}
   }
 }
 
@@ -388,8 +389,29 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
         json({pdf:result.pdf.toString('base64'),notes:result.notes})
         return
       }
+      if(op==='saved-credential'){
+        // The desktop bridge strips Origin. Never trust loopback alone for remote peers.
+        if(peer?.principal?.kind!=='owner'||!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket?.remoteAddress??'')||
+          (origin&&origin!=='dsh-app://app')){
+          json({error:'请在本机 DSH 桌面打开设置'},403);return
+        }
+        const kind=JSON.parse((await body(req,128)).toString())
+        if(kind!=='speech'&&kind!=='cloud'){json({error:'不支持的凭据类型'},400);return}
+        try{
+          let value:string|undefined
+          if(kind==='speech')value=(await ctx.credentials.resolve(savedKey))?.value?.trim()
+          else{
+            const config=await cloudConfig(ctx.credentials)
+            if(config&&config.root===await disk.location())value=config.password
+          }
+          if(typeof value!=='string'||!value){json({error:'未找到已保存的凭据，请重新打开设置'},404);return}
+          json({value})
+        }catch{json({error:'无法读取已保存的凭据'},400)}
+        return
+      }
       if (op === 'speech-status') {
-        json({ source: (await credential(ctx.credentials))?.source ?? 'none' }); return
+        const current=await credential(ctx.credentials)
+        json({source:current?.source??'none',ref:current?.ref,environment:current?.environment});return
       }
       if (op === 'speech-forget') {
         await ctx.credentials.unset(savedKey)
