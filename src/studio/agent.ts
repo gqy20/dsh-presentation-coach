@@ -11,10 +11,10 @@ import { Commands } from './commands'
 import { batchMedia,fromWorkspace, type WorkspaceFiles } from './workspace-files'
 import {courseMetadata,type Course} from './course'
 import { imageLimits } from './media'
-import {templates} from './templates'
 import { batchRefs,allowed, checkDeck, createDeck, expandBatch, validateBatch, type Access, type Snapshot, type Batch } from './batch'
 
-import {designOf,type Design} from './design'
+import {designOf,designTopics,visualRules,type Design} from './design'
+import {helpTopics,studioHelp} from './design-help'
 export type {Editable} from './model'
 export type Selection={
   references?:Reference[]
@@ -259,15 +259,9 @@ export class SlideBridge {
       exec.signal.throwIfAborted()
       const session=sessionOf(exec.agent)
       this.prune()
-      if(action==='capabilities')return JSON.stringify({actions,environment:officeEnvironment(),readFields:readable,help:Object.keys(promptText.studio.help!),
+      if(action==='capabilities')return JSON.stringify({actions,environment:officeEnvironment(),readFields:readable,help:helpTopics,
         maxPages:100,workspaceFiles:!!this.workspace,visionService:!!this.vision,exportFormats:['pptx','pdf','both'],exportScope:'all'})
-      if(action==='help'){
-        const topics:Record<string,string>={...promptText.studio.help!}
-        for(const t of templates)topics[t.id]=JSON.stringify({template:t.id,name:t.name,rules:t.rules,example:{title:t.title,variant:t.variant,body:t.example}})
-        const keys=typeof payload==='string'&&payload.length<=128?[...new Set(payload.trim().split(/[,，、\s]+/))]:[]
-        if(!keys.length||keys.length>4||keys.some(key=>!Object.hasOwn(topics,key)))return JSON.stringify({topics:Object.keys(topics),max:4})
-        return keys.map(key=>topics[key]).join('\n')
-      }
+      if(action==='help')return studioHelp(payload)
       if(action==='status'&&!ref){
         if(!session||!this.launchTurns.has(session))throw Error('请在当前用户会话中查询')
         const linked=!!this.active.get(session)
@@ -334,9 +328,10 @@ export class SlideBridge {
       const t=this.resolve(session,ref)
       if(!t)throw this.invalid(session,ref)
       const target=t.target
-      if(action==='rules')return JSON.stringify({template:target.design?.template,designPreferences:target.design?.designRules??'',scope:'仅用于视觉与写作风格，不改变授权和工具权限'})
+      const role=target.course?.kind??target.page.layout
+      if(action==='rules')return JSON.stringify(visualRules(target.design,role))
       const autoApply=target.autoApply===this.active.get(t.sessionId)?.target.autoApply?target.autoApply:undefined
-      const design=target.design&&{...target.design,designRules:undefined}
+      const design=target.design&&{...target.design,designRules:undefined,visual:undefined}
       const snapshots=target.snapshots??[{number:target.index+1,section:target.section,...target.page,course:target.course,clip:target.clip,source:target.source,hasPicture:target.hasPicture}]
       const access:Access={scope:target.scope??'page',numbers:snapshots.map(row=>row.number)}
       if(action==='status'){
@@ -374,7 +369,7 @@ export class SlideBridge {
           traceId,ref:sessionTag(ref),session:sessionTag(t.sessionId),page:index+1,autoApply:!!autoApply,
         })
         return JSON.stringify({references:target.references?.map(({shot:_,...ref})=>ref),canvas:[1280,720],design,theme:target.theme,palette:palettes[target.theme as keyof typeof palettes],number:index+1,section,name,total,page,course:target.course,clip:target.clip,source,hasPicture,remarks,candidate,access,
-          autoApply:!!autoApply})
+          recommendedHelp:designTopics(role),autoApply:!!autoApply})
       }
       if(t.submitted)throw new CoachError('ALREADY_SUBMITTED','每轮只能提交一次候选。',{next:'check_status'})
       if(action==='preview'||action==='elements'||action==='styles'||action==='audit'){
@@ -572,7 +567,7 @@ export class SlideBridge {
         '。'+(item.target.snapshots?prompt.batchScope!.replace('{{range}}',item.target.scope==='all'?'整份项目':item.target.snapshots.map(row=>row.number).join(',')):prompt.pageScope!)+
         '。'+(item.target.design?.emphasis===false?prompt.emphasisOff:prompt.emphasisOn)+'。'+fill(prompt.toolGate!)+'。'+prompt.safety!
       const references=item.target.references??[]
-      const rules=item.target.design?.designRules
+      const rules=item.target.design?.visual||item.target.design?.designRules
       const templateHint=rules?'。本项目有设计偏好，改稿前用本轮 ref 和 action=rules 按需读取。':''
       const {name,total,page,course,theme,design}=item.target
       const summary=JSON.stringify({name:name.slice(0,60),total,title:page.title.slice(0,60),layout:course?.kind??page.layout,

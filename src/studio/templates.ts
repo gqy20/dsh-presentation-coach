@@ -17,14 +17,20 @@ export function templateById(id:string){
   return t
 }
 export function templateSettings(t:Template,previous?:Design){
-  const design=designOf({...t.design,template:t.id,designRules:t.rules,...(previous?.references&&{references:previous.references})})
+  const design=designOf({...t.design,template:t.id,designRules:t.rules,...(previous?.references&&{references:previous.references}),
+    ...(previous?.visual&&{visual:previous.visual})})
   if(design.defense)design.scale=scaleOf(design.scale)
   if(previous?.defense&&design.defense)design.defense={...previous.defense,...design.defense}
   return {theme:t.theme,footer:t.footer,defaultFont:t.defaultFont,defaultGap:t.defaultGap,design}
 }
 export function personalTemplate(deck:Deck,name:string):Template{
   if(!name.trim()||name.trim().length>36)throw Error('请填写 1–36 字的模板名')
-  const {references,template,designRules,...design}=deck.design??{}
+  const {references,template,designRules,visual,...design}=deck.design??{}
+  if(visual){
+    // Personal presets carry reusable tastes, never audience or project-specific guidance.
+    const {audience,roles,references:caseIds,...reusable}=visual
+    if(Object.keys(reusable).length)Object.assign(design,{visual:reusable})
+  }
   if(design.defense){
     design.scale=scaleOf(design.scale)
     const {color,prefix}=design.defense

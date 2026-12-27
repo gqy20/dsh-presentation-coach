@@ -44,9 +44,12 @@ export const headerModes={brand:'品牌色块',part:'简洁 Part',number:'章.�
 export const pageHeaders={...headerModes,title:'标题入色块'}
 export type Defense=Partial<Record<keyof typeof defenseFields,string>>&{color?:string;prefix?:keyof typeof headerModes}
 import {checkScale,type Scale} from "./type-scale"
-export type Design={scale?:Scale}&FontOptions&BulletStyle&CitationDesign&{defense?:Defense;brand?:Brand;template?:string;designRules?:string;table?:TableOptions;topSource?:boolean;tableStyle?:'three'|'rows';headerAlign?:TableAlign|'follow';cellAlign?:TableAlign|'auto';firstBold?:boolean;headerBold?:boolean;figureGap?:number;tableGap?:number;emphasis?:boolean;numbering?:boolean;direction?:keyof typeof directions;share?:number;bullets?:boolean;align?:'left'|'center'}
+import {checkVisual,type Visual} from './visual'
+export {visualRules,designTopics,type Visual} from './visual'
+export type Design={visual?:Visual;scale?:Scale}&FontOptions&BulletStyle&CitationDesign&{defense?:Defense;brand?:Brand;template?:string;designRules?:string;table?:TableOptions;topSource?:boolean;tableStyle?:'three'|'rows';headerAlign?:TableAlign|'follow';cellAlign?:TableAlign|'auto';firstBold?:boolean;headerBold?:boolean;figureGap?:number;tableGap?:number;emphasis?:boolean;numbering?:boolean;direction?:keyof typeof directions;share?:number;bullets?:boolean;align?:'left'|'center'}
 export function designOf(value:Design):Design{
-  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['scale','defense','brand','template','designRules','latinFont','latinScale','codeFont','bulletShape','bulletSize','bulletGap','references','citationFormat','citationTemplate','table','topSource','tableStyle','headerAlign','cellAlign','firstBold','headerBold','tableGap','figureGap','emphasis','numbering','direction','share','bullets','align'].includes(k)))throw Error('未知科研排版设置')
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['visual','scale','defense','brand','template','designRules','latinFont','latinScale','codeFont','bulletShape','bulletSize','bulletGap','references','citationFormat','citationTemplate','table','topSource','tableStyle','headerAlign','cellAlign','firstBold','headerBold','tableGap','figureGap','emphasis','numbering','direction','share','bullets','align'].includes(k)))throw Error('未知科研排版设置')
+  if(value.visual!==undefined)checkVisual(value.visual)
   if(value.scale!==undefined)checkScale(value.scale)
   const d=value.defense
   if(d!==undefined&&(!d||typeof d!=='object'||Array.isArray(d)||Object.entries(d).some(([k,v])=>
