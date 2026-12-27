@@ -2,19 +2,24 @@ import type {Element} from './geometry'
 import type {Deck,Page} from './model'
 import {assetPath} from './media'
 import {recipeItems,validateRecipe,type Recipe} from './recipes'
+import {validateRoute} from './route'
+import {diagramOf,type Diagram,type DiagramInput} from './diagram-native'
+import {diagramItems} from './diagram-layout'
+import {parseMermaid} from './diagram-import'
+import {portableDiagram} from './diagram-portable'
 
 // Canvas items use the same CSS pixel coordinates as the template painters.
 // Only references are persisted, never decoded images or executable markup.
 type Placement={id:string;x:number;y:number;w:number;h:number;role?:string;locked?:boolean;group?:string}
 type Text={kind:'text';text:string;size:number;color:string;font?:string;bold?:boolean;align?:'left'|'center'|'right';tracking?:number}
 type Image={kind:'image';ref:string;fit?:'cover'|'contain';focusX?:number;focusY?:number}
-type Shape=Pick<Extract<Element,{kind:'rect'}>,'kind'|'color'|'radius'|'stroke'|'shape'|'gradient'|'opacity'|'arrow'|'vertical'>
+type Shape=Pick<Extract<Element,{kind:'rect'}>,'kind'|'color'|'radius'|'stroke'|'shape'|'gradient'|'opacity'|'arrow'|'vertical'|'route'>
 export type CanvasItem=Placement&(Text|Image|Shape)
-export type Canvas={mode:'free'|'overlay';background?:string;items:CanvasItem[]}
-export type CanvasInput=Canvas|(Omit<Canvas,'items'>&{recipe:Recipe})
+export type Canvas={mode:'free'|'overlay';background?:string;items:CanvasItem[];diagram?:Diagram}
+export type CanvasInput=Canvas|(Pick<Canvas,'mode'|'background'>&({recipe:Recipe}|{diagram:DiagramInput}|{mermaid:string}))
 export const canvasId=(item:CanvasItem)=>item.kind+'-canvas-'+item.id
 const base=['id','kind','x','y','w','h','locked','group','role']
-const fields={text:['text','size','color','font','bold','align','tracking'],image:['ref','fit','focusX','focusY'],rect:['color','radius','stroke','shape','gradient','opacity','arrow','vertical']}
+const fields={text:['text','size','color','font','bold','align','tracking'],image:['ref','fit','focusX','focusY'],rect:['color','radius','stroke','shape','gradient','opacity','arrow','vertical','route']}
 const token=(v:unknown)=>typeof v==='string'&&/^[\w-]{1,80}$/.test(v)
 const hex=(v:unknown)=>typeof v==='string'&&/^[\da-f]{6}$/i.test(v)
 const range=(v:unknown,min=0,max=1)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max
@@ -40,6 +45,10 @@ function check(item:CanvasItem){
       break
     case 'rect':{
       const {gradient,opacity,shape,arrow,radius,vertical,stroke}=item
+      if(item.route!==undefined){
+        validateRoute(item.route)
+        if([gradient,shape,arrow,radius,vertical,stroke].some(v=>v!==undefined))throw Error('路径不可与其他图形属性混用')
+      }
       if(gradient!==undefined){
         keys(gradient,['to','fromOpacity','toOpacity'])
         if(!hex(gradient.to)||!range(gradient.fromOpacity)||!range(gradient.toOpacity))throw Error('画布渐变无效')
@@ -51,13 +60,16 @@ function check(item:CanvasItem){
   }
 }
 export function canvasOf(value:unknown):Canvas{
-  keys(value,['mode','background','items','recipe'])
+  keys(value,['mode','background','items','recipe','diagram','mermaid'])
   const input=value as CanvasInput
   if(!['free','overlay'].includes(input.mode)||input.background!==undefined&&!hex(input.background))throw Error('画布模式或背景无效')
-  if(('items' in input)===('recipe' in input))throw Error('画布请选择 items 或 recipe 其中一项')
+  if(Number('items' in input||'diagram' in input)+Number('recipe' in input)+Number('mermaid' in input)!==1)throw Error('画布请选择 items、recipe、diagram 或 mermaid 其中一项')
+  const diagram='mermaid' in input?diagramOf(parseMermaid(input.mermaid)):'diagram' in input?diagramOf(input.diagram):undefined
+  if(diagram&&input.background&&input.background!==(diagram.palette?.background??(diagram.theme==='light'?'FAFAF7':'0C2022')))diagram.palette={...diagram.palette,background:input.background}
+  if(diagram&&input.mode!=='free')throw Error('语义图解请使用自由画布')
   // Expand recipes before collecting references and storing the project. The
   // saved page stays editable even if a later release changes a recipe.
-  const source='items' in input?input.items:recipeItems(validateRecipe(input.recipe))
+  const source=diagram?diagramItems(diagram):'items' in input?input.items:'recipe' in input?recipeItems(validateRecipe(input.recipe)):[]
   if(!Array.isArray(source)||source.length>512||!source.length&&input.mode==='free')throw Error('自由画布至少需要一项，每页最多 512 项')
   const ids=new Set<string>(),items:CanvasItem[]=[]
   function add(item:CanvasItem){
@@ -72,7 +84,15 @@ export function canvasOf(value:unknown):Canvas{
       rows.forEach((text,i)=>{if(text.trim())add({...item,text,id:i?item.id+'-line-'+(i+1):item.id,y:item.y+h*i,h})})
     }else add(item)
   }
-  return {mode:input.mode,...(input.background&&{background:input.background}),items}
+  if(!diagram&&input.mode==='free'&&items.some(n=>n.role?.startsWith('diagram-v1-'))){
+    const linked=portableDiagram(items)
+    if(linked){
+      try{return canvasOf({mode:'free',background:input.background,diagram:linked})}
+      catch{ /* Keep the original editable items if the new layout cannot fit. */ }
+    }
+  }
+  const background=input.background??(diagram&&(diagram.palette?.background??(diagram.theme==='light'?'FAFAF7':'0C2022')))
+  return {mode:input.mode,...(background&&{background}),...(diagram&&{diagram}),items}
 }
 export function imageRefs(canvas?:Canvas){
   return canvas?.items.flatMap(item=>item.kind==='image'?[item.ref]:[])??[]
