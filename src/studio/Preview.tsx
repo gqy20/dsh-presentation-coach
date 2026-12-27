@@ -1,4 +1,5 @@
 import {pathData} from './diagram'
+import {routePaint} from './route'
 import {Fragment,memo,useEffect,useId,useLayoutEffect,useRef,useState} from 'react'
 import {useFormulas} from './math-client'
 import {layout,type Sheet} from './layout'
@@ -88,6 +89,13 @@ export function Drawing({items}:{items:Item[]}){
         <image x={-n.crop.x*n.w/n.crop.size} y={-n.crop.y*n.h/n.crop.sizeY} width={n.w/n.crop.size} height={n.h/n.crop.sizeY} href={n.data}/>
       </svg>
       if(n.kind==='image')return <image key={i} {...id} x={n.x} y={n.y} width={n.w} height={n.h} href={n.data}/>
+      if(n.kind==='rect'&&n.route){
+        const {path,tips,dash,width}=routePaint(n)
+        return <g key={i} {...id} opacity={n.opacity}>
+          <path d={pathData(path)} fill="none" stroke={'#'+n.color} strokeWidth={width} strokeDasharray={dash?.join(' ')} strokeLinejoin="round"/>
+          {tips&&<path d={tips} fill={'#'+n.color}/>}
+        </g>
+      }
       if(n.kind==='rect'&&n.path)return <path key={i} {...id} transform={'translate('+n.x+' '+n.y+')'} d={pathData(n.path)} fill={n.solid?'#'+n.color:'none'} stroke={n.solid?'none':'#'+n.color} strokeWidth={2.5}/>
       if(n.kind==='rect'){
         const g=n.gradient,gradientId=prefix+'-fill-'+i

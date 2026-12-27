@@ -6,7 +6,7 @@ import type {RectElement} from './geometry'
 
 const NS={p:'http://schemas.openxmlformats.org/presentationml/2006/main',a:'http://schemas.openxmlformats.org/drawingml/2006/main',
   r:'http://schemas.openxmlformats.org/officeDocument/2006/relationships'}
-export type SlideEnhance={gradients?:Map<string,RectElement>;charts?:Map<string,{series:number;category:number;reverse:boolean;keyRows:number[]}>;title:string;link?:string;transition?:Transition;animations?:Animation[];legacyAppear?:boolean}
+export type SlideEnhance={routes?:Set<string>;gradients?:Map<string,RectElement>;charts?:Map<string,{series:number;category:number;reverse:boolean;keyRows:number[]}>;title:string;link?:string;transition?:Transition;animations?:Animation[];legacyAppear?:boolean}
 
 // Post-processes one slide with a real DOM: object ids are renumbered so animation targets
 // resolve reliably, and transition/timing are inserted in CT_Slide order (cSld, clrMapOvr,
@@ -27,6 +27,17 @@ export function enhanceSlide(xml:string,opts:SlideEnhance):string{
     const name=nv.getAttribute('name')
     if(name&&!nameToId.has(name))nameToId.set(name,String(next))
     next++
+  }
+
+  // A route stays open, even after users recolor the shape in PowerPoint.
+  if(opts.routes?.size)for(const shape of all('p:sp')){
+    const name=shape.getElementsByTagName('p:cNvPr').item(0)?.getAttribute('name')
+    if(!name||!opts.routes.has(name))continue
+    const path=shape.getElementsByTagName('a:path').item(0),line=shape.getElementsByTagName('a:ln').item(0)
+    if(!path||!line)throw Error('缺少连线路径或描边')
+    path.setAttribute('fill','none')
+    line.setAttribute('cap','flat')
+    line.insertBefore(doc.createElementNS(NS.a,'a:round'),line.getElementsByTagName('a:headEnd').item(0))
   }
 
   // PptxGenJS emits only solid fills. Replace the shape fill, leaving the

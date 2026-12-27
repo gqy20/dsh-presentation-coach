@@ -1,4 +1,5 @@
 import {pathData} from './diagram'
+import {routePaint} from './route'
 import {PDFDocument} from 'pdf-lib'
 import {arrowPath,drawables,fontFamily,type Drawable} from './geometry'
 import type {Sheet} from './layout'
@@ -39,7 +40,15 @@ async function paintPage(ctx:CanvasRenderingContext2D,sheet:Sheet){
         fill.addColorStop(1,'#'+gradient.to+alpha(gradient.toOpacity))
         ctx.fillStyle=fill
       }
-      if(node.arrow)ctx.fill(new Path2D(arrowPath(node)))
+      if(node.route){
+        const {path,tips,dash,width}=routePaint(node)
+        ctx.strokeStyle='#'+node.color
+        ctx.lineWidth=width
+        ctx.lineJoin='round'
+        if(dash)ctx.setLineDash(dash)
+        ctx.stroke(new Path2D(pathData(path)))
+        if(tips)ctx.fill(new Path2D(tips))
+      }else if(node.arrow)ctx.fill(new Path2D(arrowPath(node)))
       else if(node.path){
         ctx.translate(x,y)
         const path=new Path2D(pathData(node.path))
