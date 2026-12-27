@@ -17,7 +17,7 @@ function luminance(color:RGB){
   const [r,g,b]=color.map(c=>c<=10.31475?c/3294.6:((c/255+.055)/1.055)**2.4)
   return .2126*r+.7152*g+.0722*b
 }
-function ink(text:Text):Box{
+export function ink(text:Text):Box{
   const runs=text.runs??[{text:text.value,bold:text.bold}]
   const w=spanWidth(runs,text.size,text)+runs.reduce((n,r)=>n+(r.tracking??text.tracking??0)*r.text.length,0)
   const x=text.x+(text.w-w)*(text.align==='center'?.5:text.align==='right'?1:0)
@@ -51,6 +51,8 @@ export function inspectVisual(page:number,items:Element[],pixels:Pixels=new Map(
     const layers:{n:Rect|Picture;j:number}[]=[]
     for(const [j,n] of items.entries()){
       if((n.kind!=='rect'&&n.kind!=='image')||!intersects(n,box))continue
+      // A routed line paints only the stroke. inspectDiagram tests its path.
+      if(n.kind==='rect'&&n.route)continue
       if(n.kind==='rect'&&n.arrow){
         if(j>i&&(n.opacity??1)>.1)findings.push({page,element,code:'ARROW_OVER_TEXT',level:'warning',fix:`箭头 ${n.id??j} 穿过文字 ${element}，请移动箭头或标签`})
       }else layers.push({n,j})

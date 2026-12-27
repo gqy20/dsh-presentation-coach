@@ -8,10 +8,12 @@ import type {Sheet} from './layout'
 import {pt,scaleOf,type Scale} from './type-scale'
 import {spanWidth} from './measure'
 import {inspectVisual} from './visual-review'
+import {inspectDiagram} from './diagram-review'
 
 export type Finding={page:number;code:string;level:'warning'|'suggestion'|'error';element?:string;actual?:number;limit?:number;fix:string}
 export function inspectLayout(page:number,items:Element[],policy?:Scale){
   const findings=inspectVisual(page,items)
+  findings.push(...inspectDiagram(page,items))
   const scale=scaleOf(policy)
   const text:Extract<Element,{kind:'text'}>[]=[]
   for(const [index,node] of items.entries()){
