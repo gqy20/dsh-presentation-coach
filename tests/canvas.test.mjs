@@ -14,6 +14,12 @@ const deck=()=>createDeck({pages:[{title:'断桥',canvas,notes:'保留讲稿'}],
 const patch=(source,...elements)=>applyBatch(source,{updates:[{number:1,elements}]},access).deck
 const named=(source,id)=>layout(source,0).items.find(i=>i.id.endsWith('-canvas-'+id))
 
+test('混合图表页可关闭课程标题编号，原始节号保留',()=>{
+  const d=createDeck({design:{numbering:false},pages:[{title:'概率变化',section:'3.3',layout:'course',variant:'chart',body:'时间 | 概率\n当天 | 1\n次日 | 0.5',canvas:{mode:'overlay',items:[label]}}]})
+  assert.equal(d.pages[0].section,'3.3')
+  assert.ok(layout(d,0).items.some(n=>n.kind==='text'&&n.value==='概率变化'))
+})
+
 test('框选封面标题跳过底图和渐变，单击仍可选中遮罩',async()=>{
   const {pick}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
   const items=layout(deck(),0).items

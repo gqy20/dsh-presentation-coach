@@ -144,7 +144,7 @@ export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],er
   fit(icon,box(92,39,54,54),'icon')
   const titleStart=92+(icon?69:0)
   const titleEnd=keyword?820:1090
-  const title=!/^\d+\.0$/.test(section)&&(page.section||!images.length)?section+'　'+page.title:page.title
+  const title=deck.design?.numbering!==false&&!/^\d+\.0$/.test(section)&&(page.section||!images.length)?section+'　'+page.title:page.title
   stack([headline(title,style.title,ink)],box(titleStart,17,titleEnd-titleStart,104))
   if(keyword)stack([{value:keyword,color:accent,size:24,right:true}],box(810,34,258,72))
   if(!page.body.trim()&&!pictures.length)errors.push('正文缺失 · 填写正文')
