@@ -1,6 +1,7 @@
 import {existsSync} from 'node:fs'
 import {join,delimiter} from 'node:path'
 import {arrangeGraphs,autoGraph} from './diagram-auto'
+import {canvasOf,canvasRefs} from './canvas'
 import { createHash, randomUUID } from 'node:crypto'
 import {CoachError,problem} from '../issues'
 import { editableKeys,textOf,type Editable,checkedPage, blank, heading, localEdit, sectionPattern, type Page } from './model'
@@ -14,9 +15,10 @@ import { imageLimits } from './media'
 import { batchRefs,allowed, checkDeck, createDeck, expandBatch, validateBatch, type Access, type Snapshot, type Batch } from './batch'
 
 import {designOf,designTopics,visualRules,type Design} from './design'
-import {helpTopics,studioHelp} from './design-help'
+import {canvasCapabilities,helpTopics,studioHelp} from './design-help'
 export type {Editable} from './model'
 export type Selection={
+  canvas?:Page['canvas']
   references?:Reference[]
   project:string; revision:string; pageId:string; index:number; total:number; section:string
   name:string; page:Editable; hasPicture:boolean; source:string
@@ -69,7 +71,7 @@ const actions=[...libraryActions,'audit','capabilities','elements','templates','
 function parsePayload(payload:string){
   try{return JSON.parse(payload)}catch{throw new CoachError('INVALID_JSON','请检查 payload 的 JSON 格式',{field:'payload'})}
 }
-const readable=[...editableKeys,'section','source','hasPicture','course','clip']
+const readable=[...editableKeys,'section','source','hasPicture','course','clip','canvas']
 function sameGrant(previous:Selection,current:Selection){
   return previous.project===current.project&&previous.revision===current.revision&&previous.scope===current.scope&&
     previous.snapshots?.map(row=>row.number).join()===current.snapshots?.map(row=>row.number).join()
@@ -95,7 +97,7 @@ function validateTarget(t:Selection):Selection {
     snapshots=rows.map(row=>{
       if(!Number.isInteger(row.number)||row.number<1||row.number>t.total||!sectionPattern.test(row.section)||
         typeof row.source!=='string'||row.source.length>500)throw Error('授权页面无效')
-      return {...editable(row),clip:row.clip,...(row.course&&{course:courseMetadata(row.course)}),number:row.number,section:row.section,source:row.source,hasPicture:!!row.hasPicture}
+      return {...editable(row),clip:row.clip,...(row.canvas&&{canvas:canvasOf(row.canvas)}),...(row.course&&{course:courseMetadata(row.course)}),number:row.number,section:row.section,source:row.source,hasPicture:!!row.hasPicture}
     })
   }
   if(t.references!==undefined){
@@ -108,7 +110,7 @@ function validateTarget(t:Selection):Selection {
     }
   }
   return {references:t.references,project:t.project,revision:t.revision,pageId:t.pageId,index:t.index,total:t.total,scope,snapshots,design:t.design&&designOf(t.design),theme:t.theme,footer:t.footer,
-    clip:t.clip,name:t.name.slice(0,120),section:t.section,page:editable(t.page),...(t.course&&{course:courseMetadata(t.course)}),source:t.source.slice(0,500),
+    clip:t.clip,...(t.canvas&&{canvas:canvasOf(t.canvas)}),name:t.name.slice(0,120),section:t.section,page:editable(t.page),...(t.course&&{course:courseMetadata(t.course)}),source:t.source.slice(0,500),
     hasPicture:!!t.hasPicture,remarks:typeof t.remarks==='string'?t.remarks.slice(0,5000):undefined,
     candidate:t.candidate?.slice(0,2).map(editable),
     autoApply:typeof t.autoApply==='string'&&/^[a-f0-9-]{36}$/.test(t.autoApply)?t.autoApply:undefined,
@@ -260,7 +262,7 @@ export class SlideBridge {
       const session=sessionOf(exec.agent)
       this.prune()
       if(action==='capabilities')return JSON.stringify({actions,environment:officeEnvironment(),readFields:readable,help:helpTopics,
-        maxPages:100,workspaceFiles:!!this.workspace,visionService:!!this.vision,exportFormats:['pptx','pdf','both'],exportScope:'all'})
+        canvas:canvasCapabilities,maxPages:100,workspaceFiles:!!this.workspace,visionService:!!this.vision,exportFormats:['pptx','pdf','both'],exportScope:'all'})
       if(action==='help')return studioHelp(payload)
       if(action==='status'&&!ref){
         if(!session||!this.launchTurns.has(session))throw Error('请在当前用户会话中查询')
@@ -332,7 +334,7 @@ export class SlideBridge {
       if(action==='rules')return JSON.stringify(visualRules(target.design,role))
       const autoApply=target.autoApply===this.active.get(t.sessionId)?.target.autoApply?target.autoApply:undefined
       const design=target.design&&{...target.design,designRules:undefined,visual:undefined}
-      const snapshots=target.snapshots??[{number:target.index+1,section:target.section,...target.page,course:target.course,clip:target.clip,source:target.source,hasPicture:target.hasPicture}]
+      const snapshots=target.snapshots??[{number:target.index+1,section:target.section,...target.page,canvas:target.canvas,course:target.course,clip:target.clip,source:target.source,hasPicture:target.hasPicture}]
       const access:Access={scope:target.scope??'page',numbers:snapshots.map(row=>row.number)}
       if(action==='status'){
         t.read=true
@@ -342,7 +344,7 @@ export class SlideBridge {
       if(action==='outline'){
         t.read=true
         return JSON.stringify({name:target.name,total:target.total,scope:access.scope,design,theme:target.theme,footer:target.footer,
-          pages:snapshots.map(({number,section,title,layout,seconds,hasPicture,course})=>({number,section,title,layout,variant:course?.kind,seconds,hasPicture}))})
+          pages:snapshots.map(({number,section,title,layout,seconds,hasPicture,course,canvas})=>({number,section,title,layout,variant:course?.kind,canvas:canvas?.mode,seconds,hasPicture}))})
       }
       if(action==='read'){
         const query=parsePayload(payload)
@@ -353,7 +355,8 @@ export class SlideBridge {
         const pages=numbers.map(number=>{
           allowed(number,access)
           const row=snapshots.find(item=>item.number===number)!
-          return fields?Object.fromEntries(Object.entries(row).filter(([key])=>key==='number'||fields.includes(key))):row
+          if(fields)return Object.fromEntries(Object.entries(row).filter(([key])=>key==='number'||fields.includes(key)))
+          return row.canvas?{...row,canvas:{mode:row.canvas.mode,count:row.canvas.items.length,detail:'read fields=["canvas"]'}}:row
         })
         t.read=true
         if(!Array.isArray(query)&&query?.compact===true&&!fields){
@@ -369,9 +372,33 @@ export class SlideBridge {
           traceId,ref:sessionTag(ref),session:sessionTag(t.sessionId),page:index+1,autoApply:!!autoApply,
         })
         return JSON.stringify({references:target.references?.map(({shot:_,...ref})=>ref),canvas:[1280,720],design,theme:target.theme,palette:palettes[target.theme as keyof typeof palettes],number:index+1,section,name,total,page,course:target.course,clip:target.clip,source,hasPicture,remarks,candidate,access,
-          recommendedHelp:designTopics(role),autoApply:!!autoApply})
+          canvasMode:target.canvas?.mode,recommendedHelp:target.canvas?['canvas','elements','quality.visual']:designTopics(role),autoApply:!!autoApply})
       }
       if(t.submitted)throw new CoachError('ALREADY_SUBMITTED','每轮只能提交一次候选。',{next:'check_status'})
+      // Keep the synchronous path for already-bound assets. Both operations validate
+      // scope before reading the workspace and recheck the grant after every await.
+      const prepareCandidate=(batch:Batch)=>{
+        const guard=()=>{
+          exec.signal.throwIfAborted()
+          if(this.resolve(session,ref)!==t||t.submitted)throw this.invalid(session,ref)
+          if(this.answers.has(t.sessionId))throw Error('请等待上一项操作结束')
+        }
+        const loadMedia=()=>{
+          if(batch.directory===undefined)return
+          if(!this.workspace||!exec.agent)throw Error('宿主未提供工作区文件服务')
+          const refs=batchRefs(batch)
+          for(const row of snapshots){
+            if(row.clip)refs.delete(row.clip)
+            for(const image of row.course?.images??[])refs.delete(image.ref)
+            if(row.canvas)for(const asset of canvasRefs(row.canvas))refs.delete(asset)
+          }
+          for(const asset of [target.design?.brand?.logo,target.design?.brand?.background])if(asset)refs.delete(asset)
+          return batchMedia(this.workspace,exec.agent,exec.signal,batch.directory,refs)
+        }
+        const rows=[...(batch.updates??[]),...(batch.insert??[])]
+        const pending=rows.some(autoGraph)?arrangeGraphs(rows).then(()=>{guard();return loadMedia()}):loadMedia()
+        return pending&&{pending,guard}
+      }
       if(action==='preview'||action==='elements'||action==='styles'||action==='audit'){
         if(payload.length>8*1024*1024)throw new CoachError('PAYLOAD_TOO_LARGE','预览参数过大')
         const params=payload?parsePayload(payload):undefined
@@ -392,12 +419,16 @@ export class SlideBridge {
         if(this.answers.has(t.sessionId))throw Error('请等待上一项操作结束')
         const {project,revision,pageId,index}=target
         // Candidate preview runs against the bound revision without reserving a submission.
-        const candidate:Batch=action==='preview'&&params?.updates!==undefined?{updates:params.updates}:{}
+        const {number:_page,compact:_compact,...candidate}:Batch&{number?:number;compact?:boolean}=action==='preview'?params??{}:{}
+        if(candidate.insert!==undefined||candidate.delete!==undefined||candidate.order!==undefined)throw Error('单页预览不支持增删或重排页面')
         if(candidate.updates!==undefined){
           if(!Array.isArray(candidate.updates)||!candidate.updates.length||!candidate.updates.some(u=>u?.number===number))throw Error('预览 updates 须包含目标页')
-          validateBatch(candidate,access,target.total)
         }
-        const answer:Suggestion={auditFormat,elementOffset,project,revision,pageId,index,access,batch:candidate,compact:params?.compact===true,...(auditPages?{auditPages}:{previewPage:number}),cursor:++this.sequence,pages:[],reason:'预览'}
+        if(Object.keys(candidate).length)validateBatch(candidate,access,target.total)
+        const prep=prepareCandidate(candidate)
+        const media=prep?await prep.pending:undefined
+        prep?.guard()
+        const answer:Suggestion={auditFormat,elementOffset,project,revision,pageId,index,access,batch:candidate,media,compact:params?.compact===true,...(auditPages?{auditPages}:{previewPage:number}),cursor:++this.sequence,pages:[],reason:'预览'}
         this.answers.set(t.sessionId,answer)
         try{
           const reply=await this.commands.request(t.sessionId,{kind:'batch',token:t.token},exec.signal,traceId)
@@ -434,22 +465,10 @@ export class SlideBridge {
           throw issue
         }
         if(!exporting){try{validateBatch(batch,access,target.total)}catch(error){rejectBatch(error)}}
-        const graphRows=[...(batch.updates??[]),...(batch.insert??[])]
-        if(graphRows.some(autoGraph)){
-          await arrangeGraphs(graphRows)
-          if(this.resolve(session,ref)!==t||t.submitted)throw this.invalid(session,ref)
-        }
-        let media:Record<string,string>|undefined
-        if(batch.directory!==undefined){
-          if(!this.workspace||!exec.agent)throw Error('宿主未提供工作区文件服务')
-          const refs=batchRefs(batch)
-          for(const row of snapshots){
-            if(row.clip)refs.delete(row.clip)
-            for(const image of row.course?.images??[])refs.delete(image.ref)
-          }
-          media=await batchMedia(this.workspace,exec.agent,exec.signal,batch.directory,refs)
-          if(this.resolve(session,ref)!==t||t.submitted)throw this.invalid(session,ref)
-        }
+        if(this.answers.has(t.sessionId))throw Error('请等待上一项操作结束')
+        const prep=prepareCandidate(batch)
+        const media=prep?await prep.pending:undefined
+        prep?.guard()
         const {project,revision,pageId,index}=target
         const answer:Suggestion={project,revision,pageId,index,autoApply,access,batch,media,
           format:exporting?payload as Suggestion['format']:undefined,cursor:++this.sequence,pages:[],reason:'会话批量改稿'}

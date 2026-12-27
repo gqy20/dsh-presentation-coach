@@ -1,4 +1,5 @@
 import {preflight} from './preflight'
+import {reviewPixels} from './visual-review'
 import {prepareFormulas} from './math-client'
 import {useMemo,useRef,useState,type RefObject} from 'react'
 import type {Report} from '../workspace/storage'
@@ -36,7 +37,7 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
   const revision=useMemo(()=>uid(),[draft,generation,grant])
   const snapshots=useMemo(()=>grant.scope==='page'?undefined:draft.pages.flatMap((item,index)=>
     grant.scope==='all'||grant.ids?.includes(item.id)?[{...textOf(item),number:index+1,section:sections[index],
-      clip:item.clip,course:item.course,source:item.source,hasPicture:!!item.picture||!!item.course?.images.some(image=>image.role==='figure')}]:[]),[draft,grant,sections])
+      clip:item.clip,course:item.course,canvas:item.canvas,source:item.source,hasPicture:!!item.canvas?.items.some(n=>n.kind==='image')||!!item.picture||!!item.course?.images.some(image=>image.role==='figure')}]:[]),[draft,grant,sections])
   const selectedIndex=proposal?.native?proposal.index:
     grant.scope==='selected'&&!grant.ids?.includes(page.id)&&snapshots?.length?snapshots[0].number-1:idx
   const active=draft.pages[selectedIndex]
@@ -44,7 +45,7 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
   const binding=useConversation(session,{
     references:options.quotes.references,scope:grant.scope,snapshots,design:draft.design,theme:draft.theme,footer:footerOf(draft),
     project:p.id,revision,pageId:active.id,index:selectedIndex,total:draft.pages.length,section:sections[selectedIndex],
-    name:draft.name,page:textOf(active),clip:active.clip,course:active.course,hasPicture:!!active.picture||!!active.course?.images.some(item=>item.role==='figure'),source:active.source,autoApply,feedback:feedbackEnabled,
+    name:draft.name,page:textOf(active),clip:active.clip,course:active.course,canvas:active.canvas,hasPicture:!!active.canvas?.items.some(n=>n.kind==='image')||!!active.picture||!!active.course?.images.some(item=>item.role==='figure'),source:active.source,autoApply,feedback:feedbackEnabled,
     candidate:proposal?.native?proposal.deck.pages.slice(proposal.index,proposal.index+proposal.count).map(textOf):undefined,
     remarks:tab==='review'?feedback(report,p.id,active.id).slice(-6).map(l=>[l.text,l.question,...suggestions([l]).map(c=>c.text)].filter(Boolean).join(' · ')).join('\n'):undefined
   },busy||!!incoming||!!syncError||pendingSave||!!proposal?.batch||!!(proposal&&!proposal.native)||!access.numbers.length||!sectionPattern.test(sections[selectedIndex]),answer=>{
@@ -62,16 +63,35 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
             if(!live.current||current.current!==p||scopeNow.current!==grant)throw Error('检查授权已改变')
             const numbers=[...pages].sort((a,b)=>a-b)
             const sheets=numbers.map(n=>layout(draft,n-1,sections[n-1]))
+            for(const [i,sheet] of sheets.entries()){
+              await reviewPixels(numbers[i],sheet)
+              if(!live.current||current.current!==p||scopeNow.current!==grant)throw Error('检查授权已改变')
+            }
             const report=preflight(draft,sheets,answer.auditFormat,undefined,numbers)
             return JSON.stringify({...report,format:answer.auditFormat,numbers,totalIssues:report.issues.length,
               issues:report.issues.slice(0,50),truncated:report.issues.length>50,playbackVerified:false})
           }
           return JSON.stringify(styleReport(pages,i=>layout(draft,i,sections[i])))
         }
+        if(answer.format){
+          if(access.scope!=='all')throw Error('需要整份项目授权')
+          return output(answer.format,true,answer.traceId)
+        }
+        if(answer.previewPage!==undefined&&(access.scope==='page'?answer.previewPage!==answer.index+1:!access.numbers.includes(answer.previewPage)))throw Error('页面未授权')
+        const imported:NonNullable<Deck['assets']>=Object.create(null)
+        if(answer.media)for(const [ref,bytes] of Object.entries(answer.media)){
+          if(!bytes)throw Error('没有找到配图')
+          if(/\.mp[34]$/i.test(ref)){imported[ref]=clipData(ref,bytes);continue}
+          const type=/\.gif$/i.test(ref)?'image/gif':/\.png$/i.test(ref)?'image/png':/\.svg$/i.test(ref)?'image/svg+xml':'image/jpeg'
+          imported[ref]=await picture(new File([Uint8Array.from(atob(bytes),char=>char.charCodeAt(0))],ref,{type}),1800)
+        }
+        if(!live.current||current.current!==p||scopeNow.current!==grant||autoNow.current!==autoApply)throw new CoachError('REVISION_CONFLICT','项目或权限已变化，请重新发送',{next:'new_turn'})
+        const buildCandidate=()=>applyBatch(draft,answer.batch!,access.scope==='page'?{scope:'page',numbers:[answer.index+1]}:access,answer.media?imported:undefined)
         if(answer.previewPage!==undefined){
-          if(access.scope==='page'?answer.previewPage!==answer.index+1:!access.numbers.includes(answer.previewPage))throw Error('页面未授权')
           const checked=answer.batch?.updates?.map(row=>row.number)
-          const candidate=checked?applyBatch(draft,answer.batch!,access.scope==='page'?{scope:'page',numbers:[answer.index+1]}:access).deck:draft
+          const candidate=Object.keys(answer.batch!).length?buildCandidate().deck:draft
+          await prepareFormulas(candidate)
+          if(!live.current||current.current!==p||scopeNow.current!==grant)throw Error('预览授权已改变')
           const sheet=layout(candidate,answer.previewPage-1)
           if(answer.elementOffset!==undefined)return JSON.stringify(elementReport(sheet.items,candidate.pages[answer.previewPage-1].animations??[],answer.elementOffset))
           const counts=new Map<string,number>()
@@ -82,6 +102,7 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
           })
           const {previewSheet}=await import('./pdf-export')
           const png=await previewSheet(sheet).catch(()=>undefined)
+          await reviewPixels(answer.previewPage,sheet)
           if(!live.current||current.current!==p||scopeNow.current!==grant)throw Error('预览授权已改变')
           const tables=sheet.items.flatMap(t=>t.kind==='table'?[{widthPercent:Math.round(t.w/12.8),columnsPx:t.widths.map(Math.round),rowsPt:t.heights.map(h=>Math.round(h*.75)),fontPt:t.cells[0][0].size*.75,score:t.score}]:[])
           const {aliases,stale,invalid}=sheet.adjustments
@@ -90,19 +111,7 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
             ...(saved&&{styles:Object.entries(saved).map(([id,s])=>[aliases.get(id)??id,s])}),stale,invalid}
           return JSON.stringify({png,boxes,manual,totalElements:sheet.items.length,totalFindings:sheet.findings.length,checked,figures:imageReport(sheet.items),findings:sheet.findings.slice(0,12),...(tables.length&&{tables}),errors:sheet.errors,warnings:sheet.warnings})
         }
-        if(answer.format){
-          if(access.scope!=='all')throw Error('需要整份项目授权')
-          return output(answer.format,true,answer.traceId)
-        }
-        const imported:NonNullable<Deck['assets']>=Object.create(null)
-        if(answer.media)for(const [ref,bytes] of Object.entries(answer.media)){
-          if(!bytes)throw Error('没有找到配图')
-          if(/\.mp[34]$/i.test(ref)){imported[ref]=clipData(ref,bytes);continue}
-          const type=/\.gif$/i.test(ref)?'image/gif':/\.png$/i.test(ref)?'image/png':/\.svg$/i.test(ref)?'image/svg+xml':'image/jpeg'
-          imported[ref]=await picture(new File([Uint8Array.from(atob(bytes),char=>char.charCodeAt(0))],ref,{type}),1800)
-        }
-        if(!live.current||current.current!==p||scopeNow.current!==grant||autoNow.current!==autoApply)throw new CoachError('REVISION_CONFLICT','项目或权限已变化，请重新发送',{next:'new_turn'})
-        const {deck,followId}=await measured('batch',async()=>applyBatch(draft,answer.batch!,access.scope==='page'?{scope:'page',numbers:[answer.index+1]}:access,answer.media?imported:undefined),p.id,draft,answer.traceId)
+        const {deck,followId}=await measured('batch',async()=>buildCandidate(),p.id,draft,answer.traceId)
         const allPages=JSON.stringify(draft.design)!==JSON.stringify(deck.design)||draft.name!==deck.name||draft.theme!==deck.theme||draft.footer!==deck.footer||draft.pages.length!==deck.pages.length
         const batch=Array.from({length:Math.max(deck.pages.length,draft.pages.length)},(_,index)=>index)
           .filter(index=>allPages||draft.pages[index]!==deck.pages[index])

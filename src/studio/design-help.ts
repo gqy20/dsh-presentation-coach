@@ -1,12 +1,19 @@
 import {promptText} from '../prompts'
 import {templates} from './templates'
+import {recipeExamples} from './recipes'
 
 // Only bundled resources belong in this unauthenticated index.
 const topics:Record<string,string>={...promptText.studio.help!}
+export const canvasCapabilities={modes:['free','overlay'],kinds:['text','rect','image'],recipes:Object.keys(recipeExamples),help:'canvas'}
+for(const [name,recipe] of Object.entries(recipeExamples)){
+  const background=name==='branches'?'F9F5E9':['comparison','panel'].includes(name)?'092C33':'0C2022'
+  topics['recipe.'+name]=JSON.stringify({number:1,updates:[{number:1,canvas:{mode:'free',background,recipe}}]})
+}
 for(const t of templates)topics[t.id]=JSON.stringify({template:t.id,name:t.name,rules:t.rules,example:{title:t.title,variant:t.variant,body:t.example}})
 export const helpTopics=Object.keys(topics)
 const groups={
-  design:helpTopics.filter(k=>k.includes('.')),
+  design:helpTopics.filter(k=>k.includes('.')&&!k.startsWith('recipe.')),
+  recipes:helpTopics.filter(k=>k.startsWith('recipe.')),
   templates:templates.map(t=>t.id),
   operations:Object.keys(promptText.studio.help!).filter(k=>!k.includes('.')),
 }
