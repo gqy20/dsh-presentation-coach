@@ -1,4 +1,5 @@
 import {prune} from './project-files'
+import {standardize,type Category} from './consistency'
 import {applyElements,type ElementPatch} from './elements'
 import {canvasOf,canvasRefs,imageRefs,type CanvasInput} from './canvas'
 import {vector} from './vectors'
@@ -16,7 +17,9 @@ export type Snapshot={pageId?:string;visualRevision?:string;canvas?:Page['canvas
 type Fields=Partial<Pick<Page,typeof styleKeys[number]|'paragraphGap'|'layout'|'title'|'body'|'notes'|'seconds'>>
 type NewPage=Fields&{canvas?:Page['canvas'];svg?:string;clip?:string;source?:string;section?:string;picture?:Page['picture'];course?:Page['course'];image?:string}
 type Settings={template?:string;design?:Deck['design'];theme?:Deck['theme'];footer?:Deck['footer'];name?:string}
+export const categories=['title','margin','rule','summary','typography'] as const satisfies readonly Category[]
 export type Batch=Settings&{
+  standardize?:{pages?:number[];categories?:Category[]}
   directory?:string
   updates?:(Fields&{canvas?:CanvasInput|null;elements?:ElementPatch[];source?:string;clip?:string|null;number:number;imageFrom?:number;variant?:Course['kind'];images?:Reference[]})[]
   insert?:(CreationPage&{after:number})[]
@@ -39,8 +42,10 @@ export function pageRange(text:string,total:number){
 }
 
 function fields(value:unknown,allowed:string[]){
-  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!allowed.includes(key)))
+  if(!value||typeof value!=='object'||Array.isArray(value))
     throw new CoachError('INVALID_FIELDS','改稿含未知字段或格式不正确',{allowed})
+  const field=Object.keys(value).find(key=>!allowed.includes(key))
+  if(field!==undefined)throw new CoachError('INVALID_FIELDS',`改稿含未知字段 ${field.slice(0,64)}`,{field:field.slice(0,64),allowed})
 }
 import {templateById,templateSettings,localPreset,usePreset} from './templates'
 import {checkTable,designOf} from './design'
@@ -56,7 +61,7 @@ const editable=[...styleKeys,'animations','paragraphGap','layout','title','body'
 const newFields=[...editable,'source','clip','section','picture','course','canvas']
 function newPage({image,svg,variant,images,canvas,layout:layoutName,...fieldsIn}:CreationPage,index:number,design?:Deck['design']){
   const input:NewPage={...fieldsIn,...(layoutName!==undefined&&{layout:layoutName as Page['layout']})}
-  if(canvas!==undefined)input.canvas=canvasOf(canvas,design?.visual?.palette)
+  if(canvas!==undefined)input.canvas=canvasOf(canvas,design?.visual?.palette,design)
   const shorthand=layoutName&&layoutName!=='cover'&&Object.hasOwn(courseKinds,layoutName)?layoutName as Course['kind']:undefined
   if(images!==undefined&&!variant&&!shorthand)throw Error('images 需要指定 variant')
   if(variant!==undefined||shorthand){
@@ -143,6 +148,17 @@ export function expandBatch(input:Batch & {range?:string;style?:Fields;retry?:bo
   return {updates:numbers.map(number=>{allowed(number,access);return {...input.style,number}})}
 }
 export function validateBatch(input:Batch,access:Access,total:number){
+  if(input?.standardize!==undefined){
+    fields(input,['standardize'])
+    fields(input.standardize,['pages','categories'])
+    const {pages=access.numbers,categories:list}=input.standardize
+    if(!Array.isArray(pages)||!pages.length||pages.length>total||new Set(pages).size!==pages.length)
+      throw new CoachError('INVALID_PAGES','standardize.pages 须为非空且不重复的页码数组',{field:'standardize.pages'})
+    for(const number of pages)allowed(number,access)
+    if(list!==undefined&&(!Array.isArray(list)||!list.length||new Set(list).size!==list.length||list.some(k=>!categories.includes(k))))
+      throw new CoachError('INVALID_CATEGORY','standardize.categories 请使用不重复的排版类别',{field:'standardize.categories',allowed:categories})
+    return
+  }
   fields(input,['template','design','name','theme','footer','directory','updates','delete','insert','order'])
   const global=Object.keys(settings(input)).length>0||input.template!==undefined
   if(access.scope!=='all'&&(global||input.order!==undefined||input.insert!==undefined||input.delete!==undefined))
@@ -214,6 +230,11 @@ export function batchRefs(input:Batch){
 }
 export function applyBatch(deck:Deck,input:Batch,access:Access,imported?:Deck['assets']){
   validateBatch(input,access,deck.pages.length)
+  if(input.standardize){
+    const result=standardize(deck,{...input.standardize,pages:input.standardize.pages??access.numbers})
+    checkDeck(result.deck,result.changed.map(n=>n-1))
+    return {deck:result.deck,followId:undefined,standardized:result.changed}
+  }
   const pages=deck.pages.slice()
   const changed=new Set<string>()
   let followId:string|undefined
@@ -258,7 +279,7 @@ export function applyBatch(deck:Deck,input:Batch,access:Access,imported?:Deck['a
       if(canvas!==undefined){
         if(canvas===null)delete page.canvas
         else {
-          page.canvas=canvasOf(canvas,(input.design?.visual??deck.design?.visual)?.palette)
+          page.canvas=canvasOf(canvas,(input.design?.visual??deck.design?.visual)?.palette,{...deck.design,...input.design})
           if(imageRefs(page.canvas).some(ref=>!refs.has(ref)))throw new CoachError('ASSET_DENIED','画布仅可引用授权页或本次导入的图片',{field:'canvas'})
         }
         // A replacement canvas carries its own paint order and geometry.
@@ -297,7 +318,7 @@ export function applyBatch(deck:Deck,input:Batch,access:Access,imported?:Deck['a
   for(const {after,...data} of input.insert??[]){
     if(canvasRefs(data.canvas).some(ref=>!refs.has(ref)))throw new CoachError('ASSET_DENIED','画布仅可引用授权页或本次导入的图片',{field:'canvas'})
     const page=createDeck({pages:[data]}).pages[0]
-    if(data.canvas&&page.canvas?.diagram)page.canvas=canvasOf(data.canvas,(input.design?.visual??deck.design?.visual)?.palette)
+    if(data.canvas&&page.canvas?.diagram)page.canvas=canvasOf(data.canvas,(input.design?.visual??deck.design?.visual)?.palette,{...deck.design,...input.design})
     additions.set(after,[...(additions.get(after)??[]),page])
     changed.add(page.id)
     followId=page.id

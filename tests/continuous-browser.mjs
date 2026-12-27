@@ -32,7 +32,11 @@ import {blank} from './src/studio/model'
 import {getProject,createProject,storeProject} from './src/studio/library'
 const session={sessionId:'test-session',watch:fn=>{fn(true);return ()=>{}},publish:()=>()=>{},open(){}}
 async function mount(){
-  const project=sessionStorage.testProject?await getProject(sessionStorage.testProject):await createProject({name:'连续编辑',theme:'jade',pages:[{...blank('原始标题'),body:'原始正文',notes:'保留讲稿'}]})
+  const project=sessionStorage.testProject?await getProject(sessionStorage.testProject):await createProject({name:'连续编辑',theme:'jade',pages:[{...blank('原始标题'),body:'原始正文',notes:'保留讲稿'},
+    {...blank('横线与结论'),body:'正文',canvas:{mode:'free',background:'0C2022',items:[
+      {kind:'text',id:'title',role:'title',text:'横线与结论',x:64,y:40,w:1152,h:65,size:52,font:'Songti SC',color:'FCFBF1'},
+      {kind:'rect',id:'rule',x:64,y:575,w:1152,h:2,color:'436668'},
+      {kind:'text',id:'summary',role:'summary',text:'商队被困，药却按时送到。',x:64,y:605,w:1152,h:48,size:36,font:'Songti SC',color:'FCFBF1',align:'left'}]}}]})
   sessionStorage.testProject=project.id
   sessionStorage.testAuto??=crypto.randomUUID()
   window.saved=()=>getProject(project.id)
@@ -124,12 +128,29 @@ try{
   const restored=await p.evaluate(async()=>(await window.saved()).draft.pages[0])
   assert.equal(restored.title,'第二次修改')
   assert.equal(restored.notes,'手动新讲稿')
+  await active.waitFor()
+  const check=async()=> (await execute('audit',ref,{pages:[2]})).consistency
+  assert.deepEqual((await check()).fixablePages,[2])
+  const standardize={pages:[2],categories:['summary','rule','typography']}
+  const revision=await p.evaluate(async()=>(await window.saved()).revision)
+  const candidate=await execute('preview',ref,{number:2,standardize})
+  assert.deepEqual(candidate.checked,[2])
+  assert.ok(candidate.boxes.some(b=>b[0]==='rect'&&b[2]===626))
+  assert.equal(await p.evaluate(async()=>(await window.saved()).revision),revision)
+  assert.deepEqual((await check()).fixablePages,[2])
+  assert.deepEqual((await execute('batch',ref,{standardize})).updated,[2])
+  const items=(await execute('elements',ref,{number:2})).elements
+  assert.equal(items.find(i=>i.role==='summary').align,'center')
+  assert.equal(items.find(i=>i.id==='rect-canvas-rule').color,'4A5F5E')
+  assert.equal((await check()).issues.some(i=>i.category==='rule'||i.category==='summary'),false)
+  assert.equal((await read()).notes,'手动新讲稿')
   await p.getByLabel('AI 修改方式').selectOption('view')
   await mount()
   await active.waitFor()
   assert.equal(await p.getByLabel('AI 修改方式').inputValue(),'view')
   const view=await enter()
   assert.equal((await execute('status',view)).readOnly,true)
+  await assert.rejects(execute('batch',view,{standardize}),/SCOPE_DENIED/)
   await assert.rejects(execute('batch',view,{updates:[{number:1,title:'禁止写入'}]}),/SCOPE_DENIED/)
   assert.equal(await p.evaluate(async()=>(await window.saved()).draft.pages[0].title),'第二次修改')
   await active.click()

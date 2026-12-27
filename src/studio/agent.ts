@@ -11,6 +11,8 @@ import {palettes} from './geometry'
 import { layout } from './layout'
 import { Commands } from './commands'
 import {canRebase} from './studio-merge'
+import {consistencySpec} from './consistency-spec'
+import {categories} from './batch'
 import { batchMedia,fromWorkspace, type WorkspaceFiles } from './workspace-files'
 import {courseMetadata,type Course} from './course'
 import { imageLimits } from './media'
@@ -339,6 +341,7 @@ export class SlideBridge {
       const session=sessionOf(exec.agent)
       this.prune()
       if(action==='capabilities')return JSON.stringify({actions,association:{resume:'status',continuousBatch:true,readOnly:true,taskUndo:true},environment:officeEnvironment(),readFields:readable,help:helpTopics,
+        consistency:{categories,actions:['audit','preview','batch'],elementAlign:['left','center','right'],elementFont:true},
         canvas:canvasCapabilities,maxPages:100,workspaceFiles:!!this.workspace,visionService:!!this.vision,exportFormats:['pptx','pdf','both'],exportScope:'all'})
       if(action==='help')return studioHelp(payload)
       if(action==='status'&&!ref){
@@ -433,7 +436,7 @@ export class SlideBridge {
         t.target=target;t.read=false;t.failed=undefined
       }
       const role=target.course?.kind??target.page.layout
-      if(action==='rules')return JSON.stringify(visualRules(target.design,role))
+      if(action==='rules')return JSON.stringify({...visualRules(target.design,role),consistency:consistencySpec(target.design)})
       const autoApply=target.autoApply===this.active.get(t.sessionId)?.target.autoApply?target.autoApply:undefined
       const design=target.design&&{...target.design,designRules:undefined,visual:undefined}
       const snapshots=target.snapshots??[{number:target.index+1,section:target.section,...target.page,canvas:target.canvas,course:target.course,clip:target.clip,source:target.source,hasPicture:target.hasPicture}]
@@ -529,6 +532,10 @@ export class SlideBridge {
           if(!Array.isArray(candidate.updates)||!candidate.updates.length||!candidate.updates.some(u=>u?.number===number))throw Error('预览 updates 须包含目标页')
         }
         if(Object.keys(candidate).length)validateBatch(candidate,access,target.total)
+        if(candidate.standardize){
+          if(candidate.standardize.pages&&!candidate.standardize.pages.includes(number))throw Error('standardize.pages 须包含预览目标页')
+          candidate.standardize.pages=[number]
+        }
         const prep=prepareCandidate(candidate)
         const media=prep?await prep.pending:undefined
         prep?.guard()

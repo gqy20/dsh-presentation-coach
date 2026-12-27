@@ -10,6 +10,7 @@ import {applyBatch,type Access} from './batch'
 import {picture,type OutputFormat} from './actions'
 import {clipData} from './clips'
 import {elementReport,styleReport,imageReport} from './quality'
+import {standardize} from './consistency'
 import {layout} from './layout'
 import {reconcile} from './reconcile'
 import {measured} from './performance'
@@ -80,7 +81,9 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
               if(!canRead())throw Error('检查授权已改变')
             }
             const report=preflight(draft,sheets,answer.auditFormat,undefined,numbers)
+            const {issues,changed}=standardize(draft,{pages:numbers})
             return JSON.stringify({...report,format:answer.auditFormat,numbers,totalIssues:report.issues.length,
+              consistency:{count:issues.length,fixablePages:changed,issues:issues.slice(0,40),truncated:issues.length>40},
               issues:report.issues.slice(0,50),truncated:report.issues.length>50,playbackVerified:false})
           }
           return JSON.stringify(styleReport(pages,i=>layout(draft,i,sections[i])))
@@ -100,8 +103,9 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
         if(!canRead()||autoNow.current!==autoApply)throw new CoachError('REVISION_CONFLICT','项目或权限已变化，请读取最新版本',{next:'read'})
         const buildCandidate=()=>applyBatch(draft,answer.batch!,access.scope==='page'?{scope:'page',numbers:[answer.index+1]}:access,answer.media?imported:undefined)
         if(answer.previewPage!==undefined){
-          const checked=answer.batch?.updates?.map(row=>row.number)
-          const candidate=Object.keys(answer.batch!).length?buildCandidate().deck:draft
+          const built=Object.keys(answer.batch!).length?buildCandidate():undefined
+          const checked=built?.standardized??answer.batch?.updates?.map(row=>row.number)
+          const candidate=built?.deck??draft
           await prepareFormulas(candidate)
           if(!canRead())throw Error('预览授权已改变')
           const sheet=layout(candidate,answer.previewPage-1)
@@ -123,21 +127,21 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
             ...(saved&&{styles:Object.entries(saved).map(([id,s])=>[aliases.get(id)??id,s])}),stale,invalid}
           return JSON.stringify({png,boxes,manual,totalElements:sheet.items.length,totalFindings:sheet.findings.length,checked,figures:imageReport(sheet.items),findings:sheet.findings.slice(0,12),...(tables.length&&{tables}),errors:sheet.errors,warnings:sheet.warnings})
         }
-        const {deck,followId}=await measured('batch',async()=>buildCandidate(),p.id,draft,answer.traceId)
+        const {deck,followId,standardized}=await measured('batch',async()=>buildCandidate(),p.id,draft,answer.traceId)
         const allPages=JSON.stringify(draft.design)!==JSON.stringify(deck.design)||draft.name!==deck.name||draft.theme!==deck.theme||draft.footer!==deck.footer||draft.pages.length!==deck.pages.length
         const batch=Array.from({length:Math.max(deck.pages.length,draft.pages.length)},(_,index)=>index)
           .filter(index=>allPages||draft.pages[index]!==deck.pages[index])
-        if(!batch.length)throw new CoachError('NO_CHANGE','本次提交没有变化，请修正后重提',{next:'correct'})
+        if(!batch.length)throw new CoachError('NO_CHANGE',standardized?'没有可安全统一的项目，请查看 audit 的 consistency 结果':'本次提交没有变化，请修正后重提',{next:'correct'})
         const detail=[draft.name!==deck.name&&'项目名 · '+deck.name,draft.theme!==deck.theme&&'主题 · '+themes[deck.theme],
           JSON.stringify(draft.design)!==JSON.stringify(deck.design)&&'科研排版',draft.footer!==deck.footer&&'页脚 · '+footers[footerOf(deck)],answer.batch!.insert?.length&&'新增 '+answer.batch!.insert.length+' 页',
           answer.batch!.delete?.length&&'删除原第 '+answer.batch!.delete.join('、')+' 页',answer.batch!.order&&'调整顺序',
-          answer.batch!.updates?.length&&'改写原第 '+answer.batch!.updates.map(item=>item.number).join('、')+' 页'].filter(Boolean).join('　')
+          standardized&&'统一排版 · 第 '+standardized.join('、')+' 页',answer.batch!.updates?.length&&'改写原第 '+answer.batch!.updates.map(item=>item.number).join('、')+' 页'].filter(Boolean).join('　')
         if(!canWrite())throw new CoachError('SCOPE_CHANGED','当前项目不可修改',{next:'stop'})
         const result:Proposal={deck,index:0,count:deck.pages.length,reason:'批量改稿 · '+deck.pages.length+' 页',native:true,batch,detail,followId,traceId:answer.traceId,taskId:answer.taskId,canWrite}
         if(autoApply&&answer.autoApply===autoApply){
           const undoSteps=await saveNative(result,true)
           if(directory.current&&directory.current.deck!==result.deck)return JSON.stringify({state:'saved',name:deck.name,total:deck.pages.length,sync:'paused',message:'仅已保存到本机，源稿目录同步暂停，请在右栏处理。'})
-          return JSON.stringify({state:'saved',name:deck.name,total:deck.pages.length,updated:answer.batch!.updates?.filter(row=>batch.includes(row.number-1)).map(row=>row.number),
+          return JSON.stringify({state:'saved',name:deck.name,total:deck.pages.length,updated:standardized??answer.batch!.updates?.filter(row=>batch.includes(row.number-1)).map(row=>row.number),
             inserted:answer.batch!.insert?.length,removed:answer.batch!.delete,undo:true,undoSteps,
             message:undoSteps>1?`已保存，可一次撤销本任务连续的 ${undoSteps} 次修改，中间稿保留在版本中。`:'整批已保存，已保留修改前版本，可一次撤销。'})
         }

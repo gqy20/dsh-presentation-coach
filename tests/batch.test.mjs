@@ -193,6 +193,22 @@ test('建稿回执区分候选与保存，课程简写不覆盖冲突字段',()=
     assert.throws(()=>createDeck({pages:[{...content,...conflict}]}),/新页/)
 })
 
+test('统一排版独立校验类别与授权，默认只处理授权页，重复执行不产生新稿',()=>{
+  const deck=createDeck({pages:[1,2].map(n=>({title:'标题'+n,body:'内容',canvas:{mode:'free',background:'0C2022',items:[
+    {kind:'rect',id:'rule',x:64,y:575,w:1152,h:2,color:'436668'},
+    {kind:'text',id:'end',role:'body',text:'这是一条结论',x:64,y:605,w:1152,h:48,size:36,font:'Songti SC',color:'FCFBF1'}]}}))})
+  const access={scope:'selected',numbers:[2]}
+  for(const standardize of [null,{pages:[]},{pages:[2,2]},{pages:[1]},{categories:['align']},{categories:[]},{category:'summary'}])
+    assert.throws(()=>applyBatch(deck,{standardize},access))
+  assert.throws(()=>applyBatch(deck,{standardize:{},updates:[{number:2,title:'混入改稿'}]},access))
+  assert.throws(()=>applyBatch(deck,{design:{consistency:{margin:80}}},access))
+  const applied=applyBatch(deck,{standardize:{}},access)
+  assert.deepEqual(applied.standardized,[2]);assert.equal(applied.deck.pages[0],deck.pages[0])
+  assert.equal(applied.deck.pages[1].adjustments['text-canvas-end'].align,'center')
+  assert.equal(applied.deck.pages[1].adjustments['rect-canvas-rule'].y,626)
+  assert.equal(applyBatch(applied.deck,{standardize:{}},access).deck,applied.deck)
+})
+
 test('按需帮助与摘要不返回讲稿，字段读取限定授权页',async()=>{
   const {base,bridge,target,send,run,agent}=host()
   assert.ok(bridge.tool.description.length<800)
