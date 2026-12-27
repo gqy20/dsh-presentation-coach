@@ -56,7 +56,9 @@ import {formatExcerpt} from './inline-edit'
 import {localPreset,readPersonal,usePreset} from './templates'
 import {TemplatePicker} from './TemplatePicker'
 import {SelectionLayer} from './SelectionLayer'
-import type {Reference as ElementReference} from './elements'
+import {CanvasFields} from './CanvasFields'
+import {canvasId,type CanvasItem} from './canvas'
+import type {ElementPatch,Reference as ElementReference} from './elements'
 import { applyBatch,checkDeck,creationReceipt } from './batch'
 
 type Props={
@@ -419,6 +421,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
   const [proposal,preview]=useState<Proposal>()
   const [grant,setGrant]=useState<Grant>({scope:'all'})
   const [expanded,expand]=useState(!session||report?.studio?.project===initial.id)
+  const [inspected,inspectLayer]=useState<{page:string;object:string}>()
   useEffect(()=>{
     if(fields.current)fields.current.scrollTop=0
   },[tab,expanded,session])
@@ -460,6 +463,8 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
   },[idx,draft.pages.length])
   const {sections,results}=useMemo(()=>planner(draft,idx,false,visiblePages),[planner,draft,idx,epoch,mathReady,visiblePages])
   const audit=results[idx].sheet!
+  const free=page.canvas?.mode==='free'
+  const canvasObjects=useMemo(()=>new Map(page.canvas?.items.map(item=>[canvasId(item),item])),[page.canvas])
   useEffect(()=>{
     prefetchPreview(draft,idx-1)
     prefetchPreview(draft,idx+1)
@@ -570,6 +575,25 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
     previewMetric.current=startMetric('preview',p.id,draft)
     edit(changePage(draft,page,[newDraft(page,diff)]))
   }
+  function adjust(elements:ElementPatch[]){
+    try{
+      if(current.current.draft!==draft||lockedTools)throw Error('页面已变化，请重新选择元素')
+      edit(applyBatch(draft,{updates:[{number:idx+1,elements}]},{scope:'page',numbers:[idx+1]}).deck)
+      return true
+    }catch(error){fail(message(error));return false}
+  }
+  function canvasImage(item:CanvasItem){
+    if(item.kind!=='image'||item.locked)return null
+    return <ReplaceImage pick={file=>void run(async()=>{
+      const pic=await picture(file,2400)
+      const ref='assets/'+await assetId(pic)+(pic.data.startsWith('data:image/svg')?'.svg':pic.data.startsWith('data:image/gif')?'.gif':pic.data.startsWith('data:image/png')?'.png':'.jpg')
+      if(!page.canvas||current.current.draft!==draft)throw Error('页面已变化，请重新选择图片')
+      const canvas={...page.canvas,items:page.canvas.items.map(node=>node===item?{...item,ref}:node)}
+      const next=prune({...changePage(draft,page,[{...page,canvas}]),assets:{...draft.assets,[ref]:pic}})
+      if(Object.values(next.assets??{}).reduce((sum,image)=>sum+image.data.length,0)>35e6)throw Error('图片合计过大，请缩小后重试')
+      edit(next)
+    },'替换画布图片')}/>
+  }
   const figures=page.course?.images.filter(item=>item.role==='figure')??[]
   function chooseKind(kind:keyof typeof courseKinds){
     const course={...page.course,kind,images:page.course?.images??[]}
@@ -646,6 +670,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
   }
   function images(files:File[]){
     if(lockedTools||tools||!files.length)return
+    if(free)return fail('请在画布图层中选择图片，点击「替换」')
     void run(async()=>{
       if(files.some(file=>!/^image\/(png|jpeg|gif|svg\+xml)$/i.test(file.type)&&!(/\.(png|jpe?g|gif|svg)$/i.test(file.name)&&!file.type)))
         throw Error('请选择 PNG、JPEG、GIF 或 SVG 图片')
@@ -953,7 +978,11 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
           <Preview playable deck={draft} index={idx} sheet={audit} play={playback?.done?null:playback} onPlayEnd={()=>setPlayback(prior=>prior?{...prior,done:true}:prior)}/>
         </div>
           {!busy&&!proposal&&!incoming&&!page.clip&&<SelectionLayer key={page.id}
-            format={page.layout==='points'||page.layout==='compare'||page.layout==='figure'||Object.hasOwn(paperKinds,page.course?.kind??'')?(line,start,end,color)=>{
+            objects={canvasObjects} inspect={object=>{
+              inspectLayer({page:page.id,object});setTab('edit');expand(true)
+              if(fields.current)fields.current.scrollTop=0
+            }}
+            format={!free&&(page.layout==='points'||page.layout==='compare'||page.layout==='figure'||Object.hasOwn(paperKinds,page.course?.kind??''))?(line,start,end,color)=>{
               const body=formatExcerpt(page.body,line,start,end,color)
               if(body===undefined)return fail('无法唯一定位这段正文，请在正文编辑框中调整')
               update({body})
@@ -965,6 +994,8 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
               update({animations:next.length?next.map((a,i)=>i?a:{...a,trigger:'click'}):undefined})
             }}
             imageTools={item=>{
+              const placed=canvasObjects.get(item.id!)
+              if(placed)return canvasImage(placed)
               if(item.asset==='picture')return <ReplaceImage pick={file=>void run(async()=>{
                 const replacement=await picture(file)
                 if(current.current.draft!==draft)throw Error('页面已更新，请重新选择图片')
@@ -972,7 +1003,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
               })}/>
               if(!page.course?.kind.startsWith('figure-')||item.id?.startsWith('vector-'))return null
               const focus=page.course.kind==='figure-focus'
-              const index=focus?0:audit.items.filter(node=>node.kind==='image'&&!node.tex&&!node.id?.startsWith('vector-')).indexOf(item)
+              const index=focus?0:audit.items.filter(node=>node.kind==='image'&&!node.tex&&!node.id?.startsWith('vector-')&&!canvasObjects.has(node.id!)).indexOf(item)
               const figure=figures[index]
               if(!figure||draft.assets?.[figure.ref]?.data!==item.data)return null
               return <FigureTools key={item.id} zoom={figure.zoom??(focus?200:100)}
@@ -986,14 +1017,11 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
               if(refs.length>8||JSON.stringify(refs).length>4000000)throw Error('引用过多，请减少选区或分次发送')
               focusRequest.current=source&&ref.key?{key:ref.key,source}:undefined
               setSelection({deck:draft,refs})
-            }} apply={elements=>{
-              try{edit(applyBatch(draft,{updates:[{number:idx+1,elements}]},{scope:'page',numbers:[idx+1]}).deck)}
-              catch(error){fail(message(error))}
-            }}/>}
+            }} apply={adjust}/>}
         <div className="draft-pagebar">
           {session?!expanded&&<button className="draft-expand" aria-label="编辑与版本" title="编辑、试讲反馈与版本"
             aria-expanded={false} onClick={()=>expand(true)}><Icon name="edit"/></button>:
-            <span className="draft-layout"><Icon name="slide"/>{page.layout==='course'&&page.course?courseKinds[page.course.kind]:layouts[page.layout]}</span>}
+            <span className="draft-layout"><Icon name="slide"/>{free?'自由画布':page.layout==='course'&&page.course?courseKinds[page.course.kind]:layouts[page.layout]}</span>}
           {(!session||!expanded)&&notesHeading}
           <div className="draft-actions" role="group" aria-label="页面操作">
             <button type="button" disabled={lockedTools} onClick={()=>openTools('pages')} title="批量选择、拖动排序、复制、隐藏或删除页面">管理页</button>
@@ -1026,8 +1054,11 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
           {session&&expanded&&<button className="draft-expand" aria-label="收起编辑" title="收起编辑" aria-expanded={true} onClick={()=>expand(false)}>×</button>}
         </div>
         {tab==='edit'?<>
+          {page.canvas&&<CanvasFields items={page.canvas.items} drawing={audit.items} disabled={lockedTools}
+            selected={inspected?.page===page.id?inspected.object:undefined} choose={object=>inspectLayer({page:page.id,object})}
+            apply={adjust} imageTools={canvasImage}/>}
           <div className="draft-fields">
-            <label className="draft-layout-choice">版式
+            {free?<span>自由画布</span>:<label className="draft-layout-choice">版式
               <select aria-label="内容版式" value={page.layout==='course'?page.course?.kind??'text':'base:'+page.layout}
                 onChange={event=>{
                   const value=event.target.value
@@ -1039,7 +1070,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
                 <optgroup label="科研">{Object.entries(paperKinds).filter(([key])=>!Object.hasOwn(defenseKinds,key)).map(([key,label])=><option key={key} value={key}>{label}</option>)}</optgroup>
                 <optgroup label="课程">{Object.entries(courseKinds).filter(([key])=>!Object.hasOwn(paperKinds,key)).map(([key,label])=><option key={key} value={key}>{label}</option>)}</optgroup>
               </select>
-            </label>
+            </label>}
             <label>时长<input aria-label="预计秒数" type="number" min="1" max="3600" value={page.seconds||''}
               onChange={e=>update({seconds:Number(e.currentTarget.value)})}/><small>秒</small></label>
             <label>编号<select aria-label="编号方式" value={page.section!==undefined?'manual':page.chapter?'chapter':page.group?'group':'auto'} onChange={e=>{
@@ -1056,14 +1087,15 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
             <label>节号<input aria-label="标题节号" readOnly={page.section===undefined} value={page.section??sections[idx]}
               maxLength={7} placeholder="2.3" onChange={e=>update({section:e.target.value})}/></label>
           </div>
-          {page.layout==='course'&&page.course?.kind==='pivot'&&
+          {!free&&page.layout==='course'&&page.course?.kind==='pivot'&&
             <PivotFields key={page.id+JSON.stringify(page.pivot)} page={page} update={update} fail={fail}/>}
-          {page.layout==='course'&&page.course?.kind==='chart'&&
+          {!free&&page.layout==='course'&&page.course?.kind==='chart'&&
             <ChartFields key={page.id+JSON.stringify(page.chart)} page={page} update={update} fail={fail}/>}
           <AnimationPanel page={page} items={audit.items} update={update} playing={!!playback&&!playback.done}
             manual={!!playback?.manual&&!playback.done}
             step={()=>playback?.manual&&!playback.done?advance.current?.():setPlayback({animations:page.animations??[],token:Date.now(),done:false,manual:advance})}
             play={()=>setPlayback(playback&&!playback.done?null:{animations:page.animations??[],token:Date.now(),done:false})}/>
+          {!free&&<>
           {draft.design?.defense&&page.course&&Object.hasOwn(paperKinds,page.course.kind)&&!frontKinds.includes(page.course.kind)&&
             <label className="draft-inline">本页页眉<select aria-label="本页页眉" value={page.headerMode??''}
               onChange={e=>update({headerMode:(e.target.value||undefined) as Page['headerMode']})}>
@@ -1165,6 +1197,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
               placeholder={page.layout==='course'?'### 小标题，**结论** 单独成行':page.layout==='compare'?'分两行写，例如\n观察：记录到了什么\n推断：证据支持什么':'每行一条，自动编号'}
               onChange={e=>update({body:e.target.value})}/>
           </div>
+          </>}
           <div className="draft-row draft-style">
             <select aria-label="PPT 动画" value={page.effect??''} onChange={e=>update({effect:e.target.value as Page['effect']||undefined})}>
               <option value="">无动画</option><option value="appear">末行点击出现</option>
@@ -1172,9 +1205,9 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
             </select>
             <input placeholder="标题链接 https://" aria-label="标题链接" value={page.link??''} onChange={e=>update({link:e.target.value||undefined})}/>
           </div>
-          {page.imageRef && !page.picture&&<small>原稿配图 {page.imageRef.split('/').pop()}。请用图文版式补图。</small>}
-          {page.layout==='compare'&&page.body.trim()&&!page.body.includes('：')&&<small>用「标签：内容」设置栏标题。</small>}
-          <div className="draft-row">音视频
+          {!free&&page.imageRef && !page.picture&&<small>原稿配图 {page.imageRef.split('/').pop()}。请用图文版式补图。</small>}
+          {!free&&page.layout==='compare'&&page.body.trim()&&!page.body.includes('：')&&<small>用「标签：内容」设置栏标题。</small>}
+          {!page.canvas&&<div className="draft-row">音视频
             <InputFile label="插入音视频" accept=".mp4,.mp3" onPick={files=>void run(async()=>{
               const pic=await readClip(files[0])
               const clip='assets/'+await assetId(pic)+(pic.data.startsWith('data:video/')?'.mp4':'.mp3')
@@ -1184,9 +1217,9 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
               edit(next)
             },'读取音视频')}/>
             {page.clip&&<button onClick={()=>update({clip:undefined})}>移除 {page.clip.slice(-3).toUpperCase()}</button>}
-          </div>
+          </div>}
           <label className="draft-inline">来源<input maxLength={500} placeholder="图号、文献或 DOI" value={page.source} onChange={e=>update({source:e.target.value})}/></label>
-          <button aria-label="拆成两页并预览" disabled={lines(page).length<2 || draft.pages.length>=maxPages || page.layout==='figure'||page.layout==='course'}
+          <button aria-label="拆成两页并预览" disabled={!!page.canvas||lines(page).length<2 || draft.pages.length>=maxPages || page.layout==='figure'||page.layout==='course'}
             onClick={()=>propose(splitPage(page),'拆分预览','讲稿保留在第一页。')}>预览拆页</button>
         </>:tab==='review'?<>
           {original&&<small title={new Date(original.date).toLocaleString()}>试讲于 {compactDate(original.date)}</small>}

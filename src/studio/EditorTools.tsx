@@ -3,6 +3,9 @@ import {batchPages,fields,replaceText,search,type Field,type PageAction} from '.
 import type {Deck,Page} from './model'
 
 export type EditorTool='pages'|'search'|'replace'|'help'
+function visibleMatches(...args:Parameters<typeof search>){
+  return search(...args).filter(hit=>args[0].pages[hit.number-1].canvas?.mode!=='free'||(hit.field!=='body'&&hit.field!=='title'))
+}
 type Props={deck:Deck;id:string;mode:EditorTool;close:()=>void;go:(id:string)=>void;commit:(pages:Page[],id:string,message:string)=>Deck}
 export function EditorTools({deck,id,mode,close,go,commit}:Props){
   const dialog=useRef<HTMLDialogElement>(null)
@@ -24,7 +27,7 @@ export function EditorTools({deck,id,mode,close,go,commit}:Props){
   },[])
   useEffect(()=>{dialog.current?.querySelector<HTMLInputElement>('input[type=search]')?.focus()},[tab])
   const result=useMemo(()=>{
-    try{return {hits:search(deck,query,field,sensitive,local?id:undefined)}}
+    try{return {hits:visibleMatches(deck,query,field,sensitive,local?id:undefined)}}
     catch(e){return {hits:[],error:(e as Error).message}}
   },[deck,query,field,sensitive,local,id])
   const hits=result.hits
@@ -48,7 +51,7 @@ export function EditorTools({deck,id,mode,close,go,commit}:Props){
       original.current=commit(pages,hit.id,'已替换 '+matches.length+' 处，可撤销')
       if(all||hits.length===1)close()
       else{
-        const updated=search(original.current,query,field,sensitive,local?id:undefined)
+        const updated=visibleMatches(original.current,query,field,sensitive,local?id:undefined)
         const next=updated.findIndex(m=>m.number>hit.number||m.number===hit.number&&(
           m.field===hit.field?m.at>=hit.at+value.length:Object.keys(fields).indexOf(m.field)>Object.keys(fields).indexOf(hit.field)))
         point(Math.max(0,next))
@@ -118,6 +121,7 @@ export function EditorTools({deck,id,mode,close,go,commit}:Props){
         <label><input type="checkbox" checked={sensitive} onChange={e=>{matchCase(e.target.checked);point(0)}}/>区分大小写</label>
       </div>
       <small>跳过图片引用、链接地址、公式和代码。全稿包含备用页。</small>
+      {deck.pages.some(page=>page.canvas)&&<small>画布文字请在「编辑图层」中修改。查找会跳过自由画布下方的模板文字。</small>}
       <p aria-live="polite">{hit?<>{at+1} / {hits.length} · 第 {hit.number} 页 · {fields[hit.field]}<br/>
         {line.slice(Math.max(0,hit.at-38),hit.at)}<mark>{line.slice(hit.at,hit.end)}</mark>{line.slice(hit.end,hit.end+38)}</>:result.error||(!query?'输入文字后查看匹配位置':'没有匹配项')}</p>
       <fieldset className="batch-row" disabled={!hit}>

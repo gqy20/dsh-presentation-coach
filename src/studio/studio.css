@@ -264,6 +264,13 @@
   .draft-empty-state strong {color:var(--ink);font-size:14px}
   .draft-empty-state p {margin:0;line-height:1.6}
   .draft-side {container:editor-fields / inline-size}
+  .canvas-fields,.canvas-fields>fieldset {display:grid;gap:10px;min-width:0}
+  .canvas-fields {padding-bottom:12px;border-bottom:1px solid var(--stroke)}
+  .canvas-object,.canvas-object label {display:flex;align-items:center;gap:8px;min-width:0}
+  .canvas-object label,.canvas-object select {flex:1;min-width:0}
+  .canvas-object select {text-overflow:ellipsis}
+  .canvas-fields textarea {width:100%;resize:vertical}
+  .canvas-fields .draft-fields {grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr))}
   .draft-fields {display:grid;gap:8px 14px}
   .draft-fields input:read-only {background:#f5f7f6;color:#536961}
   .draft-side .draft-fields :is(input,select),.draft-side .draft-inline input,.draft-side textarea {border-color:transparent;background:var(--wash)}
