@@ -5,21 +5,31 @@ export type UsageResponse={
 
 type Timeline={
   current?:{total?:number}
-  humanInputs?:number;generatedAnswerTokens?:number;generatedReasoning?:number;generatedCallTokens?:number
   toolCalls?:number;lastModel?:string;model?:string
-  requests?:Array<{cacheRead?:number;output?:number;user?:number}>
+  requests?:Array<{cacheRead?:number;output?:number;prompt?:number}>
+  cost?:Record<string,Record<string,Partial<Record<'peak'|'off',{uncached:number;cacheRead:number;cacheWrite:number;output:number}>>>>
   costRead?:{usd?:number|null;ready?:boolean}
 }
 
 export function usageFromTimeline(state:unknown,updatedAt=Date.now()):UsageResponse{
   if(!state||typeof state!=='object')return {available:false,reason:'暂无用量数据'}
-  const value=state as Timeline,requests=value.requests??[]
-  const cacheRead=requests.reduce((sum,row)=>sum+(typeof row.cacheRead==='number'?row.cacheRead:0),0)
-  const output=typeof value.generatedAnswerTokens==='number'?value.generatedAnswerTokens:
-    requests.reduce((sum,row)=>sum+(typeof row.output==='number'?row.output:0),0)
-  const input=typeof value.humanInputs==='number'?value.humanInputs:
-    requests.reduce((sum,row)=>sum+(typeof row.user==='number'?row.user:0),0)
-  const total=value.current?.total??(input+output+(value.generatedReasoning??0)+(value.generatedCallTokens??0))
+  const value=state as Timeline
+  const buckets=Object.values(value.cost??{}).flatMap(provider=>Object.values(provider).flatMap(model=>Object.values(model)))
+  const rows=buckets.length?buckets.map(row=>({...row,prompt:row.uncached+row.cacheRead+row.cacheWrite})):
+    Array.isArray(value.requests)?value.requests:[]
+  function sum(key:'cacheRead'|'output'|'prompt'){
+    if(!rows.length)return
+    let result=0
+    for(const row of rows){
+      const n=row?.[key]
+      if(typeof n!=='number'||!Number.isFinite(n)||n<0)return
+      result+=n
+    }
+    return result
+  }
+  const cacheRead=sum('cacheRead'),output=sum('output'),input=sum('prompt')
+  const total=value.current?.total
+  if([input,output,cacheRead,total,value.toolCalls].every(n=>n===undefined))return {available:false,reason:'暂无用量数据'}
   const cost=value.costRead?.ready&&typeof value.costRead.usd==='number'?value.costRead.usd:undefined
   return {available:true,input,cacheRead,output,total,toolCalls:value.toolCalls,cost,currency:cost===undefined?undefined:'USD',model:value.lastModel??value.model,updatedAt}
 }

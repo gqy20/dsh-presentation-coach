@@ -54,12 +54,12 @@ test('用量路由读取 dsh-context 正式 contextTimeline 投影',async t=>{
   const session='a53ccb42-d479-4cc4-bffe-781798501abb'
   const host=harness(t,null,null,{stateOf:(name,id)=>{
     assert.equal(name,'contextTimeline');assert.equal(id,session)
-    return {current:{total:18432},humanInputs:3200,generatedAnswerTokens:9100,toolCalls:8,
-      requests:[{cacheRead:9200}],lastModel:'DeepSeek-V3',costRead:{usd:0.0136,ready:true}}
+    return {current:{total:18432},humanInputs:1,toolCalls:8,
+      requests:[{prompt:12400,cacheRead:9200,output:9100}],lastModel:'DeepSeek-V3',costRead:{usd:0.0136,ready:true}}
   }})
   const result=await host.request({sessionId:session},'usage')
   assert.equal(result.status,200)
-  assert.deepEqual(result.body,{available:true,input:3200,cacheRead:9200,output:9100,total:18432,toolCalls:8,cost:0.0136,currency:'USD',model:'DeepSeek-V3',updatedAt:result.body.updatedAt})
+  assert.deepEqual(result.body,{available:true,input:12400,cacheRead:9200,output:9100,total:18432,toolCalls:8,cost:0.0136,currency:'USD',model:'DeepSeek-V3',updatedAt:result.body.updatedAt})
 })
 test('原生研读限定会话、只接收已读原文、独立复核并释放会话',async t=>{
   const seen=[]

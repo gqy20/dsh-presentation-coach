@@ -251,7 +251,7 @@
   .coach-usage {border:1px solid var(--stroke);border-radius:12px;padding:11px 12px;background:#f8fbf9}
   .coach-usage header,.coach-usage footer {display:flex;align-items:center;justify-content:space-between;gap:8px}
   .coach-usage header small,.coach-usage footer,.coach-usage>p {color:var(--subtle);font-size:11px}
-  .coach-usage-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin-top:10px}
+  .coach-usage-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 7px;margin-top:10px}
   .coach-usage-grid div {min-width:0}
   .coach-usage-grid b {display:block;font-size:17px;line-height:1.2;color:#164c41}
   .coach-usage-grid small {display:block;margin-top:3px;white-space:nowrap;color:var(--subtle);font-size:11px}
@@ -470,6 +470,16 @@
   .draft-toolbar button.draft-export,.draft-toolbar .draft-file>button {width:34px;padding:0;justify-content:center}
   .draft-binding,.draft-add,.draft-expand {padding-inline:7px}
   .draft-binding {max-width:105px}
+  .draft-native {container:studio / inline-size}
+  .draft-native .draft-expand {flex:0 0 32px;min-width:32px;height:32px}
+  @container studio (max-width: 880px) {
+    .draft-native.expanded .draft-grid {
+      grid-template-columns:clamp(130px,24cqw,180px) minmax(0,1fr);
+      grid-template-rows:clamp(180px,var(--split,52%),calc(100% - 192px)) 12px minmax(0,1fr)
+    }
+    .draft-native.expanded .coach-splitter {display:grid;grid-column:2;grid-row:2}
+    .draft-native.expanded .draft-side {grid-column:2;grid-row:3}
+  }
   .draft-expand[aria-expanded=true] {color:#185742;background:#e0ede6}
   .draft-toolbar>.draft-actions button.draft-primary {width:var(--control);min-width:var(--control);padding:0;border-radius:50%;justify-content:center}
   .draft-side .draft-tabs button {height:32px}

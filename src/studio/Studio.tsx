@@ -991,8 +991,8 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
               catch(error){fail(message(error))}
             }}/>}
         <div className="draft-pagebar">
-          {session?<button className="draft-expand" aria-label={expanded?'收起编辑':'编辑与版本'} title={expanded?'收起编辑':'编辑、试讲反馈与版本'}
-            aria-expanded={expanded} onClick={()=>expand(!expanded)}><Icon name="edit"/></button>:
+          {session?!expanded&&<button className="draft-expand" aria-label="编辑与版本" title="编辑、试讲反馈与版本"
+            aria-expanded={false} onClick={()=>expand(true)}><Icon name="edit"/></button>:
             <span className="draft-layout"><Icon name="slide"/>{page.layout==='course'&&page.course?courseKinds[page.course.kind]:layouts[page.layout]}</span>}
           {(!session||!expanded)&&notesHeading}
           <div className="draft-actions" role="group" aria-label="页面操作">
@@ -1023,6 +1023,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
           <button aria-pressed={tab==='review'} onClick={()=>setTab('review')}>试讲反馈{speech.length?' · '+speech.length:''}</button>
           <button aria-pressed={tab==='versions'} onClick={()=>setTab('versions')}>版本</button>
           <button aria-pressed={tab==='usage'} onClick={()=>setTab('usage')}>用量</button>
+          {session&&expanded&&<button className="draft-expand" aria-label="收起编辑" title="收起编辑" aria-expanded={true} onClick={()=>expand(false)}>×</button>}
         </div>
         {tab==='edit'?<>
           <div className="draft-fields">
@@ -1220,7 +1221,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
                 detail:'恢复整份草稿，当前版本会保留。'+(v.deck.pages[n].id!==page.id?'此版本没有当前页，以首页对照。':'')+'\n相对当前稿：'+changes(draft,v.deck).details.join('；')})} disabled={!diff.details.length}>对比</button>
             </div>
           })}
-        </>:<UsageSummary sessionId={session?.sessionId}/>}
+        </>:<UsageSummary key={session?.sessionId} sessionId={session?.sessionId}/>}
       </div>
     </fieldset>}
     <div className="coach-feedback-anchor">

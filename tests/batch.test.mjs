@@ -230,6 +230,21 @@ test('长任务保留活跃授权，结束后旧引用立即失效',async contex
   await assert.rejects(run('status',null,ref),/REF_EXPIRED/)
 })
 
+test('长会话历史摘要不新增改稿授权，新一轮仅按发送时的范围生效',async()=>{
+  const {base,bridge,target,send,run,agent,hooks}=host()
+  bridge.focus({...base,target})
+  const ref=await send()
+  const messages=[{id:'summary',source:{kind:'system'},content:[{type:'text',text:'ref='+ref}]}]
+  const decision=await hooks['agent/pre-step']({agent,messages},async()=>({kind:'enter',messages}))
+  assert.deepEqual(decision.messages,messages)
+  await assert.rejects(run('read',[1],ref))
+  const next=await send()
+  assert.ok(next&&next!==ref)
+  await assert.rejects(run('read',[5],ref),/REF_SUPERSEDED|REF_EXPIRED/)
+  await assert.rejects(run('read',[1],next))
+  assert.equal(JSON.parse(await run('read',[5],next))[0].number,5)
+})
+
 test('运行中断联仍撤销授权，旧宿主无运行状态时保留五分钟上限',async context=>{
   context.mock.timers.enable({apis:['Date'],now:10000})
   const {base,bridge,target,send,run,agent}=host()

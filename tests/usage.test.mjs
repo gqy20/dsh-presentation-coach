@@ -2,21 +2,37 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {build} from 'esbuild'
 import {access,readFile} from 'node:fs/promises'
+import {homedir} from 'node:os'
+import {join} from 'node:path'
 const bundle=await build({entryPoints:['src/workspace/usage.ts'],bundle:true,format:'esm',platform:'node',write:false})
 const {readUsage,usageFromTimeline}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64'))
 
 const timeline={
-  current:{total:18432}, humanInputs:3200, generatedAnswerTokens:9100,
-  generatedReasoning:4200, generatedCallTokens:1932, toolCalls:8,
-  lastModel:'DeepSeek-V3', requests:[{cacheRead:9200},{cacheRead:0}],
+  current:{total:18432}, humanInputs:2, toolCalls:8,
+  lastModel:'DeepSeek-V3', requests:[{prompt:100,output:20,cacheRead:0}],
+  cost:{provider:{
+    first:{peak:{uncached:2000,cacheRead:9200,cacheWrite:100,output:9000}},
+    second:{off:{uncached:1100,cacheRead:0,cacheWrite:0,output:100}},
+  }},
   costRead:{usd:0.0136,ready:true},
 }
 
 test('dsh-context contextTimeline 正式字段归一为用量摘要',()=>{
   assert.deepEqual(usageFromTimeline(timeline,123),{
-    available:true,input:3200,cacheRead:9200,output:9100,total:18432,toolCalls:8,
+    available:true,input:12400,cacheRead:9200,output:9100,total:18432,toolCalls:8,
     cost:0.0136,currency:'USD',model:'DeepSeek-V3',updatedAt:123,
   })
+})
+
+test('缺少计费汇总时按请求统计，不把输入次数或压缩后的上下文当累计 token',()=>{
+  const value=usageFromTimeline({humanInputs:2,current:{total:30},requests:[
+    {prompt:500,cacheRead:150,output:40},{prompt:100,output:20},
+  ]})
+  assert.equal(value.input,600)
+  assert.equal(value.output,60)
+  assert.equal(value.cacheRead,undefined)
+  assert.equal(value.total,30)
+  assert.equal(usageFromTimeline({humanInputs:2,requests:[]}).available,false)
 })
 
 test('正式 sessionProjections.stateOf 读取当前会话并拒绝旧 get 兼容路径',()=>{
@@ -33,12 +49,13 @@ test('宿主缺少 dsh-context 或会话数据时返回可解释状态',()=>{
 })
 
 test('本机 DSH 安装的 dsh-context 暴露正式投影契约',async t=>{
-  const root=process.env.DSH_PROFILE??'C:/Users/gqy17/.dsh/profiles/desktop/node_modules/dsh-context'
+  const root=process.env.DSH_PROFILE??join(process.env.DSH_HOME??join(homedir(),'.dsh'),'profiles/desktop/node_modules/dsh-context')
   try{await access(root)}catch{t.skip('未安装本机 dsh-context');return}
-  const pkg=JSON.parse(await readFile(root+'/package.json','utf8'))
   const types=await readFile(root+'/lib/index.d.ts','utf8')
   const impl=await readFile(root+'/lib/index.js','utf8')
-  assert.match(pkg.version,/^0\.97\./)
+  for(const field of ['requests','prompt','output','cacheRead','toolCalls','lastModel','costRead']){
+    assert.match(types,new RegExp('\\b'+field+'[?]?:'))
+  }
   assert.match(types,/contextTimeline/)
   assert.match(impl,/sessionProjections\.register/)
   assert.match(impl,/stateOf/)
