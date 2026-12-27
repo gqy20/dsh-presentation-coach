@@ -118,7 +118,7 @@ flowchart LR
 | `/start` `/audio` `/finish` `/events` | 同上 | 0.3 语音链路（浏览器轮询 events） |
 | `/question` `/research` | 同上 | 追问、研读与独立核查（DSH 默认 agents） |
 | `/speech-status` `/speech-verify` `/speech-forget` | 同上 | 凭据状态、验证与遗忘，均不返回密钥 |
-| `/saved-credential` | 本机桌面所有者 | 仅在点击显示或复制时读取插件保存的语音密钥或当前连接的坚果云应用密码。只接受固定用途，不接受任意凭据名。响应禁止缓存 |
+| `/saved-credential` | 本机桌面所有者 | 仅在点击显示或复制时读取语音识别当前使用的密钥或当前连接的坚果云应用密码。只接受固定用途，不接受任意凭据名。响应禁止缓存 |
 | `/studio-focus`、`/studio-command`、`/studio-result` | 同上 | 范围快照、打开与新建请求、右栏结果回执 |
 | `/import` | 同上 | PPT/PPTX 文本导入（PowerShell） |
 | `/export-pdf` | 同上 | 桌面宿主用 PowerPoint 将不含讲稿的临时 PPTX 转成 PDF，返回二进制并清理临时目录 |

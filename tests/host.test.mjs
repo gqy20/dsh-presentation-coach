@@ -136,7 +136,7 @@ test('0.3 连接身份来自宿主，非所有者不能管理凭据或更换页�
   assert.equal((await host.request({},'speech-status',{principal:{kind:'owner'}})).status,200)
 })
 
-test('凭据仅本机桌面所有者按固定用途读取，状态不含明文，系统回退密钥不可导出',async t=>{
+test('凭据仅本机桌面所有者按固定用途读取，状态不含明文，显示值与语音识别的当前来源一致',async t=>{
   const refs=[]
   let stored=true
   const host=harness(t,null,null,null,async ref=>{
@@ -160,7 +160,7 @@ test('凭据仅本机桌面所有者按固定用途读取，状态不含明文�
   const status=await host.request({},'speech-status',owner)
   assert.equal(status.body.source,'system')
   assert.ok(!JSON.stringify(status).includes('system-key'))
-  assert.equal((await host.request('speech',path,owner,local)).status,404)
+  assert.deepEqual((await host.request('speech',path,owner,local)).body,{value:'system-key'})
 })
 
 test('PDF 转换拒绝无效的文件，不启动 PowerPoint',async t=>{

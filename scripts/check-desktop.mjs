@@ -20,7 +20,7 @@ const speechKey='demo-speech-'+crypto.randomUUID()
 const cloudPassword='demo-cloud-'+crypto.randomUUID()
 await writeFile(join(home,'.credentials.yaml'),JSON.stringify({
   PRESENTATION_COACH_QIANWEN_API_KEY:speechKey,
-  PRESENTATION_COACH_JIANGUOYUN:JSON.stringify({root:join(home,'talk-lab','projects'),account:'coach@example.org',folder:'demo',password:cloudPassword,auto:false,personal:false}),
+  PRESENTATION_COACH_JIANGUOYUN:JSON.stringify({root:join(home,'talk-lab','projects'),account:'123456789@example.org',folder:'demo',password:cloudPassword,auto:false,personal:false}),
 }))
 // pnpm 12 exposes a native executable. Older releases expose a Node script.
 const runPnpm=(...args)=>/\.[cm]?js$/i.test(pnpm)
@@ -82,7 +82,7 @@ try{
     {id:'ui-settings-account',name:'@deepseek-ai/dsh-client-ui-settings-account',
       config:{version:1,step:'done',usage:'detailed',purpose:null,process:'standard',completion:'api-key'}}
   ]))
-  app=await launchDesktop({home,userData:join(dir,'ui'),cwd:dir,env:{COACH_TEST_STUB_KEY:'1'}})
+  app=await launchDesktop({home,userData:join(dir,'ui'),cwd:dir,env:{COACH_TEST_STUB_KEY:'1',QIANWEN_API_KEY:speechKey+'-fallback'}})
   await assertWelcomeHidden(app)
   console.log('DSH',await app.evaluate(({app})=>app.getVersion()))
   const page=await waitForMain(app)
@@ -168,6 +168,7 @@ try{
     const field=settings.getByLabel('已保存的'+label,{exact:true})
     const reveal=settings.getByRole('button',{name:'显示'+label,exact:true})
     await reveal.waitFor({timeout:6000})
+    if(section==='存储与同步')await settings.getByText('123456789@example.org',{exact:true}).waitFor()
     assert.equal(await field.count(),0)
     const original=await page.evaluateHandle(()=>{
       const previous=Object.getOwnPropertyDescriptor(navigator,'clipboard')
@@ -175,10 +176,24 @@ try{
       return previous
     })
     try{
+      await page.evaluate(()=>{
+        const original=window.fetch
+        window.fetch=(url,options)=>{
+          if(!String(url).endsWith('/saved-credential'))return original(url,options)
+          window.fetch=original
+          return Promise.resolve(Response.json({code:'SPEECH_EXPIRED',error:'会话已过期'},{status:404}))
+        }
+      })
+      await category('复制'+label)
+      await settings.getByText(/请完全退出并重新打开 DSH/).waitFor({timeout:4000})
+      assert.ok(await page.evaluate(()=>window.testCopy===undefined))
       await category('复制'+label)
       await settings.getByText('已复制',{exact:true}).waitFor({timeout:4000})
       assert.ok(await page.evaluate(expected=>window.testCopy===expected,value))
       assert.equal(await field.count(),0)
+      await page.evaluate(()=>{navigator.clipboard.writeText=async()=>{throw new Error()}})
+      await category('复制'+label)
+      await settings.getByText(/无法写入剪贴板/).waitFor({timeout:4000})
     }finally{
       await page.evaluate(previous=>{
         delete window.testCopy
@@ -195,6 +210,13 @@ try{
     await field.waitFor()
     await page.evaluate(()=>window.dispatchEvent(new Event('blur')))
     await field.waitFor({state:'detached'})
+    if(section==='语音识别'){
+      await category('移除密钥')
+      await settings.getByText(/QIANWEN_API_KEY/).waitFor({timeout:5000})
+      await reveal.click()
+      assert.ok(await field.inputValue()===speechKey+'-fallback')
+      await category('隐藏'+label)
+    }
   }
   console.log('本机凭据 OK · 默认隐藏、直接复制、显示、手动隐藏和失焦清除')
   await category('试讲规则')

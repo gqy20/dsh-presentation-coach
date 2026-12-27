@@ -399,7 +399,7 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
         if(kind!=='speech'&&kind!=='cloud'){json({error:'不支持的凭据类型'},400);return}
         try{
           let value:string|undefined
-          if(kind==='speech')value=(await ctx.credentials.resolve(savedKey))?.value?.trim()
+          if(kind==='speech')value=(await credential(ctx.credentials))?.value
           else{
             const config=await cloudConfig(ctx.credentials)
             if(config&&config.root===await disk.location())value=config.password
@@ -409,14 +409,13 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
         }catch{json({error:'无法读取已保存的凭据'},400)}
         return
       }
-      if (op === 'speech-status') {
+      if (op === 'speech-status'||op === 'speech-forget') {
+        if(op==='speech-forget'){
+          await ctx.credentials.unset(savedKey)
+          reqLog.info('speech', 'credential forgotten')
+        }
         const current=await credential(ctx.credentials)
         json({source:current?.source??'none',ref:current?.ref,environment:current?.environment});return
-      }
-      if (op === 'speech-forget') {
-        await ctx.credentials.unset(savedKey)
-        reqLog.info('speech', 'credential forgotten')
-        json({ source: (await credential(ctx.credentials))?.source ?? 'none' }); return
       }
       if (op === 'speech-verify') {
         const { key } = JSON.parse((await body(req, 4096)).toString() || '{}')

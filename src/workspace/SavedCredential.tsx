@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
+import {CoachError} from '../issues'
 import {api} from './transport'
 
 export function SavedCredential({kind}:{kind:'speech'|'cloud'}){
@@ -27,14 +28,20 @@ export function SavedCredential({kind}:{kind:'speech'|'cloud'}){
     if(!copy&&value){show('');return}
     const id=++request.current
     wait(true)
+    let copying=false
     try{
       const text=value||(await api('saved-credential',kind)).value
       if(id!==request.current)return
+      if(typeof text!=='string'||!text)throw Error()
       if(!copy){show(text);return}
+      copying=true
       await navigator.clipboard.writeText(text)
       if(id===request.current)notice('已复制')
-    }catch{
-      if(id===request.current)notice(copy?'复制失败，请在本机桌面显示后手动复制':'无法显示，请在本机 DSH 桌面检查已保存的凭据')
+    }catch(error){
+      if(id!==request.current)return
+      if(copying)notice('无法写入剪贴板，请显示后手动复制')
+      else if(error instanceof CoachError&&error.code==='SPEECH_EXPIRED')notice('插件更新尚未生效，请完全退出并重新打开 DSH')
+      else notice(error instanceof CoachError?error.message:'读取失败，请检查本机 DSH 连接')
     }finally{if(id===request.current)wait(false)}
   }
   return <div className="coach-saved-secret">

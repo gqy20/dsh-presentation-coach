@@ -144,7 +144,7 @@ export function CloudPanel({root,disabled,scope}:{root:string;disabled:boolean;s
         <a href="https://help.jianguoyun.com/?p=2064" target="_blank" rel="noreferrer">获取应用密码</a>}
     </div>
     {state?.connected?<div className="cloud-linked">
-      <div>{state.account.replace(/^(.).*(@.*)$/,'$1***$2')} · /{state.folder}</div>
+      <div>账号 <span className="cloud-account">{state.account}</span> · /{state.folder}</div>
       {!busy&&<SavedCredential key={root+state.account} kind="cloud"/>}
       <small>{state.last?'上次同步 '+new Date(state.last).toLocaleString():'尚未同步'} · {state.auto?'每 5 分钟同步':'手动同步'}</small>
       {failure&&<p role="alert" title={failure.traceId}>{stages[failure.stage]??'同步'}失败 · {failure.code} · {failure.traceId.slice(0,8)}{retry&&'，请在 '+retry+' 后重试'}</p>}

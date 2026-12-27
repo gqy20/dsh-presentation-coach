@@ -24,6 +24,7 @@ export function SpeechSettings({locked}: {locked: boolean}) {
     setBusy(true); setError(''); setNotice(undefined)
     try {
       const result = remove ? await api('speech-forget') : await api('speech-verify', key.trim() ? {key:key.trim()} : {})
+      if(result.ref)setOrigin((result.environment?'环境变量':'DSH 凭据')+' · '+result.ref)
       setSource(result.source); setKey(''); setNotice({text:remove ? '已移除插件密钥' : '实时转写已连接'})
     } catch (e) { setError(e instanceof Error ? e.message : '连接失败，请重试') }
     finally { setBusy(false) }
@@ -33,7 +34,7 @@ export function SpeechSettings({locked}: {locked: boolean}) {
       <label htmlFor="coach-speech-key">千问 API Key</label>
       <p id="coach-key-hint">{source === 'system' ? origin||'本机密钥' : source === 'plugin' ? '已保存到 DSH 凭据服务' : '需要开通实时语音服务的千问或百炼密钥'}</p>
     </div>
-    {source==='plugin'&&!busy&&!key&&<SavedCredential kind="speech"/>}
+    {source&&source!=='none'&&!busy&&!key&&<SavedCredential kind="speech"/>}
     <div className="coach-speech-actions">
     <input aria-describedby="coach-key-hint" id="coach-speech-key" type="password" autoComplete="off" spellCheck={false}
       value={key} disabled={locked || busy} onChange={e => { setKey(e.currentTarget.value); setNotice(undefined); setError('') }}

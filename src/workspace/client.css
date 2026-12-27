@@ -674,6 +674,7 @@ dialog.coach-text-detail pre {max-height:55vh;overflow:auto;white-space:pre-wrap
 .coach-cloud button.cloud-primary {background:#184e40;color:white;padding-inline:14px}
 .coach-cloud button.cloud-primary:hover {background:#226655}
 .coach-cloud .cloud-linked {display:grid;gap:6px;overflow-wrap:anywhere}
+.coach-cloud .cloud-account {user-select:text}
 .coach-saved-secret {display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:13px;margin:4px 0}
 .coach-saved-secret span {margin-right:4px}
 .coach-settings-modal .coach-saved-secret button {min-height:30px;padding:4px 10px;border:0;border-radius:8px;background:#e7f1ed;color:#185742;cursor:pointer}
