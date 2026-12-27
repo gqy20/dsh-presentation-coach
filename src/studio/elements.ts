@@ -2,6 +2,7 @@ import type {Deck,Page,Picture} from './model'
 import {units,type Element} from './geometry'
 import {vector,vectorPrefix,sourceOf,type NodeEdit} from './vectors'
 import {canvasOf,canvasId,type CanvasItem} from './canvas'
+import {editLinked} from './diagram-edit'
 
 export type Box={x:number;y:number;w:number;h:number}
 export type Adjustment=Partial<Box>&{color?:string;size?:number;bold?:boolean}
@@ -125,6 +126,7 @@ export function applyElements(original:Page,items:Element[],patches:ElementPatch
   const page={...original,adjustments:{...original.adjustments}}
   if(page.canvas)page.canvas={...page.canvas,items:page.canvas.items.map(item=>({...item}))}
   const native=new Map(page.canvas?.items.map(item=>[canvasId(item),item]))
+  const linked=page.canvas?.diagram?editLinked(page.canvas):undefined
   function siblings(node?:CanvasItem){
     return node?.group?page.canvas!.items.filter(other=>other.group===node.group):node?[node]:[]
   }
@@ -174,6 +176,7 @@ export function applyElements(original:Page,items:Element[],patches:ElementPatch
     const node=native.get(id)
     if(!node&&(group!==undefined||locked!==undefined))throw Error('仅画布元素支持分组与锁定')
     if(node){
+      if(linked&&(group!==undefined||locked!==undefined))throw Error('图解自动管理分组，锁定或改组请先解除联动')
       if(node.locked&&locked!==false)throw Error('元素已锁定，请先解锁')
       if(locked!==undefined)node.locked=locked
       if(group===null)delete node.group
@@ -181,6 +184,7 @@ export function applyElements(original:Page,items:Element[],patches:ElementPatch
     }
     if(reset!==undefined&&typeof reset!=='boolean')throw Error('还原参数无效')
     if(reset){delete page.adjustments[id];continue}
+    if(node&&linked)linked.move(node,item,style)
     const related=siblings(node)
     if(layer!==undefined||style.x!==undefined||style.y!==undefined){
       if(related.some(other=>other!==node&&other.locked))throw Error('组内有锁定元素，请先解锁')
@@ -197,7 +201,10 @@ export function applyElements(original:Page,items:Element[],patches:ElementPatch
       if(item.kind!=='text'||typeof replace!=='string')throw Error('无法唯一定位原文，请改用页面字段')
       const from=start??0,to=end??item.value.length
       if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||to<=from||to>item.value.length)throw Error('选文范围无效')
-      if(node?.kind==='text')node.text=item.value.slice(0,from)+replace+item.value.slice(to)
+      if(node?.kind==='text'){
+        node.text=item.value.slice(0,from)+replace+item.value.slice(to)
+        linked?.replace(node.id,node.text)
+      }
       else if(item.origin){
         const {field,offset}=item.origin
         replacements.push({field,start:offset+from,end:offset+to,text:replace})
@@ -226,6 +233,7 @@ export function applyElements(original:Page,items:Element[],patches:ElementPatch
     page[field]=page[field].slice(0,start)+text+page[field].slice(end)
   }
   if(page.source.length>500||/[\r\n]/.test(page.source)||!page.title.trim()&&original.title.trim())throw Error('文字格式无效')
-  loadElements(page,page)
-  return page
+  const result=linked?.finish(page)??page
+  loadElements(result,result)
+  return result
 }

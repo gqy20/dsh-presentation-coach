@@ -57,6 +57,8 @@ import {localPreset,readPersonal,usePreset} from './templates'
 import {TemplatePicker} from './TemplatePicker'
 import {SelectionLayer} from './SelectionLayer'
 import {CanvasFields} from './CanvasFields'
+import {reviseDiagram} from './diagram-edit'
+import type {Diagram} from './diagram-native'
 import {canvasId,type CanvasItem} from './canvas'
 import type {ElementPatch,Reference as ElementReference} from './elements'
 import { applyBatch,checkDeck,creationReceipt } from './batch'
@@ -582,6 +584,13 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
       return true
     }catch(error){fail(message(error));return false}
   }
+  function revise(value:Diagram|null){
+    try{
+      if(current.current.draft!==draft||lockedTools)throw Error('页面已变化，请重新选择图解')
+      edit(changePage(draft,page,[reviseDiagram(page,value)]))
+      return true
+    }catch(error){fail(message(error));return false}
+  }
   function canvasImage(item:CanvasItem){
     if(item.kind!=='image'||item.locked)return null
     return <ReplaceImage pick={file=>void run(async()=>{
@@ -1055,6 +1064,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
         </div>
         {tab==='edit'?<>
           {page.canvas&&<CanvasFields items={page.canvas.items} drawing={audit.items} disabled={lockedTools}
+            linked={page.canvas.diagram&&{diagram:page.canvas.diagram,revise}}
             selected={inspected?.page===page.id?inspected.object:undefined} choose={object=>inspectLayer({page:page.id,object})}
             apply={adjust} imageTools={canvasImage}/>}
           <div className="draft-fields">
