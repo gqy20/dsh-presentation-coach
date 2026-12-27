@@ -12,7 +12,7 @@ import {CoachError,pageIssue,validation,type Detail} from '../issues'
 
 export type Scope='page'|'selected'|'all'
 export type Access={scope:Scope;numbers:number[]}
-export type Snapshot={canvas?:Page['canvas'];clip?:string;number:number;section:string;title:string;layout:Page['layout'];body:string;notes:string;seconds:number;source:string;hasPicture:boolean;course?:Course}
+export type Snapshot={pageId?:string;visualRevision?:string;canvas?:Page['canvas'];clip?:string;number:number;section:string;title:string;layout:Page['layout'];body:string;notes:string;seconds:number;source:string;hasPicture:boolean;course?:Course}
 type Fields=Partial<Pick<Page,typeof styleKeys[number]|'paragraphGap'|'layout'|'title'|'body'|'notes'|'seconds'>>
 type NewPage=Fields&{canvas?:Page['canvas'];svg?:string;clip?:string;source?:string;section?:string;picture?:Page['picture'];course?:Page['course'];image?:string}
 type Settings={template?:string;design?:Deck['design'];theme?:Deck['theme'];footer?:Deck['footer'];name?:string}
