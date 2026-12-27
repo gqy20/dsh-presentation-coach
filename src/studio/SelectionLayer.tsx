@@ -9,12 +9,12 @@ import {Icon} from './Tools'
 import {directional,phase,compatibleEffect,animationEffects,type Animation,type AnimationEffect} from './animations'
 
 type Props={format?:(line:string,start:number,end:number,color?:string)=>void;items:Element[];number:number;linked:boolean;highlight?:Reference;quote:(ref:Reference,source?:SVGSVGElement)=>void;apply:(changes:ElementPatch[])=>void;fail:(text:string)=>void;imageTools:(item:Extract<Element,{kind:'image'}>)=>React.ReactNode;
-  objects?:Map<string,CanvasItem>;inspect?:(id:string)=>void
+  objects?:Map<string,CanvasItem>;inspect?:(id:string)=>void;inspected?:string
   animations?:Animation[];animate:(animation:Animation|null,removeTarget?:string)=>void}
 type Gesture={x:number;y:number;mode:'select'|'move'|'resize';initial?:Box;hit?:Element;toggle:boolean}
 type Region={box:Box;ids:string[];horizontal?:number;vertical?:number}
 const names={text:'文字',image:'图片',chart:'图表',rect:'色块',table:'表格'}
-export function SelectionLayer({format,items,number,linked,highlight,quote,apply,fail,imageTools,animations,animate,objects,inspect}:Props){
+export function SelectionLayer({format,items,number,linked,highlight,quote,apply,fail,imageTools,animations,animate,objects,inspect,inspected}:Props){
   const root=useRef<SVGSVGElement>(null),drag=useRef<Gesture|undefined>(undefined)
   const [region,set]=useState<Region>(),[hover,over]=useState<Element>(),[moving,move]=useState(false)
   const [node,choose]=useState(0),[excerpt,select]=useState(''),[startOffset,offset]=useState(0),[textMode,edit]=useState(false)
@@ -26,7 +26,11 @@ export function SelectionLayer({format,items,number,linked,highlight,quote,apply
   const nodes=useMemo(()=>vectorData?vector(sourceOf(vectorData)).nodes:[],[vectorData])
   const selectedNode=nodes[node]
   const title=excerpt?'选文':node?'SVG · '+selectedNode?.tagName:single?single.tex?'公式':vectorData?'SVG':names[single.kind]:current.length?current.length+' 项':'区域'
-  useEffect(()=>{set(highlight?{box:highlight.box,ids:highlight.elements.map(item=>item.id)}:undefined);choose(highlight?.node??0);select('');edit(false)},[items,highlight])
+  useEffect(()=>{
+    const selected=inspected&&items.find(item=>item.id===inspected)
+    set(highlight?{box:highlight.box,ids:highlight.elements.map(item=>item.id)}:selected?{box:union([selected]),ids:[inspected]}:undefined)
+    choose(highlight?.node??0);select('');edit(false)
+  },[items,highlight,inspected])
   function point(event:PointerEvent<SVGSVGElement>){
     const rect=event.currentTarget.getBoundingClientRect()
     return {x:clamp((event.clientX-rect.left)*1280/rect.width,1280),y:clamp((event.clientY-rect.top)*720/rect.height,720)}

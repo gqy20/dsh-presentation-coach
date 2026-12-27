@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {build} from 'esbuild'
 
-const {outputFiles}=await build({stdin:{contents:['canvas','model','layout','project-files','batch','media'].map(name=>`export * from './src/studio/${name}'`).join('\n'),resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',write:false})
+const {outputFiles}=await build({stdin:{contents:['canvas','model','layout','project-files','batch','media','selection'].map(name=>`export * from './src/studio/${name}'`).join('\n'),resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',write:false})
 const {createDeck,layout,canvasOf,applyBatch,batchRefs,parseBackup,projectFiles,parseMarkdown,loadAssets,markdown,checkpoint,project}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
 const access={scope:'page',numbers:[1]},ref='assets/bridge.png'
 const pic={ratio:2,data:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGBbnRc7QAAAABJRU5ErkJggg=='}
@@ -13,6 +13,14 @@ const canvas={mode:'free',background:'193E34',items:[hero,label,stripe]}
 const deck=()=>createDeck({pages:[{title:'断桥',canvas,notes:'保留讲稿'}],assets:{[ref]:pic}})
 const patch=(source,...elements)=>applyBatch(source,{updates:[{number:1,elements}]},access).deck
 const named=(source,id)=>layout(source,0).items.find(i=>i.id.endsWith('-canvas-'+id))
+
+test('框选封面标题跳过底图和渐变，单击仍可选中遮罩',async()=>{
+  const {pick}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
+  const items=layout(deck(),0).items
+  items.splice(2,0,{kind:'rect',id:'rect-canvas-shade',x:0,y:0,w:800,h:720,gradient:{to:'000000',fromOpacity:.8,toOpacity:0}})
+  assert.deepEqual(pick(items,{x:30,y:90,w:650,h:130}).map(n=>n.id),['text-canvas-title'])
+  assert.equal(pick(items,{x:20,y:50,w:1,h:1}).at(-1).id,'rect-canvas-shade')
+})
 
 test('自由画布稳定 ID、独立文字、焦点裁剪、组移动、锁定和撤销',()=>{
   const before=deck(),saved=checkpoint(project(before),'原画')

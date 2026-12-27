@@ -978,7 +978,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,settings,s
           <Preview playable deck={draft} index={idx} sheet={audit} play={playback?.done?null:playback} onPlayEnd={()=>setPlayback(prior=>prior?{...prior,done:true}:prior)}/>
         </div>
           {!busy&&!proposal&&!incoming&&!page.clip&&<SelectionLayer key={page.id}
-            objects={canvasObjects} inspect={object=>{
+            objects={canvasObjects} inspected={inspected?.page===page.id?inspected.object:undefined} inspect={object=>{
               inspectLayer({page:page.id,object});setTab('edit');expand(true)
               if(fields.current)fields.current.scrollTop=0
             }}

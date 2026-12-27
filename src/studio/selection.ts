@@ -85,7 +85,16 @@ export function alignElements(items:Element[],mode:Alignment):ElementPatch[]{
   })
 }
 export function pick(items:Element[],box:Box){
-  return items.filter(item=>item.w>0&&item.h>0&&!(item.kind==='rect'&&item.w>=1279&&item.h>=719)&&intersects(item,box))
+  const marquee=box.w>1&&box.h>1
+  return items.filter(item=>{
+    if(item.w<=0||item.h<=0||!intersects(item,box))return false
+    if(item.kind==='rect'&&item.w>=1279&&item.h>=719&&!item.id?.startsWith('rect-canvas-'))return false
+    if(!marquee)return true
+    if(item.role==='background'||item.kind==='image'&&item.usage==='background')return false
+    // Marquee selection of a heading shouldn't drag its backdrop along.
+    const backdrop=item.kind==='image'||item.kind==='rect'&&!!item.gradient
+    return !(backdrop&&item.x<=box.x&&item.y<=box.y&&item.x+item.w>=box.x+box.w&&item.y+item.h>=box.y+box.h&&item.w*item.h>box.w*box.h*1.5)
+  })
 }
 export async function capture(svg:SVGSVGElement,box:Box){
   const clone=svg.cloneNode(true) as SVGSVGElement

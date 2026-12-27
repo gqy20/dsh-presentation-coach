@@ -17,6 +17,8 @@ export function CanvasFields({items,drawing,selected,choose,apply,imageTools,dis
   const nodes=new Map(items.map(item=>[canvasId(item),item]))
   const order=[...drawing].reverse().flatMap(item=>item.id&&nodes.has(item.id)?[item.id]:[])
   const ids=Array.from(new Set([...order,...nodes.keys()]))
+  const counts=new Map<string,number>()
+  for(const node of nodes.values())counts.set(label(node),(counts.get(label(node))??0)+1)
   const id=selected&&nodes.has(selected)?selected:ids[0]
   const item=nodes.get(id)
   if(!item)return null
@@ -28,7 +30,10 @@ export function CanvasFields({items,drawing,selected,choose,apply,imageTools,dis
   return <fieldset className="canvas-fields" aria-label="画布编辑" disabled={disabled}>
     <div className="canvas-object">
       <label>图层<select aria-label="选择画布图层" value={id} onChange={event=>choose(event.target.value)}>
-        {ids.map(key=><option key={key} value={key}>{label(nodes.get(key)!)}</option>)}
+        {ids.map(key=>{
+          const node=nodes.get(key)!,name=label(node)
+          return <option key={key} value={key}>{counts.get(name)!>1?name+' · '+node.id:name}</option>
+        })}
       </select></label>
       <button aria-pressed={!!item.locked} onClick={()=>patch({locked:!item.locked})}>{item.locked?'解锁':'锁定'}</button>
     </div>
