@@ -1,12 +1,12 @@
 import type {Deck,Page,Picture} from './model'
 import {units,type Element} from './geometry'
 import {vector,vectorPrefix,sourceOf,type NodeEdit} from './vectors'
-import {canvasOf,canvasId,textAlignments,validCanvasFont,type CanvasItem} from './canvas'
-import {CoachError} from '../issues'
+import {canvasOf,canvasId,type CanvasItem} from './canvas'
+import {elementFields,invalid,validate,validateTarget,type Adjustment} from './element-contract'
 import {editLinked} from './diagram-edit'
 
 export type Box={x:number;y:number;w:number;h:number}
-export type Adjustment=Partial<Box>&{color?:string;size?:number;bold?:boolean;font?:string;align?:typeof textAlignments[number]}
+export type {Adjustment}
 export type Placement={id:string;ref:string}&Box
 export type ElementPatch=Adjustment&{id?:string;role?:string;ordinal?:number;reset?:boolean;svg?:string;nodeEdit?:NodeEdit;replace?:string;start?:number;end?:number;layer?:'front'|'back'|'forward'|'backward';locked?:boolean;group?:string|null}
 export type Reference={key?:string;number:number;box:Box;elements:ReturnType<typeof describe>[];label:string;shot?:string;excerpt?:string;start?:number;end?:number;node?:number}
@@ -15,27 +15,8 @@ export function intersects(left:Box,right:Box){
   return left.x<right.x+right.w&&left.y<right.y+right.h&&left.x+left.w>right.x&&left.y+left.h>right.y
 }
 export function checkBox(box:Box){
-  if(!Object.values(bounds(box)).every(Number.isFinite)||box.x<0||box.y<0||box.w<1||box.h<1||box.x+box.w>1280.01||box.y+box.h>720.01)throw Error('选区或元素超出画布')
-}
-const styleFields=['x','y','w','h','color','bold','size','font','align']
-function invalid(field:string,reason:string,allowed?:readonly (string|number)[],actual?:number):never{
-  throw new CoachError('INVALID_ELEMENT_FIELD',field+' '+reason,{field,allowed,actual})
-}
-function validate(style:Adjustment,path:string){
-  if(!style||Array.isArray(style)||typeof style!=='object')invalid(path,'应为样式对象')
-  for(const key of Object.keys(style))if(!styleFields.includes(key))
-    invalid(path+'.'+key.slice(0,48),'为未知字段，可用样式为 '+styleFields.join('、'),styleFields)
-  for(const field of ['x','y','w','h','size'] as const){
-    const value=style[field]
-    if(value===undefined)continue
-    const min=field==='size'?8:field==='w'||field==='h'?1:0
-    const max=field==='size'?180:field==='y'||field==='h'?720:1280
-    if(!Number.isFinite(value)||value<min||value>max)invalid(path+'.'+field,`应为 ${min}–${max} 的数值`,[min,max],Number.isFinite(value)?value:undefined)
-  }
-  if(style.bold!==undefined&&typeof style.bold!=='boolean')invalid(path+'.bold','应为布尔值 true 或 false')
-  if(style.color!==undefined&&(typeof style.color!=='string'||!/^[a-f\d]{6}$/i.test(style.color)))invalid(path+'.color','应为六位十六进制字符串，不带 #')
-  if(style.font!==undefined&&!validCanvasFont(style.font))invalid(path+'.font','应为 1–80 字符的字体名，可用文字、数字、空格、点、下划线和连字符')
-  if(style.align!==undefined&&!textAlignments.includes(style.align))invalid(path+'.align','应为 left、center 或 right',textAlignments)
+  const {x,y,w,h}=elementFields
+  if(!Object.values(bounds(box)).every(Number.isFinite)||box.x<x.min||box.y<y.min||box.w<w.min||box.h<h.min||box.x+box.w>x.max+.01||box.y+box.h>y.max+.01)throw Error('选区或元素超出画布')
 }
 export function loadElements(page:Page,input:Page){
   if(input.canvas!==undefined)page.canvas=canvasOf(input.canvas)
@@ -181,6 +162,7 @@ export function applyElements(original:Page,items:Element[],patches:ElementPatch
     if(!id)throw Error('需要 id 或 role')
     validate(style,path)
     if(id==='new'&&svg){
+      validateTarget('image',style,path)
       checkBox(style as Box)
       page.vectors=[...page.vectors??[],{id:'vector-'+crypto.randomUUID(),ref:store(vector(svg).picture),...bounds(style as Box)}]
       continue
@@ -192,6 +174,7 @@ export function applyElements(original:Page,items:Element[],patches:ElementPatch
       seen.add(id);delete page.adjustments[id];continue
     }
     if(!item||seen.has(id)||typeof id!=='string'||!id)throw Error('元素已变化或重复，请重新引用')
+    validateTarget(item.kind,style,path)
     seen.add(id)
     const node=native.get(id)
     if(!node&&(group!==undefined||locked!==undefined))throw Error('仅画布元素支持分组与锁定')
@@ -243,10 +226,6 @@ export function applyElements(original:Page,items:Element[],patches:ElementPatch
       }
     }
     if(!Object.keys(style).length)continue
-    if(item.kind!=='text')for(const key of ['size','bold','font','align'] as const){
-      if(style[key]!==undefined)invalid(path+'.'+key,`仅支持文字元素，当前为 ${item.kind}`)
-    }
-    if(!['text','rect','chart'].includes(item.kind)&&style.color!==undefined)invalid(path+'.color',`不支持 ${item.kind} 元素`)
     checkBox({...bounds(item),...style})
     page.adjustments[id]={...page.adjustments[id],...style}
   }

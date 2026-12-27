@@ -8,11 +8,13 @@ import {diagramItems} from './diagram-layout'
 import type {Design} from './design'
 import {checkConsistency,consistencySpec} from './consistency-spec'
 import {parseMermaid} from './diagram-import'
+import {textAlignments,validCanvasFont,validColor as hex,elementFields} from './element-contract'
+export {textAlignments,validCanvasFont}
 
 // Canvas items use the same CSS pixel coordinates as the template painters.
 // Only references are persisted, never decoded images or executable markup.
 type Placement={id:string;x:number;y:number;w:number;h:number;role?:string;locked?:boolean;group?:string}
-type Text={kind:'text';text:string;size:number;color:string;font?:string;bold?:boolean;align?:'left'|'center'|'right';tracking?:number}
+type Text={kind:'text';text:string;size:number;color:string;font?:string;bold?:boolean;align?:typeof textAlignments[number];tracking?:number}
 type Image={kind:'image';ref:string;fit?:'cover'|'contain';focusX?:number;focusY?:number}
 type Shape=Pick<Extract<Element,{kind:'rect'}>,'kind'|'color'|'radius'|'stroke'|'shape'|'gradient'|'opacity'|'arrow'|'vertical'|'route'>
 export type CanvasItem=Placement&(Text|Image|Shape)
@@ -22,9 +24,6 @@ export const canvasId=(item:CanvasItem)=>item.kind+'-canvas-'+item.id
 const base=['id','kind','x','y','w','h','locked','group','role']
 const fields={text:['text','size','color','font','bold','align','tracking'],image:['ref','fit','focusX','focusY'],rect:['color','radius','stroke','shape','gradient','opacity','arrow','vertical','route']}
 const token=(v:unknown)=>typeof v==='string'&&/^[\w-]{1,80}$/.test(v)
-const hex=(v:unknown)=>typeof v==='string'&&/^[\da-f]{6}$/i.test(v)
-export const validCanvasFont=(v:unknown)=>typeof v==='string'&&/^[-\p{L}\p{N} ._]{1,80}$/u.test(v)&&!!v.trim()
-export const textAlignments=['left','center','right'] as const
 const range=(v:unknown,min=0,max=1)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max
 function keys(value:unknown,allowed:string[]){
   if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!allowed.includes(k)))throw Error('画布含未知字段或无效对象')
@@ -33,7 +32,8 @@ function check(item:CanvasItem){
   if(!item||typeof item.kind!=='string'||!Object.hasOwn(fields,item.kind))throw Error('画布仅支持 text、rect、image')
   keys(item,[...base,...fields[item.kind]])
   if(!token(item.id)||item.group!==undefined&&!token(item.group)||item.role!==undefined&&!token(item.role)||item.locked!==undefined&&typeof item.locked!=='boolean')throw Error('画布编号、角色、分组或锁定无效')
-  if(!range(item.x,0,1280)||!range(item.y,0,720)||!range(item.w,1,1280)||!range(item.h,1,720)||item.x+item.w>1280.01||item.y+item.h>720.01)throw Error('元素超出画布 · '+item.id)
+  const {x,y,w,h}=elementFields
+  if(!range(item.x,x.min,x.max)||!range(item.y,y.min,y.max)||!range(item.w,w.min,w.max)||!range(item.h,h.min,h.max)||item.x+item.w>x.max+.01||item.y+item.h>y.max+.01)throw Error('元素超出画布 · '+item.id)
   if(item.kind!=='image'&&!hex(item.color))throw Error('画布颜色须为六位十六进制')
   switch(item.kind){
     case 'text':

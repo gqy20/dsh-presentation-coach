@@ -13,6 +13,7 @@ import { Commands } from './commands'
 import {canRebase} from './studio-merge'
 import {consistencySpec} from './consistency-spec'
 import {categories} from './batch'
+import {elementFields,diagramFrames,supports} from './element-contract'
 import { batchMedia,fromWorkspace, type WorkspaceFiles } from './workspace-files'
 import {courseMetadata,type Course} from './course'
 import { imageLimits } from './media'
@@ -341,7 +342,8 @@ export class SlideBridge {
       const session=sessionOf(exec.agent)
       this.prune()
       if(action==='capabilities')return JSON.stringify({actions,association:{resume:'status',continuousBatch:true,readOnly:true,taskUndo:true},environment:officeEnvironment(),readFields:readable,help:helpTopics,
-        consistency:{categories,actions:['audit','preview','batch'],elementAlign:['left','center','right'],elementFont:true},
+        consistency:{categories,actions:['audit','preview','batch'],elementAlign:elementFields.align.values,elementFont:supports('text','font')},
+        elementStyles:{fields:elementFields,diagramFrames,unit:'px'},
         canvas:canvasCapabilities,maxPages:100,workspaceFiles:!!this.workspace,visionService:!!this.vision,exportFormats:['pptx','pdf','both'],exportScope:'all'})
       if(action==='help')return studioHelp(payload)
       if(action==='status'&&!ref){

@@ -2,9 +2,11 @@ import {promptText} from '../prompts'
 import {templates} from './templates'
 import {recipeExamples} from './recipes'
 import {diagramKinds} from './diagram-native'
+import {elementHelp} from './element-contract'
 
 // Only bundled resources belong in this unauthenticated index.
 const topics:Record<string,string>={...promptText.studio.help!}
+topics.elements=elementHelp+'\n'+topics.elements
 export const canvasCapabilities={modes:['free','overlay'],kinds:['text','rect','image'],recipes:Object.keys(recipeExamples),help:'canvas',diagrams:diagramKinds,diagramHelp:'canvas.diagram',routes:['line','round','cubic'],mermaid:['flowchart','sequenceDiagram']}
 for(const [name,recipe] of Object.entries(recipeExamples)){
   const background=name==='branches'?'F9F5E9':['comparison','panel'].includes(name)?'092C33':'0C2022'

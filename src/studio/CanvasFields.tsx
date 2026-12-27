@@ -2,6 +2,7 @@ import {canvasId,type CanvasItem} from './canvas'
 import type {ElementPatch} from './elements'
 import type {Element} from './geometry'
 import {DiagramFields,type DiagramControls} from './DiagramFields'
+import {axes,diagramFrames,elementFields} from './element-contract'
 
 export const layerLabels={front:'置于顶层',forward:'上移一层',backward:'下移一层',back:'置于底层'} as const
 
@@ -26,6 +27,7 @@ export function CanvasFields({items,drawing,selected,choose,apply,imageTools,dis
   if(!item)return null
   const box=drawing.find(el=>el.id===id)??item
   const member=linked&&item.group?.startsWith('node-')
+  const free=!linked||diagramFrames.includes(item.id)
   function patch(change:ElementPatch){
     choose(id)
     return apply([{id,...change}])
@@ -51,11 +53,11 @@ export function CanvasFields({items,drawing,selected,choose,apply,imageTools,dis
           if(event.key==='Escape'){event.currentTarget.value=item.text;event.currentTarget.blur()}
           if((event.metaKey||event.ctrlKey)&&event.key==='Enter'){event.preventDefault();event.currentTarget.blur()}
         }}/>}
-      {(!linked||member)&&<div className="draft-fields">
-        {(['x','y','w','h'] as const).map((axis,index)=>{
-          if(linked&&index>1)return null
-          const value=Number(box[axis].toFixed(2)),name=['横坐标','纵坐标','宽度','高度'][index]
-          return <label key={axis+value}>{name}<input type="number" step="any" aria-label={'画布'+name} defaultValue={value}
+      {(free||member)&&<div className="draft-fields">
+        {axes.map(axis=>{
+          if(!free&&(axis==='w'||axis==='h'))return null
+          const value=Number(box[axis].toFixed(2)),{min,max,label:name}=elementFields[axis]
+          return <label key={axis+value}>{name}<input type="number" step="any" min={min} max={max} aria-label={'画布'+name} defaultValue={value}
             onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur()}}
             onBlur={event=>{
               const input=event.currentTarget,next=input.valueAsNumber

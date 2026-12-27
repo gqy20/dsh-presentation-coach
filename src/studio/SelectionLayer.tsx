@@ -5,6 +5,7 @@ import {sourceOf,vector,vectorPrefix} from './vectors'
 import type {Element} from './geometry'
 import type {CanvasItem} from './canvas'
 import {layerLabels} from './CanvasFields'
+import {elementFields,alignmentNames,supports,validCanvasFont} from './element-contract'
 import {Icon} from './Tools'
 import {directional,phase,compatibleEffect,animationEffects,type Animation,type AnimationEffect} from './animations'
 
@@ -142,11 +143,22 @@ export function SelectionLayer({format,items,number,linked,highlight,quote,apply
           <button onClick={()=>mark('')}>默认色</button>
         </>}</>:<>
         <span className="element-divider"/>
-        <input type="number" aria-label="元素字号" min={8} max={180} defaultValue={Math.round(single.size)} key={single.id} onBlur={event=>{const size=event.target.valueAsNumber;if(size!==Math.round(single.size))apply([{id:single.id!,size}])}} onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur()}}/>
-        <button aria-label="元素加粗" title="加粗" aria-pressed={single.bold} onClick={()=>apply([{id:single.id!,bold:!single.bold}])}><b>B</b></button>
+        <input type="number" aria-label={'元素'+elementFields.size.label} min={elementFields.size.min} max={elementFields.size.max} step="any" defaultValue={single.size} key={single.id+':'+single.size} onBlur={event=>{const size=event.target.valueAsNumber;if(size!==single.size)apply([{id:single.id!,size}])}} onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur()}}/>
+        <button aria-label={'元素'+elementFields.bold.label} title={elementFields.bold.label} aria-pressed={single.bold} onClick={()=>apply([{id:single.id!,bold:!single.bold}])}><b>B</b></button>
+        <select aria-label={'元素'+elementFields.align.label} style={{flex:'none'}} value={single.align??'left'} onChange={event=>apply([{id:single.id,align:event.target.value as ElementPatch['align']}])}>
+          {elementFields.align.values.map(key=><option key={key} value={key}>{alignmentNames[key]}</option>)}
+        </select>
+        <input aria-label={'元素'+elementFields.font.label} style={{flex:'none',width:108}} placeholder="默认字体" maxLength={elementFields.font.maxLength}
+          key={single.id+':font:'+single.font} defaultValue={single.font} onKeyDown={event=>{if(event.key==='Enter'&&!event.nativeEvent.isComposing)event.currentTarget.blur()}}
+          onBlur={event=>{
+            const font=event.currentTarget.value.trim()
+            if(font===(single.font??''))return
+            if(!validCanvasFont(font)){event.currentTarget.value=single.font??'';fail('请输入有效的字体名称');return}
+            apply([{id:single.id,font}])
+          }}/>
         </>}
       </>}
-      {single&&'color' in single&&!textMode&&<label className="element-color" title="元素颜色"><span aria-hidden="true">A</span><input aria-label="元素颜色" type="color" defaultValue={'#'+single.color} key={'color'+single.id} onBlur={event=>{const color=event.target.value.slice(1);if(color.toLowerCase()!==single.color.toLowerCase())apply([{id:single.id!,color}])}}/></label>}
+      {single&&supports(single.kind,'color')&&'color' in single&&!textMode&&<label className="element-color" title="元素颜色"><span aria-hidden="true">A</span><input aria-label={'元素'+elementFields.color.label} type="color" defaultValue={'#'+single.color} key={'color'+single.id+single.color} onBlur={event=>{const color=event.target.value.slice(1);if(color.toLowerCase()!==single.color.toLowerCase())apply([{id:single.id!,color}])}}/></label>}
       {single&&!textMode&&!node&&<select value="" aria-label="图层顺序" onChange={event=>apply([{id:single.id,layer:event.target.value as keyof typeof layerLabels}])}>
         <option value="" disabled>图层</option>
         {Object.entries(layerLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}

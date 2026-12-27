@@ -2,6 +2,7 @@ import {canvasId,canvasOf,type Canvas,type CanvasItem} from './canvas'
 import type {Diagram} from './diagram-native'
 import type {Page} from './model'
 import type {Adjustment,Box} from './elements'
+import {diagramFrames} from './element-contract'
 
 export function automaticDiagram(d:Diagram):Diagram{
   return {...d,nodes:d.nodes.map(({x,y,...node})=>node)}
@@ -30,7 +31,7 @@ export function editLinked(canvas:Canvas){
   function move(node:CanvasItem,item:Box,style:Adjustment){
     // These layers do not anchor nodes or routes. Keep their geometry as a
     // reversible adjustment across semantic edits and diagram regeneration.
-    if(['title','subtitle','rule','summary'].includes(node.id))return
+    if(diagramFrames.includes(node.id))return
     if(style.w!==undefined||style.h!==undefined)throw Error('图解自动计算尺寸，单独缩放请先解除联动')
     if(style.x===undefined&&style.y===undefined)return
     const target=diagram.nodes.find(n=>node.group==='node-'+n.id)
