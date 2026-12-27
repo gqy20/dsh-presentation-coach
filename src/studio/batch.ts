@@ -54,9 +54,9 @@ function settings(input:Settings){
 }
 const editable=[...styleKeys,'animations','paragraphGap','layout','title','body','notes','seconds']
 const newFields=[...editable,'source','clip','section','picture','course','canvas']
-function newPage({image,svg,variant,images,canvas,layout:layoutName,...fieldsIn}:CreationPage,index:number){
+function newPage({image,svg,variant,images,canvas,layout:layoutName,...fieldsIn}:CreationPage,index:number,design?:Deck['design']){
   const input:NewPage={...fieldsIn,...(layoutName!==undefined&&{layout:layoutName as Page['layout']})}
-  if(canvas!==undefined)input.canvas=canvasOf(canvas)
+  if(canvas!==undefined)input.canvas=canvasOf(canvas,design?.visual?.palette)
   const shorthand=layoutName&&layoutName!=='cover'&&Object.hasOwn(courseKinds,layoutName)?layoutName as Course['kind']:undefined
   if(images!==undefined&&!variant&&!shorthand)throw Error('images 需要指定 variant')
   if(variant!==undefined||shorthand){
@@ -97,7 +97,7 @@ export function createDeck(input:Creation){
     const issues:Detail[]=[],pages:Page[]=[]
     input.pages.forEach((data,index)=>{
       try{
-        const page=newPage(data,index)
+        const page=newPage(data,index,input.design)
         checkedPage(page,page)
         pages.push(page)
       }catch(error){issues.push(pageIssue(error,index+1))}
@@ -258,7 +258,7 @@ export function applyBatch(deck:Deck,input:Batch,access:Access,imported?:Deck['a
       if(canvas!==undefined){
         if(canvas===null)delete page.canvas
         else {
-          page.canvas=canvasOf(canvas)
+          page.canvas=canvasOf(canvas,(input.design?.visual??deck.design?.visual)?.palette)
           if(imageRefs(page.canvas).some(ref=>!refs.has(ref)))throw new CoachError('ASSET_DENIED','画布仅可引用授权页或本次导入的图片',{field:'canvas'})
         }
         // A replacement canvas carries its own paint order and geometry.
@@ -297,6 +297,7 @@ export function applyBatch(deck:Deck,input:Batch,access:Access,imported?:Deck['a
   for(const {after,...data} of input.insert??[]){
     if(canvasRefs(data.canvas).some(ref=>!refs.has(ref)))throw new CoachError('ASSET_DENIED','画布仅可引用授权页或本次导入的图片',{field:'canvas'})
     const page=createDeck({pages:[data]}).pages[0]
+    if(data.canvas&&page.canvas?.diagram)page.canvas=canvasOf(data.canvas,(input.design?.visual??deck.design?.visual)?.palette)
     additions.set(after,[...(additions.get(after)??[]),page])
     changed.add(page.id)
     followId=page.id
