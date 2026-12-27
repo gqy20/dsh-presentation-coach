@@ -3,6 +3,7 @@ import {ProjectBrowser} from '../workspace/ProjectBrowser'
 import {UsageSummary} from './UsageSummary'
 import {ExportReview} from './ExportReview'
 import {EditorTools,type EditorTool} from './EditorTools'
+import {ConsistencyReview} from './ConsistencyReview'
 import {shortcut,insertImages,batchPages} from './editor-ops'
 import {manageProject,findBinding,markdownKey} from './managed'
 import {portableDeck,authorize,pickJson,openDirectory,pickRoot,gitHead,type Directory} from './directory'
@@ -419,7 +420,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
       nameInput.current.select()
     }
   },[busy])
-  const [tools,openTools]=useState<EditorTool>()
+  const [tools,openTools]=useState<EditorTool|'consistency'>()
   const [over,draggingImages]=useState(false)
   const [proposal,preview]=useState<Proposal>()
   const {grant,setGrant,linkControl}=useProjectLink(session?.sessionId,p.id,p.draft,id,select)
@@ -536,7 +537,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
         if(!binding.anchor.current?.getClientRects().length)session?.open()
         go(draft.pages[ref.number-1].id);setSelection({deck:draft,refs:references,highlight:{...ref}})
         requestAnimationFrame(()=>binding.anchor.current?.querySelector<SVGSVGElement>('.draft-select')?.focus({preventScroll:true}))}},
-    session,report,autoApply,feedbackEnabled,busy,tab,idx,sections,grant,scopeNow,proposal,preview,output,saveNative
+    session,report,autoApply,feedbackEnabled,busy:busy||tools==='consistency',tab,idx,sections,grant,scopeNow,proposal,preview,output,saveNative
   })
   const autoExpanded=useRef(false)
   useEffect(()=>{
@@ -832,7 +833,15 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
       e.preventDefault();e.stopPropagation();images(Array.from(e.dataTransfer.files))
     }} className={'draft-editor'+(session?' draft-native':'')+(expanded?' expanded':'')}>
     {over&&<div className="draft-drop" role="status">松开插入图片 · 保留原有配图</div>}
-    {tools&&!proposal&&<EditorTools mode={tools} deck={draft} id={page.id} close={()=>openTools(undefined)} go={go} commit={commitPages}/>}
+    {tools==='consistency'&&!proposal&&<ConsistencyReview deck={draft} number={idx+1} disabled={lockedTools||pendingSave||!!syncError}
+      close={()=>openTools(undefined)} apply={(next,numbers)=>{
+        if(lockedTools||pendingSave||syncError||current.current!==p)throw Error('项目已变化，请重新打开统一排版')
+        checkDeck(next,numbers.map(n=>n-1))
+        change(checkpoint({...checkpoint(p,'统一排版前'),draft:next},'统一排版'))
+        openTools(undefined)
+        void flush(current.current).then(()=>setConfirmation({text:`已统一 ${numbers.length} 页的排版，可一次撤销`})).catch(()=>{})
+      }}/>}
+    {tools&&tools!=='consistency'&&!proposal&&<EditorTools mode={tools} deck={draft} id={page.id} close={()=>openTools(undefined)} go={go} commit={commitPages}/>}
     {settings({draft,edit,disabled:busy||pendingSave||!!exporting||!!proposal||!!conflict,
       clearCache:()=>cache.clear(),folder:directory.current?.root.kind==='directory'?folderName:undefined,branch,
       readBranch:async()=>showBranch(await gitHead(directory.current!.root))},p.id)}
@@ -1041,6 +1050,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
             <span className="draft-layout"><Icon name="slide"/>{free?'自由画布':page.layout==='course'&&page.course?courseKinds[page.course.kind]:layouts[page.layout]}</span>}
           {(!session||!expanded)&&notesHeading}
           <div className="draft-actions" role="group" aria-label="页面操作">
+            <button type="button" disabled={lockedTools||pendingSave||!!syncError} onClick={()=>openTools('consistency')} title="检查全稿排版差异，预览并选择要统一的页面">统一排版</button>
             <button type="button" disabled={lockedTools} onClick={()=>openTools('pages')} title="批量选择、拖动排序、复制、隐藏或删除页面">管理页</button>
             <button type="button" disabled={lockedTools} onClick={()=>openTools('search')} title="查找替换（Ctrl / ⌘ + F）">查找</button>
             <Tool label={page.hidden?'取消隐藏页':'隐藏此页'} icon={page.hidden?'hidden':'shown'} disabled={!page.hidden&&draft.pages.filter(item=>!item.hidden).length===1} onClick={()=>update({hidden:!page.hidden})}/>
