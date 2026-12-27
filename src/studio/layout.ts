@@ -7,6 +7,7 @@ import { palettes, paperStyle, standard, typography, units, wrap, type Element, 
 import {listEntry,richLines} from './course-blocks'
 import {mixedRuns} from './mixed-fonts'
 import {compose} from './elements'
+import {drawCanvas} from './canvas'
 import {hasMath,mathPages} from './formula'
 import {mathFlow} from './math-layout'
 import {academicTitle,drawAcademic,defenseTitle} from './academic'
@@ -44,7 +45,8 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
   const defense=!!deck.design?.defense||kind.startsWith('defense-')
   const academic=paper||deck.theme==='academic'&&['cover','points','figure'].includes(p.layout)
   const parsed=mathPages(deck)[index]
-  const math=hasMath(parsed)?parsed:undefined
+  const free=p.canvas?.mode==='free'
+  const math=!free&&hasMath(parsed)?parsed:undefined
   if(math){
     errors.push(...math.errors)
     if(p.clip||!academic&&!['figure','points'].includes(p.layout)&&!(p.layout==='course'&&p.course?.kind==='text'&&!p.course.images.some(image=>image.role==='figure')))
@@ -53,12 +55,14 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
   const body=lines(p)
   const page=String(index+1).padStart(2,'0')
   if(!sectionPattern.test(section))errors.push('请填写有效的章.节编号，如 2.3')
-  if(!p.title.trim()&&!(paper&&p.course?.kind==='figure-only'||p.layout==='figure'&&p.picture&&!body.length))invalid('标题缺失 · 填写标题','REQUIRED_FIELD','title')
+  if(!free&&!p.title.trim()&&!(paper&&p.course?.kind==='figure-only'||p.layout==='figure'&&p.picture&&!body.length))invalid('标题缺失 · 填写标题','REQUIRED_FIELD','title')
   if(!Number.isInteger(p.seconds)||p.seconds<1||p.seconds>3600)errors.push('预计时长应在 1 至 3600 秒之间')
   if(p.notes.trim() && noteSeconds(p)>p.seconds)warnings.push('讲稿预计超时 '+(noteSeconds(p)-p.seconds)+' 秒')
-  if(p.picture && !academic && p.layout!=='figure'&&!(p.layout==='course'&&['poster','plate'].includes(p.course?.kind??'')))warnings.push('此版式不会导出配图')
-  rect(0,0,1280,720,'FFFFFF')
-  if(p.clip){
+  if(!free&&p.picture && !academic && p.layout!=='figure'&&!(p.layout==='course'&&['poster','plate'].includes(p.course?.kind??'')))warnings.push('此版式不会导出配图')
+  rect(0,0,1280,720,p.canvas?.background??'FFFFFF')
+  if(free){
+    if(p.clip)errors.push('请将音视频单独放一页')
+  }else if(p.clip){
     if(!deck.assets?.[p.clip])errors.push('缺少音视频：'+p.clip)
     if(p.course?.images.length||p.picture)errors.push('音视频请单独放一页，移除配图后重试')
     block(p.title,68,22,1144,36,1,accent,true)
@@ -171,7 +175,7 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
   }
   const contentEnd=items.length
   const color=defense?deck.design?.defense?.color??'206250':!p.clip&&!academic&&p.layout==='cover'?'B7E3DF':muted
-  const footer=front?'none':footerOf(deck)
+  const footer=front||free?'none':footerOf(deck)
   if(footer==='ruled')rect(68,637,1144,2,p.layout==='cover'?light:wash)
   if((footer==='ruled'||footer==='source')&&!(academic&&deck.design?.topSource&&p.layout!=='cover'&&!['paper-cover','paper-header'].includes(p.course?.kind??''))){
     block(p.source.trim() || (footer==='ruled'&&p.layout!=='cover'?deck.name:''),70,651,1040,17,2,color)
@@ -183,18 +187,19 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
   }
   if(footer==='ruled'||footer==='source')label(page+' / '+String(deck.pages.length).padStart(2,'0'),1118,656,98,19,color,true)
   const footerEnd=items.length
+  if(p.canvas)drawCanvas(p.canvas,deck.assets,items,errors,p.adjustments)
   const adjustments=compose(deck,index,items,errors)
   for(const animation of deck.pages[index].animations??[])
     if(!items.some(item=>item.id===animation.target))errors.push('动画目标已不存在，请重新选择元素')
   if(academic||deck.theme==='academic'&&p.layout!=='course'){
     const options={latinFont:p.latinFont??deck.design?.latinFont,latinScale:p.latinScale??deck.design?.latinScale,codeFont:p.codeFont??deck.design?.codeFont}
-    for(const item of items)if(item.kind==='text'){
+    for(const item of items)if(item.kind==='text'&&!item.id?.startsWith('text-canvas-')){
       item.font??=p.font??typography.font
       item.runs=mixedRuns(item.value,item.runs,item.size,options)
     }
   }
   // Exclude the footer and intentionally sparse layouts from the trailing-gap check.
-  if(academic&&!front&&!p.clip&&!errors.length&&p.layout!=='cover'&&!['paper-cover','paper-header','figure-only'].includes(p.course?.kind??'')){
+  if(academic&&!p.canvas&&!p.layerOrder&&!front&&!p.clip&&!errors.length&&p.layout!=='cover'&&!['paper-cover','paper-header','figure-only'].includes(p.course?.kind??'')){
     const bottom=footer==='none'?692:623
     const end=Math.max(0,...items.slice(1,contentEnd).concat(items.slice(footerEnd)).map(item=>item.y+item.h))
     const blank=(bottom-end)/(bottom-24)

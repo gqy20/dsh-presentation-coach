@@ -1,4 +1,5 @@
 import {assetId} from './assets'
+import {imageRefs} from './canvas'
 import {markdown,parseMarkdown,type Deck,type Picture} from './model'
 import {renderer} from './renderer'
 export const marker='<!-- coach-project:1 '
@@ -8,6 +9,7 @@ export function referenced(deck:Deck){
   const brand=deck.design?.brand
   for(const ref of [brand?.logo,brand?.background])if(ref)refs.add(ref)
   for(const page of deck.pages){
+    for(const ref of imageRefs(page.canvas))refs.add(ref)
     for(const item of page.vectors??[])refs.add(item.ref)
     if(page.clip)refs.add(page.clip)
     if(page.imageRef)refs.add(page.imageRef)
@@ -38,7 +40,8 @@ export async function projectFiles(deck:Deck){
     const imageRef=page.picture?await include(page.picture):page.imageRef
     if(imageRef&&!page.picture)throw Error('原稿配图缺失 · 添加图片')
     const vectors=page.vectors&&await Promise.all(page.vectors.map(async item=>({...item,ref:await include(deck.assets?.[item.ref])})))
-    return {...page,course,clip,imageRef,vectors}
+    const canvas=page.canvas&&{...page.canvas,items:await Promise.all(page.canvas.items.map(async item=>item.kind==='image'?{...item,ref:await include(deck.assets?.[item.ref])}:item))}
+    return {...page,course,clip,imageRef,vectors,canvas}
   }))
   if(deck.design?.brand){
     const brand={...deck.design.brand}

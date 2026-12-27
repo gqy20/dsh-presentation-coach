@@ -1,6 +1,7 @@
 import {CoachError} from '../issues'
 import {renderer} from './renderer'
 import {loadElements,type Adjustment,type Placement} from './elements'
+import {imageRefs,type Canvas} from './canvas'
 import {sourceOf,vectorPrefix,vector} from './vectors'
 import {clipType,clipData} from './clips'
 import { classify, courseDraft, courseMetadata, paperKinds, type Course } from './course'
@@ -46,7 +47,7 @@ export type Page = {
   id:string; layout:Layout; title:string; body:string; notes:string; source:string; seconds:number
   picture?: Picture; imageRef?:string; clip?:string
   course?:Course
-  adjustments?:Record<string,Adjustment>;vectors?:Placement[]
+  adjustments?:Record<string,Adjustment>;vectors?:Placement[];canvas?:Canvas;layerOrder?:string[]
   latinFont?:string;latinScale?:number;codeFont?:string
   bulletShape?:import('./design').BulletStyle['bulletShape'];bulletSize?:number;bulletGap?:number
   figureLabel?:string
@@ -340,7 +341,7 @@ export function parseBackup(text:string):Deck {
     const assets:Record<string,Picture>=Object.create(null)
     let bytes=0
     const brand=deck.design?.brand
-    const refs=deck.pages.flatMap(page=>[...page.course?.images??[],...page.vectors??[]].map(i=>i.ref))
+    const refs=deck.pages.flatMap(page=>[...page.course?.images??[],...page.vectors??[]].map(i=>i.ref).concat(imageRefs(page.canvas)))
     for(const ref of [...refs,brand?.logo,brand?.background]){
       if(!ref)continue
       if(!Object.hasOwn(data.assets,ref)||assets[ref])continue
@@ -367,7 +368,7 @@ export function markdown(d:Deck) {
   return '# '+d.name+'\n<!-- theme '+d.theme+' -->'+footer+defaults+'\n\n'+d.pages.map(p=>[
     '<!-- page '+p.id+' '+p.layout+' '+p.seconds+(p.chapter?' chapter':p.group?' group-'+p.group:'')+' -->','## '+(p.section?p.section+' ':'')+p.title,
     ...(p.clip?['<!-- media: '+p.clip+' -->']:[]),
-    ...(p.adjustments||p.vectors?['<!-- elements '+encodeURIComponent(JSON.stringify({adjustments:p.adjustments,vectors:p.vectors}))+' -->']:[]),
+    ...(p.adjustments||p.vectors||p.canvas||p.layerOrder?['<!-- elements '+encodeURIComponent(JSON.stringify({adjustments:p.adjustments,vectors:p.vectors,canvas:p.canvas,layerOrder:p.layerOrder}))+' -->']:[]),
     ...(p.animations?.length?['<!-- animations '+encodeURIComponent(JSON.stringify(p.animations))+' -->']:[]),
     ...(p.pivot?['<!-- pivot '+Object.entries(p.pivot).map(([k,v])=>k+'='+v).join(' ')+' -->']:[]),
     ...(p.imageRef?['<!-- picture '+encodeURIComponent(p.imageRef)+' -->']:[]),

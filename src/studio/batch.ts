@@ -1,5 +1,6 @@
 import {prune} from './project-files'
 import {applyElements,type ElementPatch} from './elements'
+import {canvasOf,canvasRefs,imageRefs,type CanvasInput} from './canvas'
 import {vector} from './vectors'
 import {clipType} from './clips'
 import {styleKeys,blank, checkedPage, footers, parseSource, heading, maxPages, normalizePage, parseBackup,
@@ -11,18 +12,18 @@ import {CoachError,pageIssue,validation,type Detail} from '../issues'
 
 export type Scope='page'|'selected'|'all'
 export type Access={scope:Scope;numbers:number[]}
-export type Snapshot={clip?:string;number:number;section:string;title:string;layout:Page['layout'];body:string;notes:string;seconds:number;source:string;hasPicture:boolean;course?:Course}
+export type Snapshot={canvas?:Page['canvas'];clip?:string;number:number;section:string;title:string;layout:Page['layout'];body:string;notes:string;seconds:number;source:string;hasPicture:boolean;course?:Course}
 type Fields=Partial<Pick<Page,typeof styleKeys[number]|'paragraphGap'|'layout'|'title'|'body'|'notes'|'seconds'>>
-type NewPage=Fields&{svg?:string;clip?:string;source?:string;section?:string;picture?:Page['picture'];course?:Page['course'];image?:string}
+type NewPage=Fields&{canvas?:Page['canvas'];svg?:string;clip?:string;source?:string;section?:string;picture?:Page['picture'];course?:Page['course'];image?:string}
 type Settings={template?:string;design?:Deck['design'];theme?:Deck['theme'];footer?:Deck['footer'];name?:string}
 export type Batch=Settings&{
   directory?:string
-  updates?:(Fields&{elements?:ElementPatch[];source?:string;clip?:string|null;number:number;imageFrom?:number;variant?:Course['kind'];images?:Reference[]})[]
+  updates?:(Fields&{canvas?:CanvasInput|null;elements?:ElementPatch[];source?:string;clip?:string|null;number:number;imageFrom?:number;variant?:Course['kind'];images?:Reference[]})[]
   insert?:(CreationPage&{after:number})[]
   delete?:number[]
   order?:number[]
 }
-type CreationPage=Omit<NewPage,'layout'>&{layout?:Page['layout']|Course['kind'];variant?:Course['kind'];images?:Reference[]}
+type CreationPage=Omit<NewPage,'layout'|'canvas'>&{canvas?:CanvasInput;layout?:Page['layout']|Course['kind'];variant?:Course['kind'];images?:Reference[]}
 export type Creation=Settings&{pages?:CreationPage[];markdown?:string;script?:string;assets?:Deck['assets']}
 
 export function pageRange(text:string,total:number){
@@ -52,9 +53,10 @@ function settings(input:Settings){
   return {...(input.design!==undefined&&{design:designOf(input.design)}),...(name&&{name}),...(theme&&{theme}),...(footer&&{footer})}
 }
 const editable=[...styleKeys,'animations','paragraphGap','layout','title','body','notes','seconds']
-const newFields=[...editable,'source','clip','section','picture','course']
-function newPage({image,svg,variant,images,layout:layoutName,...fieldsIn}:CreationPage,index:number){
+const newFields=[...editable,'source','clip','section','picture','course','canvas']
+function newPage({image,svg,variant,images,canvas,layout:layoutName,...fieldsIn}:CreationPage,index:number){
   const input:NewPage={...fieldsIn,...(layoutName!==undefined&&{layout:layoutName as Page['layout']})}
+  if(canvas!==undefined)input.canvas=canvasOf(canvas)
   const shorthand=layoutName&&layoutName!=='cover'&&Object.hasOwn(courseKinds,layoutName)?layoutName as Course['kind']:undefined
   if(images!==undefined&&!variant&&!shorthand)throw Error('images 需要指定 variant')
   if(variant!==undefined||shorthand){
@@ -158,13 +160,13 @@ export function validateBatch(input:Batch,access:Access,total:number){
       if((update.course as Course).images!==undefined)update.images=course.images
       delete update.course
     }
-    fields(update,[...editable,'elements','source','clip','number','imageFrom','variant','images'])
+    fields(update,[...editable,'elements','source','clip','number','imageFrom','variant','images','canvas'])
     allowed(update.number,access)
     if(update.imageFrom!==undefined)allowed(update.imageFrom,access)
     if(seen.has(update.number)||Object.keys(update).length<2)throw new CoachError('INVALID_UPDATE','页码重复或没有修改内容',{page:update.number,field:'updates'})
     seen.add(update.number)
     try{
-      if(update.elements!==undefined&&Object.keys(update).length!==2)throw new CoachError('ELEMENT_CONFLICT','元素修改不能与同页其他字段混用',{field:'elements'})
+      if(update.canvas!=null)canvasOf(update.canvas)
       if(update.source!==undefined&&(typeof update.source!=='string'||update.source.length>500||/[\r\n]/.test(update.source)))throw new CoachError('INVALID_SOURCE','来源须为 500 字以内的单行文字',{field:'source'})
       if(update.seconds!==undefined&&(!Number.isInteger(update.seconds)||update.seconds<1||update.seconds>3600))throw new CoachError('INVALID_DURATION','预计时长应为 1 至 3600 秒',{field:'seconds',allowed:[1,3600]})
       const base=blank()
@@ -199,8 +201,10 @@ export function batchRefs(input:Batch){
   const brand=input.design?.brand
   for(const ref of [brand?.logo,brand?.background])if(ref)refs.add(ref)
   for(const update of input.updates??[])for(const image of update.images??[])refs.add(image.ref)
+  for(const update of input.updates??[])for(const ref of canvasRefs(update.canvas))refs.add(ref)
   for(const update of input.updates??[])if(update.clip)refs.add(update.clip)
   for(const added of input.insert??[]){
+    for(const ref of canvasRefs(added.canvas))refs.add(ref)
     if(added.clip)refs.add(added.clip)
     if(added.image)refs.add(added.image)
     if(added.images)for(const image of courseMetadata({kind:added.variant??'figure-top',images:added.images}).images)refs.add(image.ref)
@@ -214,6 +218,11 @@ export function applyBatch(deck:Deck,input:Batch,access:Access,imported?:Deck['a
   const changed=new Set<string>()
   let followId:string|undefined
   const refs=new Set(access.numbers.flatMap(number=>deck.pages[number-1].course?.images.map(item=>item.ref)??[]))
+  for(const number of access.numbers){
+    const page=deck.pages[number-1]
+    for(const ref of imageRefs(page.canvas))refs.add(ref)
+    for(const vector of page.vectors??[])refs.add(vector.ref)
+  }
   for(const number of access.numbers){const clip=deck.pages[number-1].clip;if(clip)refs.add(clip)}
   const assets=imported||input.updates?.some(update=>update.elements)?{...deck.assets}:deck.assets
   if(imported&&assets){
@@ -225,14 +234,11 @@ export function applyBatch(deck:Deck,input:Batch,access:Access,imported?:Deck['a
     if(Object.values(assets).reduce((sum,pic)=>sum+pic.data.length,0)>35e6)throw Error('图片合计过大')
   }
   const pageErrors:Detail[]=[]
-  for(const {number,imageFrom,variant,images,clip,elements,...patch} of input.updates??[]){
+  for(const {number,imageFrom,variant,images,clip,canvas,elements,...patch} of input.updates??[]){
     try{
       const original=deck.pages[number-1]
-      if(elements!==undefined){
-        const sheet=layout(deck,number-1)
-        const adjustments=Object.fromEntries(Object.entries(original.adjustments??{}).map(([id,value])=>[sheet.adjustments.aliases.get(id)??id,value]))
-        const updated=applyElements({...original,adjustments},sheet.items,elements,assets!)
-        pages[number-1]=checkedPage(updated,updated)
+      if(elements!==undefined&&canvas===undefined&&variant===undefined&&images===undefined&&clip===undefined&&imageFrom===undefined&&!Object.keys(patch).length){
+        // Keep stale IDs until the explicit reset patch can resolve them.
         changed.add(original.id);followId=original.id
         continue
       }
@@ -249,6 +255,16 @@ export function applyBatch(deck:Deck,input:Batch,access:Access,imported?:Deck['a
       }
       if(original.layout==='course'&&value.layout!=='course')throw Error('请保留课程页结构')
       const page=checkedPage(value,original)
+      if(canvas!==undefined){
+        if(canvas===null)delete page.canvas
+        else {
+          page.canvas=canvasOf(canvas)
+          if(imageRefs(page.canvas).some(ref=>!refs.has(ref)))throw new CoachError('ASSET_DENIED','画布仅可引用授权页或本次导入的图片',{field:'canvas'})
+        }
+        // A replacement canvas carries its own paint order and geometry.
+        delete page.layerOrder
+        if(page.adjustments)page.adjustments=Object.fromEntries(Object.entries(page.adjustments).filter(([id])=>!/^(text|image|rect)-canvas-/.test(id)))
+      }
       if(patch.source!==undefined)page.source=patch.source
       if(clip===null)delete page.clip
       else if(clip){if(!refs.has(clip))throw Error('仅可使用授权的音视频');page.clip=clip}
@@ -267,7 +283,7 @@ export function applyBatch(deck:Deck,input:Batch,access:Access,imported?:Deck['a
         if(!picture||page.layout!=='figure')throw Error('图文页需要可用的原稿配图')
         page.picture=picture
       }
-      if(page.source===original.source&&page.clip===original.clip&&page.paragraphGap===original.paragraphGap&&styleKeys.every(k=>page[k]===original[k])&&page.layout===original.layout&&page.title===original.title&&page.body===original.body&&
+      if(elements===undefined&&canvas===undefined&&page.source===original.source&&page.clip===original.clip&&page.paragraphGap===original.paragraphGap&&styleKeys.every(k=>page[k]===original[k])&&page.layout===original.layout&&page.title===original.title&&page.body===original.body&&
         page.notes===original.notes&&page.seconds===original.seconds&&page.picture===original.picture&&
         JSON.stringify(page.course)===JSON.stringify(original.course))continue
       pages[number-1]=page
@@ -279,6 +295,7 @@ export function applyBatch(deck:Deck,input:Batch,access:Access,imported?:Deck['a
   const order=input.order??pages.map((_,index)=>index+1).filter(number=>!input.delete?.includes(number))
   const additions=new Map<number,Page[]>()
   for(const {after,...data} of input.insert??[]){
+    if(canvasRefs(data.canvas).some(ref=>!refs.has(ref)))throw new CoachError('ASSET_DENIED','画布仅可引用授权页或本次导入的图片',{field:'canvas'})
     const page=createDeck({pages:[data]}).pages[0]
     additions.set(after,[...(additions.get(after)??[]),page])
     changed.add(page.id)
@@ -299,7 +316,21 @@ export function applyBatch(deck:Deck,input:Batch,access:Access,imported?:Deck['a
     for(const ref of [brand.logo,brand.background])if(ref&&!preset.assets?.[ref])throw Error('缺少品牌图片，请提供工作区目录或项目素材')
     options.design.brand=brand
   }
-  const next=reconcile(deck,prune({...preset,...options}),access.scope==='all'?undefined:changed)
+  let next=reconcile(deck,{...preset,...options},access.scope==='all'?undefined:changed)
+  // Resolve role/ordinal and IDs against the candidate after layout, project
+  // settings and page order have been applied. Never persist a partial edit.
+  for(const {number,elements} of input.updates??[]){
+    if(elements===undefined)continue
+    try{
+      const index=next.pages.findIndex(page=>page.id===deck.pages[number-1].id)
+      const page=next.pages[index],sheet=layout(next,index)
+      const adjustments=Object.fromEntries(Object.entries(page.adjustments??{}).map(([id,value])=>[sheet.adjustments.aliases.get(id)??id,value]))
+      const modified=applyElements({...page,adjustments},sheet.items,elements,next.assets!)
+      next.pages[index]=checkedPage(modified,modified)
+    }catch(error){pageErrors.push(pageIssue(error,number))}
+  }
+  validation(pageErrors)
+  next=prune(next)
   if(Object.values(next.assets??{}).reduce((sum,pic)=>sum+pic.data.length,0)>35e6)throw Error('素材合计过大')
   const indices=result.flatMap((page,index)=>changed.has(page.id)?[index]:[])
   checkDeck(next,access.scope==='all'?undefined:indices)

@@ -1,11 +1,12 @@
 import type {Deck,Page,Picture} from './model'
 import {units,type Element} from './geometry'
 import {vector,vectorPrefix,sourceOf,type NodeEdit} from './vectors'
+import {canvasOf,canvasId,type CanvasItem} from './canvas'
 
 export type Box={x:number;y:number;w:number;h:number}
 export type Adjustment=Partial<Box>&{color?:string;size?:number;bold?:boolean}
 export type Placement={id:string;ref:string}&Box
-export type ElementPatch=Adjustment&{id?:string;role?:string;ordinal?:number;reset?:boolean;svg?:string;nodeEdit?:NodeEdit;replace?:string;start?:number;end?:number}
+export type ElementPatch=Adjustment&{id?:string;role?:string;ordinal?:number;reset?:boolean;svg?:string;nodeEdit?:NodeEdit;replace?:string;start?:number;end?:number;layer?:'front'|'back'|'forward'|'backward';locked?:boolean;group?:string|null}
 export type Reference={key?:string;number:number;box:Box;elements:ReturnType<typeof describe>[];label:string;shot?:string;excerpt?:string;start?:number;end?:number;node?:number}
 export function bounds({x,y,w,h}:Box){return {x,y,w,h}}
 export function intersects(left:Box,right:Box){
@@ -21,6 +22,12 @@ function validate(style:Adjustment){
     style.bold!==undefined&&typeof style.bold!=='boolean'||style.color!==undefined&&(typeof style.color!=='string'||!/^([a-f\d]{6})$/i.test(style.color)))throw Error('元素样式或位置无效')
 }
 export function loadElements(page:Page,input:Page){
+  if(input.canvas!==undefined)page.canvas=canvasOf(input.canvas)
+  if(input.layerOrder!==undefined){
+    const order=input.layerOrder
+    if(!Array.isArray(order)||order.length>4096||new Set(order).size!==order.length||order.some(id=>typeof id!=='string'||!/^(text|image|chart|table|rect|vector)-[\w-]{1,100}$/.test(id)))throw Error('元素图层顺序无效')
+    page.layerOrder=order.slice()
+  }
   if(input.adjustments){
     if(Object.keys(input.adjustments).length>512)throw Error('元素过多')
     for(const [key,value] of Object.entries(input.adjustments)){
@@ -52,6 +59,8 @@ export function compose(deck:Deck,index:number,items:Element[],errors:string[]){
     items.push({kind:'image',...bounds(placement),data,id:placement.id,asset:placement.ref})
   }
   for(const item of items){
+    // Canvas IDs are explicit and never take part in template ID migration.
+    if(item.id?.match(/^(text|image|rect)-canvas-/))continue
     if(item.kind==='image'&&!item.asset&&!item.tex){
       if(item.data===page.picture?.data)item.asset='picture'
       else item.asset=page.course?.images.find(image=>deck.assets?.[image.ref]?.data===item.data)?.ref??
@@ -92,6 +101,12 @@ export function compose(deck:Deck,index:number,items:Element[],errors:string[]){
       if(units(item.value)*item.size>item.w+item.size||item.y+item.h>721||item.h<item.size)errors.push('调整后文字溢出 · 缩小字号或拆页')
     }
   }
+  if(page.layerOrder){
+    const rank=new Map(page.layerOrder.map((id,n)=>[id,n]))
+    const background=items[0]
+    const depth=(item:Element)=>item===background?-1:rank.get(item.id!)??rank.size
+    items.sort((a,b)=>depth(a)-depth(b))
+  }
   const stale=Object.keys(page.adjustments??{}).filter(id=>!aliases.has(id)&&!items.some(item=>item.id===id))
   return {aliases,invalid,stale}
 }
@@ -108,6 +123,22 @@ export function describe(item:Element){
 export function applyElements(original:Page,items:Element[],patches:ElementPatch[],assets:Record<string,Picture>){
   if(!Array.isArray(patches)||!patches.length||patches.length>128)throw Error('请提供 1–128 项元素修改')
   const page={...original,adjustments:{...original.adjustments}}
+  if(page.canvas)page.canvas={...page.canvas,items:page.canvas.items.map(item=>({...item}))}
+  const native=new Map(page.canvas?.items.map(item=>[canvasId(item),item]))
+  function siblings(node?:CanvasItem){
+    return node?.group?page.canvas!.items.filter(other=>other.group===node.group):node?[node]:[]
+  }
+  function reorder(id:string,layer:NonNullable<ElementPatch['layer']>,group:CanvasItem[]){
+    if(!['front','back','forward','backward'].includes(layer)||id===items[0].id)throw Error('图层操作无效，不能移动页面底色')
+    const ids=new Set([id,...group.map(canvasId)])
+    const order=page.layerOrder?.filter(key=>items.some(i=>i.id===key))??[]
+    for(const item of items.slice(1))if(!order.includes(item.id!))order.push(item.id!)
+    const moving=order.filter(key=>ids.has(key)),others=order.filter(key=>!ids.has(key))
+    const pos=order.indexOf(moving[0])
+    const at=layer==='back'?0:layer==='front'?others.length:Math.max(0,pos+(layer==='forward'?1:-1))
+    others.splice(at,0,...moving)
+    page.layerOrder=others
+  }
   const replacements:{field:'title'|'body'|'source';start:number;end:number;text:string}[]=[]
   function store(picture:Picture){
     const ref='assets/'+crypto.randomUUID()+'.svg'
@@ -115,7 +146,7 @@ export function applyElements(original:Page,items:Element[],patches:ElementPatch
     return ref
   }
   const seen=new Set<string>()
-  for(const {id:explicit,role,ordinal,reset,svg,nodeEdit,replace,start,end,...style} of patches){
+  for(const {id:explicit,role,ordinal,reset,svg,nodeEdit,replace,start,end,layer,group,locked,...style} of patches){
     let id=explicit
     if(role!==undefined){
       if(explicit!==undefined||typeof role!=='string'||!role.trim())throw Error('请选择 id 或 role 之一')
@@ -132,24 +163,51 @@ export function applyElements(original:Page,items:Element[],patches:ElementPatch
       page.vectors=[...page.vectors??[],{id:'vector-'+crypto.randomUUID(),ref:store(vector(svg).picture),...bounds(style as Box)}]
       continue
     }
+    const short=page.canvas?.items.find(value=>value.id===id)
+    if(short&&!items.some(value=>value.id===id))id=canvasId(short)
     const item=items.find(value=>value.id===id)
     if(!item&&reset===true&&Object.hasOwn(page.adjustments,id)&&!seen.has(id)){
       seen.add(id);delete page.adjustments[id];continue
     }
     if(!item||seen.has(id)||typeof id!=='string'||!id)throw Error('元素已变化或重复，请重新引用')
     seen.add(id)
+    const node=native.get(id)
+    if(!node&&(group!==undefined||locked!==undefined))throw Error('仅画布元素支持分组与锁定')
+    if(node){
+      if(node.locked&&locked!==false)throw Error('元素已锁定，请先解锁')
+      if(locked!==undefined)node.locked=locked
+      if(group===null)delete node.group
+      else if(group!==undefined)node.group=group
+    }
     if(reset!==undefined&&typeof reset!=='boolean')throw Error('还原参数无效')
     if(reset){delete page.adjustments[id];continue}
+    const related=siblings(node)
+    if(layer!==undefined||style.x!==undefined||style.y!==undefined){
+      if(related.some(other=>other!==node&&other.locked))throw Error('组内有锁定元素，请先解锁')
+      if(layer!==undefined)reorder(id,layer,related)
+      for(const other of related){
+        if(other===node)continue
+        const key=canvasId(other),old=items.find(entry=>entry.id===key)
+        if(!old)throw Error('画布分组已变化')
+        const adjusted={...page.adjustments[key],...(style.x!==undefined&&{x:old.x+style.x-item.x}),...(style.y!==undefined&&{y:old.y+style.y-item.y})}
+        if(Object.keys(adjusted).length){checkBox({...bounds(old),...adjusted});page.adjustments[key]=adjusted}
+      }
+    }
     if(replace!==undefined){
-      if(item.kind!=='text'||!item.origin||typeof replace!=='string')throw Error('无法唯一定位原文，请改用页面字段')
-      const {field,offset}=item.origin,from=start??0,to=end??item.value.length
+      if(item.kind!=='text'||typeof replace!=='string')throw Error('无法唯一定位原文，请改用页面字段')
+      const from=start??0,to=end??item.value.length
       if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||to<=from||to>item.value.length)throw Error('选文范围无效')
-      replacements.push({field,start:offset+from,end:offset+to,text:replace})
+      if(node?.kind==='text')node.text=item.value.slice(0,from)+replace+item.value.slice(to)
+      else if(item.origin){
+        const {field,offset}=item.origin
+        replacements.push({field,start:offset+from,end:offset+to,text:replace})
+      }else throw Error('无法唯一定位原文，请改用页面字段')
     }
     if(svg!==undefined||nodeEdit){
       if(item.kind!=='image'||!item.asset||nodeEdit&&!item.data.startsWith(vectorPrefix))throw Error('请选择可编辑图片')
       const picture=vector(svg??sourceOf(item.data),nodeEdit).picture
-      if(item.asset==='picture')page.picture=picture
+      if(node?.kind==='image')node.ref=store(picture)
+      else if(item.asset==='picture')page.picture=picture
       else if(item.id?.startsWith('vector-'))page.vectors=page.vectors?.map(value=>value.id===id?{...value,ref:store(picture)}:value)
       else if(page.course){
         if(!page.course.images.some(value=>value.ref===item.asset))throw Error('全稿品牌图片请在演示文稿设置中替换')
