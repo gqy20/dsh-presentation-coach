@@ -1,4 +1,4 @@
-import {imageReport} from './quality'
+import {imageReport,type Finding} from './quality'
 import {phase} from './animations'
 import {typography,type Run} from './geometry'
 import type {Sheet} from './layout'
@@ -25,15 +25,16 @@ export function preflight(deck:Deck,sheets:Sheet[],format:'pptx'|'pdf'|'both',pr
   const cuts:number[]=[]
   let previousExit=false
   const used=new Map<string,Set<number>>()
-  const issues:{page:number;level:'error'|'warning'|'suggestion';fix:string}[]=[]
+  const issues:(Omit<Finding,'code'>&{code?:string})[]=[]
+  let lastLayout='',repeat=0
   const seen=new Set<string>()
   const content=new Map<string,number>()
   sheets.forEach((sheet,i)=>{
     const page=numbers?.[i]??i+1
     if(numbers&&i&&page!==numbers[i-1]+1)previousExit=false
-    function add(level:'error'|'warning'|'suggestion',fix:string){
-      const key=page+'-'+fix
-      if(!seen.has(key)){seen.add(key);issues.push({page,level,fix})}
+    function add(level:'error'|'warning'|'suggestion',fix:string,finding?:Finding){
+      const key=page+'-'+fix+'-'+(finding?.element??'')
+      if(!seen.has(key)){seen.add(key);issues.push({...finding,page,level,fix})}
     }
     function font(name:string=typography.font){
       if(!used.has(name))used.set(name,new Set())
@@ -45,7 +46,7 @@ export function preflight(deck:Deck,sheets:Sheet[],format:'pptx'|'pdf'|'both',pr
       }else if(text.trim())font(face)
     }
     for(const error of sheet.errors)add('error',error)
-    for(const finding of sheet.findings)add(finding.level,finding.fix)
+    for(const finding of sheet.findings)add(finding.level,finding.fix,finding)
     for(const warning of sheet.warnings)add('warning',warning)
     if(sheet.mathPending)add('warning','公式尚未完成渲染')
     let motion=false
@@ -57,6 +58,14 @@ export function preflight(deck:Deck,sheets:Sheet[],format:'pptx'|'pdf'|'both',pr
         cell.lines.forEach((text,j)=>line(text,item.font,cell.runs?.[j]))
     }
     const slide=deck.pages[page-1]
+    // Group comparable layouts only across consecutive authorized pages.
+    const anchors=sheet.items.filter(n=>n.kind==='image'||n.kind==='table'||n.kind==='chart'||
+      (n.kind==='text'&&n.role!=='footer'&&n.role!=='title'&&n.value.trim()))
+    const signature=slide.hidden||!anchors.length?'':anchors.map(n=>
+      [n.kind,n.role,Math.round(n.x/80),Math.round(n.y/60),Math.round(n.w/80)].join('/')).join('|')
+    repeat=signature&&signature===lastLayout&&(!numbers||numbers[i-1]===page-1)?repeat+1:1
+    lastLayout=signature
+    if(repeat===3)add('suggestion',`第 ${page-2} 至 ${page} 页连续使用相似构图，可核对视觉节奏，保留刻意的逐步演示`)
     for(const image of imageReport(sheet.items)){
       if(image.warning)add('warning','图片 '+image.element+' 有效分辨率仅 '+image.ppi+' PPI，请核对清晰度')
     }
