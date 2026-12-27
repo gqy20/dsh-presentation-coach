@@ -91,13 +91,14 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
           slide.addImage({...box,objectName,w,h,data:node.data,sizing:{type:'crop',x:x*w,y:y*h,w:box.w,h:box.h}})
         }else slide.addImage({...box,objectName,data:node.data})
       }else if(node.kind==='chart'){
+        const fontFace=node.font??typography.font
         const chartType=node.chartType??'bar'
         const isBar=chartType==='bar'||chartType==='stacked',isColumn=chartType==='column',isLine=chartType==='line',isPie=chartType==='pie'||chartType==='donut'
         const pptxType=isLine?pptx.ChartType.line:isPie?(chartType==='donut'?pptx.ChartType.doughnut:pptx.ChartType.pie):pptx.ChartType.bar
         const data=isBar?node.series.map(s=>({name:s.name,labels:[...node.labels].reverse(),values:[...s.values].reverse()})):node.series.map(s=>({name:s.name,labels:[...node.labels],values:[...s.values]}))
         const {colors,pos,show:showLabels,format:formatCode,axisFormat,gap,max,step}=chartStyle(node)
         const bars=isBar||isColumn?barLabels(node,gap,max):undefined
-        const axis={valAxisMinVal:0,valAxisMaxVal:max,valAxisMajorUnit:step,valAxisLabelFormatCode:axisFormat}
+        const axis={valAxisMinVal:0,valAxisMaxVal:max,valAxisMajorUnit:step,valAxisLabelFormatCode:axisFormat,valAxisLabelFontFace:fontFace}
         const gridStyle=node.grid?{style:'solid' as const,color:'D9D9D9',size:.5}:{style:'none' as const}
         const base={...box,objectName,chartColors:colors,showTitle:!!node.name,title:node.name,titleFontFace:fontFace,titleFontSize:16,titleColor:typography.ink,
           showLegend:node.series.length>1,legendPos:'b' as const,legendFontSize:12,legendFontFace:fontFace,

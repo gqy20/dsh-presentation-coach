@@ -189,6 +189,7 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
   const footerEnd=items.length
   if(p.canvas)drawCanvas(p.canvas,deck.assets,items,errors,p.adjustments)
   const adjustments=compose(deck,index,items,errors)
+  for(const item of items)if(item.kind==='chart')item.font=p.font??deck.design?.visual?.typography?.body??typography.font
   for(const animation of deck.pages[index].animations??[])
     if(!items.some(item=>item.id===animation.target))errors.push('动画目标已不存在，请重新选择元素')
   if(academic||deck.theme==='academic'&&p.layout!=='course'){

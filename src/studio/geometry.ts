@@ -7,7 +7,7 @@ export type Element = {categoryIndex?:number;seriesIndex?:number;role?:string;re
   | {kind:'rect';stroke?:string;radius?:number;path?:import('./diagram').PathPoint[];solid?:boolean;shape?:'circle'|'diamond'|'square'|'dash';x:number;y:number;w:number;h:number;color:string;
      route?:import('./route').Route;gradient?:{to:string;fromOpacity:number;toOpacity:number};opacity?:number;arrow?:'left'|'right'|'both';vertical?:boolean}
   | {kind:'image';usage?:'resource'|'figure'|'logo'|'icon'|'background'|'title'|'inset'|'illustration';x:number;y:number;w:number;h:number;data:string;svg?:string;crop?:{x:number;y:number;size:number;sizeY:number}}
-  | {kind:'chart';x:number;y:number;w:number;h:number;name:string;labels:string[];series:{name:string;values:number[];color:string}[];chartType?:ChartType;sort?:ChartSort;labelPos?:ChartLabelPos;format?:ChartFormat;digits?:number;gap?:number;grid?:boolean;colors?:string[]}
+  | {kind:'chart';font?:string;x:number;y:number;w:number;h:number;name:string;labels:string[];series:{name:string;values:number[];color:string}[];chartType?:ChartType;sort?:ChartSort;labelPos?:ChartLabelPos;format?:ChartFormat;digits?:number;gap?:number;grid?:boolean;colors?:string[]}
   | {kind:'table';paddingX?:number;font?:string;score?:number;three?:boolean;x:number;y:number;w:number;h:number;widths:number[];heights:number[];cells:Cell[][];line:string})
 export type Cell={lines:string[];runs?:(Run[]|undefined)[];size:number;bold:boolean;color:string;align?:'center'|'right'}
 export type Run={text:string;italic?:boolean;doi?:string;bold:boolean;font?:string;color?:string;size?:number;tracking?:number}
@@ -33,8 +33,13 @@ export function drawables(items:Element[]):Drawable[]{
   for(const node of items){
     if(node.kind==='chart'){
       const {chart,key}=chartFrame(node)
+      const start=result.length
       drawChart(chart,result)
       result.push(...key)
+      if(node.font)for(let i=start;i<result.length;i++){
+        const item=result[i]
+        if(item.kind==='text')item.font=node.font
+      }
       continue
     }
     if(node.kind!=='table'){result.push(node);continue}

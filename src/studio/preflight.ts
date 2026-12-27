@@ -3,6 +3,7 @@ import {phase} from './animations'
 import {typography,type Run} from './geometry'
 import type {Sheet} from './layout'
 import type {Deck} from './model'
+import {visualReview} from './visual-review'
 
 type Availability='available'|'missing'|'unknown'
 export function localFont(name:string):Availability{
@@ -26,7 +27,6 @@ export function preflight(deck:Deck,sheets:Sheet[],format:'pptx'|'pdf'|'both',pr
   let previousExit=false
   const used=new Map<string,Set<number>>()
   const issues:(Omit<Finding,'code'>&{code?:string})[]=[]
-  let lastLayout='',repeat=0
   const seen=new Set<string>()
   const content=new Map<string,number>()
   sheets.forEach((sheet,i)=>{
@@ -52,20 +52,12 @@ export function preflight(deck:Deck,sheets:Sheet[],format:'pptx'|'pdf'|'both',pr
     let motion=false
     for(const item of sheet.items){
       if(item.kind==='text')line(item.value,item.font,item.runs)
-      if(item.kind==='chart')font()
+      if(item.kind==='chart')font(item.font)
       if(item.kind==='image'&&item.data.startsWith('data:image/gif'))motion=true
       if(item.kind==='table')for(const row of item.cells)for(const cell of row)
         cell.lines.forEach((text,j)=>line(text,item.font,cell.runs?.[j]))
     }
     const slide=deck.pages[page-1]
-    // Group comparable layouts only across consecutive authorized pages.
-    const anchors=sheet.items.filter(n=>n.kind==='image'||n.kind==='table'||n.kind==='chart'||
-      (n.kind==='text'&&n.role!=='footer'&&n.role!=='title'&&n.value.trim()))
-    const signature=slide.hidden||!anchors.length?'':anchors.map(n=>
-      [n.kind,n.role,Math.round(n.x/80),Math.round(n.y/60),Math.round(n.w/80)].join('/')).join('|')
-    repeat=signature&&signature===lastLayout&&(!numbers||numbers[i-1]===page-1)?repeat+1:1
-    lastLayout=signature
-    if(repeat===3)add('suggestion',`第 ${page-2} 至 ${page} 页连续使用相似构图，可核对视觉节奏，保留刻意的逐步演示`)
     for(const image of imageReport(sheet.items)){
       if(image.warning)add('warning','图片 '+image.element+' 有效分辨率仅 '+image.ppi+' PPI，请核对清晰度')
     }
@@ -88,11 +80,13 @@ export function preflight(deck:Deck,sheets:Sheet[],format:'pptx'|'pdf'|'both',pr
       if(format!=='pdf')add('suggestion','请在目标播放软件中核对动画、转场或媒体效果')
     }
   })
+  const review=visualReview(deck,sheets,numbers)
+  for(const {page,level,code,message} of review)if(code!=='LOW_CONTRAST')issues.push({page,level,code,fix:message})
   const fonts=Array.from(used,([name,pages])=>({name,pages:[...pages],status:probe(name)}))
   const rank={error:0,warning:1,suggestion:2}
   issues.sort((a,b)=>rank[a.level]-rank[b.level]||a.page-b.page)
   const risks=issues.filter(item=>item.level!=='suggestion').length+fonts.filter(f=>f.status!=='available').length
-  return {issues,fonts,risks,cuts,pages:sheets.length}
+  return {issues,fonts,risks,cuts,pages:sheets.length,visualReview:review.slice(0,60),visualReviewCount:review.length}
 }
 
 export function impressCopy(deck:Deck,cuts:number[]):Deck{

@@ -136,7 +136,7 @@ export function elementReport(items:Element[],animations:Animation[],offset:numb
     id:item.id,kind:item.kind,role:item.role,...bounds(item),
     ...(item.kind==='text'&&{text:item.value.slice(0,160),size:item.size,font:item.font,align:item.align??'left',bold:!!item.bold}),
     ...((item.kind==='text'||item.kind==='rect')&&{color:item.color}),
-    ...(item.kind==='chart'&&{chartType:item.chartType,labels:item.labels,series:item.series}),
+    ...(item.kind==='chart'&&{chartType:item.chartType,labels:item.labels,series:item.series,font:item.font}),
     ...(item.kind==='table'&&{rows:item.cells.length,columns:item.widths.length})
   }))
   return {total:items.length,elements,nextOffset:offset+60<items.length?offset+60:undefined,

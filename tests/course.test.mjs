@@ -116,14 +116,18 @@ test('增量导出保留未改页、备注与图片关系，PDF 临时文件不�
 
 test('条形图保留原生数据表，拒绝负值，页面样式支持 Markdown 往返',async()=>{
   const deck=fromCourse(page('<!-- _class: chart -->\n|季度|人数|\n|---|---|\n|一|8|\n|二|10|'),'')
+  const themed={...deck,design:{...deck.design,visual:{typography:{body:'PingFang SC'}}}}
+  assert.equal(layout(themed,0).items.find(n=>n.kind==='chart').font,'PingFang SC')
   Object.assign(deck.pages[0],{font:'Georgia',textSize:19,textColor:'184342',link:'https://example.org',effect:'fade'})
   assert.deepEqual(parseMarkdown(markdown(deck)),deck)
   const {items,errors}=layout(deck,0)
   assert.deepEqual(errors,[])
-  assert.ok(drawables(items).some(n=>n.value==='人数'))
+  assert.ok(drawables(items).some(n=>n.value==='人数'&&n.font==='Georgia'))
   const zip=await JSZip.loadAsync(await renderPptx(deck))
   const chartXml=await zip.file('ppt/charts/chart1.xml').async('string')
   assert.match(chartXml,/c:barChart/)
+  assert.match(chartXml,/typeface="Georgia"/)
+  assert.doesNotMatch(chartXml,/Microsoft YaHei/)
   // Styled like the self-drawn preview: no gridlines, axis lines or plot frame; 16 pt labels.
   assert.doesNotMatch(chartXml,/<c:majorGridlines>/)
   assert.match(chartXml,/<c:catAx>[\s\S]*?<a:ln w="12700" cap="flat"><a:noFill\/>/)

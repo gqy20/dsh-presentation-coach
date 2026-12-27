@@ -1,5 +1,6 @@
 import type {Element} from './geometry'
 import type {Sheet} from './layout'
+import type {Deck} from './model'
 import {spanWidth} from './measure'
 import type {Finding} from './quality'
 
@@ -63,6 +64,24 @@ export function inspectVisual(page:number,items:Element[],pixels:Pixels=new Map(
     // Most body lines sit entirely on one solid background.
     const single=layers.every(({n})=>n.kind==='rect'&&!n.gradient&&!n.radius&&!n.shape&&!n.path&&
       n.x<=box.x&&n.y<=box.y&&n.x+n.w>=box.x+box.w&&n.y+n.h>=box.y+box.h)
+    // Mixed-color runs may hide a low-contrast emphasis inside otherwise
+    // readable text. Test them only against a single known, flat backdrop.
+    if(!uniform&&single&&layers.every(({j})=>j<i)){
+      let background:RGB=[255,255,255]
+      for(const {n} of layers)if(n.kind==='rect')background=blend(background,rgb(n.color),n.opacity??1)
+      const l=luminance(background)
+      for(const run of text.runs??[]){
+        if(!run.text.trim())continue
+        const value=luminance(rgb(run.color??text.color)),ratio=(Math.max(value,l)+.05)/(Math.min(value,l)+.05)
+        const threshold=(run.size??text.size)>=(run.bold?18.67:24)?3:4.5
+        if(ratio<threshold){
+          findings.push({page,element,code:'LOW_CONTRAST',level:'warning',actual:Math.floor(ratio*100)/100,limit:threshold,
+            fix:`文字 ${element} 内有局部字色对比度偏低，请检查分段字色`})
+          break
+        }
+      }
+      continue
+    }
     const cols=single?1:Math.max(4,Math.min(32,Math.ceil(box.w/8))),rows=single?1:4,total=cols*rows
     let hidden=0,weak=0,lowest=Infinity,blocker='',uncertain=0
     for(let k=0;k<total;k++){
@@ -139,4 +158,62 @@ export async function reviewPixels(page:number,sheet:Sheet){
   if(!pixels.size)return
   const codes=new Set(['IMAGE_ONLY','TEXT_OCCLUDED','TEXT_PARTLY_OCCLUDED','CHECK_IMAGE_ALPHA','LOW_CONTRAST','ARROW_OVER_TEXT'])
   sheet.findings=[...inspectVisual(page,sheet.items,pixels),...sheet.findings.filter(item=>!codes.has(item.code))]
+}
+
+export type VisualIssue={page:number;code:'LOW_CONTRAST'|'DENSE_TEXT'|'REPEATED_LAYOUT'|'DENSITY_SPIKE';level:'warning'|'suggestion';message:string;element?:string}
+const special=new Set(['paper-cover','paper-header','figure-only','defense-cover','defense-section','defense-agenda','defense-closing','agenda','divider','closing','poster'])
+const ancillary=new Set(['title','subtitle','footer','source','caption','pageNumber','eyebrow'])
+type Frame={page:number;signature:string;density:number;lines:number}
+
+// These are review cues, not export failures. Ignore page furniture and
+// estimate text coverage from the glyph runs, not the often full-width frames.
+function frame(page:number,sheet:Sheet):Frame{
+  const anchors:string[]=[]
+  let area=0,lines=0
+  for(const n of sheet.items){
+    if(n.kind==='rect'||ancillary.has(n.role??'')||n.origin?.field==='title'||n.origin?.field==='source')continue
+    if(n.kind==='image'&&(n.usage==='logo'||n.usage==='background'))continue
+    if(n.kind==='text'){
+      if(!n.value.trim())continue
+      if(n.size>0&&n.w>0&&n.h>0){
+        const box=ink(n)
+        area+=Math.max(0,Math.min(n.w,box.w))*Math.min(n.h,box.h)
+        lines++
+      }
+    }
+    anchors.push([n.kind,n.role,Math.round(n.x/80),Math.round(n.y/60),Math.round(n.w/80),Math.round(n.h/60)].join('/'))
+  }
+  return {page,signature:anchors.sort().join('|'),density:area/(1280*720),lines}
+}
+
+export function visualReview(deck:Deck,sheets:Sheet[],numbers?:number[]):VisualIssue[]{
+  const result:VisualIssue[]=[]
+  let a:Frame|undefined,b:Frame|undefined,repeat=0
+  for(const [index,sheet] of sheets.entries()){
+    const page=numbers?.[index]??index+1,p=deck.pages[page-1]
+    if(!p||p.hidden||p.clip||p.layout==='cover'||special.has(p.course?.kind??'')||sheet.mathPending){
+      a=b=undefined;repeat=0;continue
+    }
+    // Reuse the pixel-aware pass. Unknown raster colors must not be replaced
+    // with an assumed white background in the gallery or in an audit.
+    for(const f of sheet.findings)if(f.code==='LOW_CONTRAST'){
+      result.push({page,code:'LOW_CONTRAST',level:'warning',element:f.element,
+        message:f.actual===undefined?f.fix:`${f.fix}（${f.actual}:1，建议至少 ${f.limit}:1）`})
+    }
+    if(b&&page!==b.page+1){a=b=undefined;repeat=0}
+    const c=frame(page,sheet)
+    repeat=c.signature&&c.signature===b?.signature?repeat+1:1
+    if(repeat===3)result.push({page,code:'REPEATED_LAYOUT',level:'suggestion',message:`第 ${page-2} 至 ${page} 页连续使用相似构图，可核对视觉节奏，保留刻意的逐步演示`})
+    if(c.lines>=8&&c.density>=.24)result.push({page,code:'DENSE_TEXT',level:'suggestion',
+      message:`正文有 ${c.lines} 个文字块，估算覆盖页面 ${Math.round(c.density*100)}%，建议精简或拆页`})
+    // A dense middle page already has an actionable suggestion. Flag only
+    // additional local spikes, never bridge a hidden or unauthorized page.
+    if(a&&b&&a.signature&&c.signature&&b.lines>=6&&b.density>=.15&&!(b.lines>=8&&b.density>=.24)&&
+      b.density>=3*Math.max(a.density,c.density)&&a.lines&&c.lines){
+      result.push({page:b.page,code:'DENSITY_SPIKE',level:'suggestion',
+        message:`与第 ${a.page}、${c.page} 页相比，正文占用面积明显增加，建议留出阅读时间或分步展示`})
+    }
+    a=b;b=c
+  }
+  return result.sort((x,y)=>x.page-y.page)
 }
