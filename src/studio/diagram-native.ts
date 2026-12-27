@@ -1,9 +1,11 @@
+import {checkConsistency,type ConsistencySpec} from './consistency-spec'
 export const diagramKinds=['feedback','steps','sequence','flow','architecture'] as const
 export type DiagramNode={id:string,label:string,detail?:string,x?:number,y?:number}
 export type DiagramEdge={from:string,to:string,label?:string,reply?:boolean}
 export type Diagram={
   kind:typeof diagramKinds[number];title:string;subtitle?:string;summary?:string
   nodes:DiagramNode[];edges:DiagramEdge[];theme?:'cinematic'|'light'
+  consistency?:Partial<ConsistencySpec>
   palette?:Partial<Record<'background'|'text'|'secondary'|'accent'|'highlight',string>>;direction?:'RIGHT'|'DOWN'
 }
 export type DiagramInput=Omit<Diagram,'edges'>&{edges?:DiagramEdge[]}
@@ -15,8 +17,9 @@ function text(v:unknown,required=false){
   if(typeof v!=='string'||!v.trim()||v.length>300||/[\x00-\x1f]/.test(v))throw Error('图解文字限单行 1–300 字符')
 }
 export function diagramOf(value:unknown):Diagram{
-  checkFields(value,['kind','title','subtitle','summary','theme','palette','direction','nodes','edges'])
+  checkFields(value,['kind','title','subtitle','summary','theme','palette','direction','nodes','edges','consistency'])
   const d=value as DiagramInput
+  if(d.consistency!==undefined)checkConsistency(d.consistency)
   if(!diagramKinds.includes(d.kind)||d.theme!==undefined&&!['cinematic','light'].includes(d.theme)||d.direction!==undefined&&!['RIGHT','DOWN'].includes(d.direction))throw Error('图解类型、方向或主题无效')
   text(d.title,true);text(d.subtitle);text(d.summary)
   if(d.palette!==undefined){

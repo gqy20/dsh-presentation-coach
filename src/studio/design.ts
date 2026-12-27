@@ -45,10 +45,12 @@ export const pageHeaders={...headerModes,title:'标题入色块'}
 export type Defense=Partial<Record<keyof typeof defenseFields,string>>&{color?:string;prefix?:keyof typeof headerModes}
 import {checkScale,type Scale} from "./type-scale"
 import {checkVisual,type Visual} from './visual'
+import {checkConsistency,type ConsistencySpec} from './consistency-spec'
 export {visualRules,designTopics,type Visual} from './visual'
-export type Design={visual?:Visual;scale?:Scale}&FontOptions&BulletStyle&CitationDesign&{defense?:Defense;brand?:Brand;template?:string;designRules?:string;table?:TableOptions;topSource?:boolean;tableStyle?:'three'|'rows';headerAlign?:TableAlign|'follow';cellAlign?:TableAlign|'auto';firstBold?:boolean;headerBold?:boolean;figureGap?:number;tableGap?:number;emphasis?:boolean;numbering?:boolean;direction?:keyof typeof directions;share?:number;bullets?:boolean;align?:'left'|'center'}
+export type Design={visual?:Visual;scale?:Scale;consistency?:Partial<ConsistencySpec>}&FontOptions&BulletStyle&CitationDesign&{defense?:Defense;brand?:Brand;template?:string;designRules?:string;table?:TableOptions;topSource?:boolean;tableStyle?:'three'|'rows';headerAlign?:TableAlign|'follow';cellAlign?:TableAlign|'auto';firstBold?:boolean;headerBold?:boolean;figureGap?:number;tableGap?:number;emphasis?:boolean;numbering?:boolean;direction?:keyof typeof directions;share?:number;bullets?:boolean;align?:'left'|'center'}
 export function designOf(value:Design):Design{
-  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['visual','scale','defense','brand','template','designRules','latinFont','latinScale','codeFont','bulletShape','bulletSize','bulletGap','references','citationFormat','citationTemplate','table','topSource','tableStyle','headerAlign','cellAlign','firstBold','headerBold','tableGap','figureGap','emphasis','numbering','direction','share','bullets','align'].includes(k)))throw Error('未知科研排版设置')
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['consistency','visual','scale','defense','brand','template','designRules','latinFont','latinScale','codeFont','bulletShape','bulletSize','bulletGap','references','citationFormat','citationTemplate','table','topSource','tableStyle','headerAlign','cellAlign','firstBold','headerBold','tableGap','figureGap','emphasis','numbering','direction','share','bullets','align'].includes(k)))throw Error('未知科研排版设置')
+  if(value.consistency!==undefined)checkConsistency(value.consistency)
   if(value.visual!==undefined)checkVisual(value.visual)
   if(value.scale!==undefined)checkScale(value.scale)
   const d=value.defense

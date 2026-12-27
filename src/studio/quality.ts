@@ -134,7 +134,8 @@ export function imageReport(items:Element[]){
 export function elementReport(items:Element[],animations:Animation[],offset:number){
   const elements=items.slice(offset,offset+60).map(item=>({
     id:item.id,kind:item.kind,role:item.role,...bounds(item),
-    ...(item.kind==='text'&&{text:item.value.slice(0,160),size:item.size,font:item.font}),
+    ...(item.kind==='text'&&{text:item.value.slice(0,160),size:item.size,font:item.font,align:item.align??'left',bold:!!item.bold}),
+    ...((item.kind==='text'||item.kind==='rect')&&{color:item.color}),
     ...(item.kind==='chart'&&{chartType:item.chartType,labels:item.labels,series:item.series}),
     ...(item.kind==='table'&&{rows:item.cells.length,columns:item.widths.length})
   }))

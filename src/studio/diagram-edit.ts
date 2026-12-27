@@ -14,7 +14,7 @@ export function reviseDiagram(page:Page,diagram:Diagram|null):Page{
   if(!original?.diagram)throw Error('本页没有联动图解')
   const {diagram:previous,...plain}=original
   if(!diagram)return {...page,canvas:{...plain,items:plain.items.map(item=>item.role?.startsWith('diagram-v1-')?{...item,role:'title'}:item)}}
-  const canvas=canvasOf({mode:original.mode,background:original.background,diagram})
+  const canvas=canvasOf({...original,diagram})
   const before=new Set(original.items.map(canvasId)),after=new Set(canvas.items.map(canvasId))
   const retained=(id:string)=>!before.has(id)||after.has(id)
   return {...page,canvas,...(page.title===previous.title&&{title:diagram.title}),
@@ -28,6 +28,9 @@ export function editLinked(canvas:Canvas){
   const moves=new Map<string,number>()
   let changed=false
   function move(node:CanvasItem,item:Box,style:Adjustment){
+    // These layers do not anchor nodes or routes. Keep their geometry as a
+    // reversible adjustment across semantic edits and diagram regeneration.
+    if(['title','subtitle','rule','summary'].includes(node.id))return
     if(style.w!==undefined||style.h!==undefined)throw Error('图解自动计算尺寸，单独缩放请先解除联动')
     if(style.x===undefined&&style.y===undefined)return
     const target=diagram.nodes.find(n=>node.group==='node-'+n.id)

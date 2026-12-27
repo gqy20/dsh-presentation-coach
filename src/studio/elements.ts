@@ -1,11 +1,12 @@
 import type {Deck,Page,Picture} from './model'
 import {units,type Element} from './geometry'
 import {vector,vectorPrefix,sourceOf,type NodeEdit} from './vectors'
-import {canvasOf,canvasId,type CanvasItem} from './canvas'
+import {canvasOf,canvasId,textAlignments,validCanvasFont,type CanvasItem} from './canvas'
+import {CoachError} from '../issues'
 import {editLinked} from './diagram-edit'
 
 export type Box={x:number;y:number;w:number;h:number}
-export type Adjustment=Partial<Box>&{color?:string;size?:number;bold?:boolean}
+export type Adjustment=Partial<Box>&{color?:string;size?:number;bold?:boolean;font?:string;align?:typeof textAlignments[number]}
 export type Placement={id:string;ref:string}&Box
 export type ElementPatch=Adjustment&{id?:string;role?:string;ordinal?:number;reset?:boolean;svg?:string;nodeEdit?:NodeEdit;replace?:string;start?:number;end?:number;layer?:'front'|'back'|'forward'|'backward';locked?:boolean;group?:string|null}
 export type Reference={key?:string;number:number;box:Box;elements:ReturnType<typeof describe>[];label:string;shot?:string;excerpt?:string;start?:number;end?:number;node?:number}
@@ -16,11 +17,25 @@ export function intersects(left:Box,right:Box){
 export function checkBox(box:Box){
   if(!Object.values(bounds(box)).every(Number.isFinite)||box.x<0||box.y<0||box.w<1||box.h<1||box.x+box.w>1280.01||box.y+box.h>720.01)throw Error('选区或元素超出画布')
 }
-function validate(style:Adjustment){
-  if(!style||Array.isArray(style)||typeof style!=='object'||Object.keys(style).some(key=>!['x','y','w','h','color','bold','size'].includes(key))||
-    Object.values(bounds(style as Box)).some(value=>value!==undefined&&(!Number.isFinite(value)||value<0||value>1280))||
-    style.size!==undefined&&(!Number.isFinite(style.size)||style.size<8||style.size>180)||
-    style.bold!==undefined&&typeof style.bold!=='boolean'||style.color!==undefined&&(typeof style.color!=='string'||!/^([a-f\d]{6})$/i.test(style.color)))throw Error('元素样式或位置无效')
+const styleFields=['x','y','w','h','color','bold','size','font','align']
+function invalid(field:string,reason:string,allowed?:readonly (string|number)[],actual?:number):never{
+  throw new CoachError('INVALID_ELEMENT_FIELD',field+' '+reason,{field,allowed,actual})
+}
+function validate(style:Adjustment,path:string){
+  if(!style||Array.isArray(style)||typeof style!=='object')invalid(path,'应为样式对象')
+  for(const key of Object.keys(style))if(!styleFields.includes(key))
+    invalid(path+'.'+key.slice(0,48),'为未知字段，可用样式为 '+styleFields.join('、'),styleFields)
+  for(const field of ['x','y','w','h','size'] as const){
+    const value=style[field]
+    if(value===undefined)continue
+    const min=field==='size'?8:field==='w'||field==='h'?1:0
+    const max=field==='size'?180:field==='y'||field==='h'?720:1280
+    if(!Number.isFinite(value)||value<min||value>max)invalid(path+'.'+field,`应为 ${min}–${max} 的数值`,[min,max],Number.isFinite(value)?value:undefined)
+  }
+  if(style.bold!==undefined&&typeof style.bold!=='boolean')invalid(path+'.bold','应为布尔值 true 或 false')
+  if(style.color!==undefined&&(typeof style.color!=='string'||!/^[a-f\d]{6}$/i.test(style.color)))invalid(path+'.color','应为六位十六进制字符串，不带 #')
+  if(style.font!==undefined&&!validCanvasFont(style.font))invalid(path+'.font','应为 1–80 字符的字体名，可用文字、数字、空格、点、下划线和连字符')
+  if(style.align!==undefined&&!textAlignments.includes(style.align))invalid(path+'.align','应为 left、center 或 right',textAlignments)
 }
 export function loadElements(page:Page,input:Page){
   if(input.canvas!==undefined)page.canvas=canvasOf(input.canvas)
@@ -33,7 +48,7 @@ export function loadElements(page:Page,input:Page){
     if(Object.keys(input.adjustments).length>512)throw Error('元素过多')
     for(const [key,value] of Object.entries(input.adjustments)){
       if(!/^(text|image|chart|table|rect|vector)-[\w-]{1,100}$/.test(key))throw Error('元素编号无效')
-      validate(value)
+      validate(value,'adjustments.'+key)
     }
     page.adjustments=input.adjustments
   }
@@ -97,8 +112,10 @@ export function compose(deck:Deck,index:number,items:Element[],errors:string[]){
     }
     Object.assign(item,style)
     if(item.kind==='text'){
+      // The layout and PDF renderer encode left alignment as absent.
+      if(style.align==='left')delete item.align
       if(style.size&&!style.h)item.h=item.size*1.32
-      if(item.runs)item.runs=item.runs.map(run=>({...run,...(style.size&&{size:style.size}),...(style.color&&{color:style.color}),...(style.bold!==undefined&&{bold:style.bold})}))
+      if(item.runs)item.runs=item.runs.map(run=>({...run,...(style.font&&{font:style.font}),...(style.size&&{size:style.size}),...(style.color&&{color:style.color}),...(style.bold!==undefined&&{bold:style.bold})}))
       if(units(item.value)*item.size>item.w+item.size||item.y+item.h>721||item.h<item.size)errors.push('调整后文字溢出 · 缩小字号或拆页')
     }
   }
@@ -114,7 +131,7 @@ export function compose(deck:Deck,index:number,items:Element[],errors:string[]){
 export function describe(item:Element){
   const base={id:item.id!,kind:item.kind,...bounds(item)}
   switch(item.kind){
-    case 'text':return {...base,text:item.value,origin:item.origin,color:item.color,size:item.size,font:item.font,bold:item.bold}
+    case 'text':return {...base,text:item.value,origin:item.origin,color:item.color,size:item.size,font:item.font,bold:item.bold,align:item.align??'left'}
     case 'image':return {...base,asset:item.asset,tex:item.tex,svg:item.asset&&item.data.startsWith(vectorPrefix)?sourceOf(item.data):undefined}
     case 'rect':return {...base,color:item.color}
     case 'table':return {...base,rows:item.cells.map(row=>row.map(cell=>cell.lines.join(' ')))}
@@ -148,7 +165,10 @@ export function applyElements(original:Page,items:Element[],patches:ElementPatch
     return ref
   }
   const seen=new Set<string>()
-  for(const {id:explicit,role,ordinal,reset,svg,nodeEdit,replace,start,end,layer,group,locked,...style} of patches){
+  for(const [index,patch] of patches.entries()){
+    const path=`elements[${index}]`
+    if(!patch||typeof patch!=='object'||Array.isArray(patch))invalid(path,'应为元素修改对象')
+    const {id:explicit,role,ordinal,reset,svg,nodeEdit,replace,start,end,layer,group,locked,...style}=patch
     let id=explicit
     if(role!==undefined){
       if(explicit!==undefined||typeof role!=='string'||!role.trim())throw Error('请选择 id 或 role 之一')
@@ -159,7 +179,7 @@ export function applyElements(original:Page,items:Element[],patches:ElementPatch
       id=matches[n-1].id
     }else if(ordinal!==undefined)throw Error('ordinal 需要 role')
     if(!id)throw Error('需要 id 或 role')
-    validate(style)
+    validate(style,path)
     if(id==='new'&&svg){
       checkBox(style as Box)
       page.vectors=[...page.vectors??[],{id:'vector-'+crypto.randomUUID(),ref:store(vector(svg).picture),...bounds(style as Box)}]
@@ -223,7 +243,10 @@ export function applyElements(original:Page,items:Element[],patches:ElementPatch
       }
     }
     if(!Object.keys(style).length)continue
-    if(item.kind!=='text'&&(style.size!==undefined||style.bold!==undefined)||!['text','rect','chart'].includes(item.kind)&&style.color!==undefined)throw Error('该元素不支持此样式')
+    if(item.kind!=='text')for(const key of ['size','bold','font','align'] as const){
+      if(style[key]!==undefined)invalid(path+'.'+key,`仅支持文字元素，当前为 ${item.kind}`)
+    }
+    if(!['text','rect','chart'].includes(item.kind)&&style.color!==undefined)invalid(path+'.color',`不支持 ${item.kind} 元素`)
     checkBox({...bounds(item),...style})
     page.adjustments[id]={...page.adjustments[id],...style}
   }

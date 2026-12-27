@@ -5,6 +5,8 @@ import {recipeItems,validateRecipe,type Recipe} from './recipes'
 import {validateRoute} from './route'
 import {diagramOf,type Diagram,type DiagramInput} from './diagram-native'
 import {diagramItems} from './diagram-layout'
+import type {Design} from './design'
+import {checkConsistency,consistencySpec} from './consistency-spec'
 import {parseMermaid} from './diagram-import'
 
 // Canvas items use the same CSS pixel coordinates as the template painters.
@@ -21,6 +23,8 @@ const base=['id','kind','x','y','w','h','locked','group','role']
 const fields={text:['text','size','color','font','bold','align','tracking'],image:['ref','fit','focusX','focusY'],rect:['color','radius','stroke','shape','gradient','opacity','arrow','vertical','route']}
 const token=(v:unknown)=>typeof v==='string'&&/^[\w-]{1,80}$/.test(v)
 const hex=(v:unknown)=>typeof v==='string'&&/^[\da-f]{6}$/i.test(v)
+export const validCanvasFont=(v:unknown)=>typeof v==='string'&&/^[-\p{L}\p{N} ._]{1,80}$/u.test(v)&&!!v.trim()
+export const textAlignments=['left','center','right'] as const
 const range=(v:unknown,min=0,max=1)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max
 function keys(value:unknown,allowed:string[]){
   if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!allowed.includes(k)))throw Error('画布含未知字段或无效对象')
@@ -34,8 +38,8 @@ function check(item:CanvasItem){
   switch(item.kind){
     case 'text':
       if(typeof item.text!=='string'||!item.text.trim()||item.text.length>4000||/[\x00-\x09\x0b-\x1f]/.test(item.text)||!range(item.size,6,300)||
-        item.font!==undefined&&(typeof item.font!=='string'||!/^[-\p{L}\p{N} ._]{1,80}$/u.test(item.font)||!item.font.trim())||
-        item.align!==undefined&&!['left','center','right'].includes(item.align)||item.bold!==undefined&&typeof item.bold!=='boolean'||
+        item.font!==undefined&&!validCanvasFont(item.font)||
+        item.align!==undefined&&!textAlignments.includes(item.align)||item.bold!==undefined&&typeof item.bold!=='boolean'||
         item.tracking!==undefined&&!range(item.tracking,-5,40))throw Error('画布文字或字体格式无效 · '+item.id)
       break
     case 'image':
@@ -58,7 +62,7 @@ function check(item:CanvasItem){
     }
   }
 }
-export function canvasOf(value:unknown,palette?:Diagram['palette']):Canvas{
+export function canvasOf(value:unknown,palette?:Diagram['palette'],design?:Design):Canvas{
   keys(value,['mode','background','items','recipe','diagram','mermaid'])
   const input=value as CanvasInput
   if(!['free','overlay'].includes(input.mode)||input.background!==undefined&&!hex(input.background))throw Error('画布模式或背景无效')
@@ -67,9 +71,16 @@ export function canvasOf(value:unknown,palette?:Diagram['palette']):Canvas{
   if(diagram&&palette&&!diagram.theme)diagram.palette={...palette,...diagram.palette}
   if(diagram&&input.background&&input.background!==(diagram.palette?.background??(diagram.theme==='light'?'FAFAF7':'0C2022')))diagram.palette={...diagram.palette,background:input.background}
   if(diagram&&input.mode!=='free')throw Error('语义图解请使用自由画布')
+  // Existing diagrams were stored with expanded items but without a layout
+  // snapshot. Reproduce their original geometry until an explicit reformat.
+  const legacy=!!diagram&&!diagram.consistency&&'items' in input
+  if(diagram&&!legacy){
+    diagram.consistency={...consistencySpec(design),...diagram.consistency}
+    checkConsistency(diagram.consistency)
+  }
   // Expand recipes before collecting references and storing the project. The
   // saved page stays editable even if a later release changes a recipe.
-  const source=diagram?diagramItems(diagram):'items' in input?input.items:'recipe' in input?recipeItems(validateRecipe(input.recipe)):[]
+  const source=diagram?diagramItems(diagram,legacy):'items' in input?input.items:'recipe' in input?recipeItems(validateRecipe(input.recipe)):[]
   if(!Array.isArray(source)||source.length>512||!source.length&&input.mode==='free')throw Error('自由画布至少需要一项，每页最多 512 项')
   const ids=new Set<string>(),items:CanvasItem[]=[]
   function add(item:CanvasItem){
