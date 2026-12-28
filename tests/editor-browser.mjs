@@ -255,7 +255,11 @@ try{
   assert.equal(await tools.locator('button').count(),6)
   assert.equal((await tools.boundingBox()).height,32)
   const notesBar=p.getByRole('separator',{name:'调整讲稿高度'})
-  const notesHeight=async()=>(await p.locator('.draft-main textarea').boundingBox()).height
+  // Wait for the preview ResizeObserver and its layout pass after a viewport or split change.
+  const notesHeight=async()=>p.locator('.draft-main textarea').evaluate(async el=>{
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+    return el.getBoundingClientRect().height
+  })
   const originalHeight=await notesHeight()
   await notesBar.press('ArrowUp');assert.ok(await notesHeight()>originalHeight)
   await notesBar.press('Home');assert.equal(await notesHeight(),originalHeight)
