@@ -53,14 +53,12 @@ function OutlineMenu({target,close,children}:{target:Target;close:()=>void;child
       controls[(controls.indexOf(event.target as HTMLElement)+step+controls.length)%controls.length]?.focus()
     }}>{children}</div>
 }
-function savedFolds(key:string):Set<string>{
-  try{return new Set(JSON.parse(localStorage.getItem(key)??'[]'))}catch{return new Set()}
-}
 
 export function PageOutline({visible,reorder,onCommit,deck,sections,active,onSelect,results,report,projectId,outline}:Props){
   const ranges=sectionRanges(deck,sections)
-  const key='coach.folds.'+projectId
-  const [folded,setFolded]=useState(()=>savedFolds(key))
+  const jump=useRef<number|undefined>(undefined)
+  const cancelJump=()=>window.clearTimeout(jump.current)
+  useLayoutEffect(()=>cancelJump,[active,deck])
   const [editing,edit]=useState<string>()
   const [slot,setSlot]=useState<HTMLElement|null>(null)
   const [view,setView]=useState(savedView)
@@ -71,19 +69,7 @@ export function PageOutline({visible,reorder,onCommit,deck,sections,active,onSel
   const targetPage=deck.pages[selected]
   const current=deck.pages.findIndex(p=>p.id===active)
   const activeRange=ranges.find(r=>r.start<=current&&current<r.end)
-  function saveFolds(next:Set<string>){
-    setFolded(next)
-    try{localStorage.setItem(key,JSON.stringify(ranges.filter(r=>next.has(r.id)).map(r=>r.id)))}catch{/* Private browsing */}
-  }
-  function fold(id:string,close:boolean){
-    const next=new Set(folded)
-    if(close)next.add(id);else next.delete(id)
-    saveFolds(next)
-  }
   useLayoutEffect(()=>setSlot(outline.current?.closest('.draft-nav')?.querySelector<HTMLElement>('.draft-outline-options')??null),[outline])
-  useLayoutEffect(()=>{
-    if(activeRange&&folded.has(activeRange.id))fold(activeRange.id,false)
-  },[active,activeRange?.id])
   useLayoutEffect(()=>{show(undefined);edit(undefined)},[deck,!!onCommit])
   function open(event:MouseEvent<HTMLElement>|KeyboardEvent<HTMLElement>,kind:Target['kind'],index=-1){
     if(kind!=='outline'&&!onCommit)return
@@ -124,8 +110,6 @@ export function PageOutline({visible,reorder,onCommit,deck,sections,active,onSel
     commit(remaining,'已移到「'+destination.name+'」',moved.id)
   }
   const canRemove=targetPage?.hidden||deck.pages.some(p=>!p.hidden&&p!==targetPage)
-  const foldActions=<><button disabled={ranges.every(r=>folded.has(r.id))} onClick={()=>{saveFolds(new Set(ranges.map(r=>r.id)));close()}}>折叠全部</button>
-    <button disabled={!folded.size} onClick={()=>{saveFolds(new Set());close()}}>展开全部</button></>
   const [drop,setDrop]=useState<number>()
   return <>{slot&&createPortal(<button type="button" aria-label="大纲选项" data-tip="大纲选项" aria-expanded={menu?.kind==='outline'} onClick={e=>open(e,'outline')}><More/></button>,slot)}
   <div className="draft-pages" data-view={view} ref={outline} onDragEnd={()=>setDrop(undefined)}
@@ -139,7 +123,6 @@ export function PageOutline({visible,reorder,onCommit,deck,sections,active,onSel
       event.stopPropagation();event.preventDefault();move(ranges.findIndex(r=>r.id===id),drop);setDrop(undefined)
     }}>
     {ranges.flatMap(({id,start,end,name},index)=>{
-      const collapsed=folded.has(id)
       const label=`${name}（${end-start} 页）`
       return [<div className="draft-section" key={'section:'+id} data-section={id} data-range={index}
         data-drop={drop===index||undefined} data-active={activeRange?.id===id||undefined}>
@@ -156,18 +139,23 @@ export function PageOutline({visible,reorder,onCommit,deck,sections,active,onSel
             if(e.key==='Escape')e.currentTarget.value=name
             e.currentTarget.blur()
             requestAnimationFrame(()=>row?.querySelector('button')?.focus())
-          }}/>:<><button draggable={!!onCommit} aria-expanded={!collapsed} aria-label={label} data-tip={label+' · 双击改名 · Alt + ↑ / ↓ 移动整节'}
-          aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown F2 Shift+F10" onClick={()=>fold(id,!collapsed)}
+          }}/>:<><button draggable={!!onCommit} aria-label={label} data-tip={label+' · 跳到第 '+(start+1)+' 页'+(onCommit?' · 双击改名 · Alt + ↑ / ↓ 移动整节':'')}
+          aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown F2 Shift+F10" onBlur={cancelJump} onPointerDown={cancelJump}
+          onClick={event=>{
+            cancelJump()
+            if(!event.detail||!onCommit)onSelect(deck.pages[start].id)
+            else if(event.detail===1)jump.current=window.setTimeout(()=>onSelect(deck.pages[start].id),230)
+          }}
           onDoubleClick={()=>{if(onCommit)edit(id)}} onContextMenu={e=>open(e,'section',index)}
           onDragStart={event=>{event.dataTransfer.setData(sectionType,id);event.dataTransfer.effectAllowed='move'}}
           onKeyDown={event=>{
+            cancelJump()
             if(event.key==='F2'&&onCommit)edit(id)
             else if(event.key==='ContextMenu'||event.shiftKey&&event.key==='F10')open(event,'section',index)
             else if(event.altKey&&['ArrowUp','ArrowDown'].includes(event.key))move(index,index+(event.key==='ArrowUp'?-1:1))
-            else if(event.key==='ArrowLeft'||event.key==='ArrowRight')fold(id,event.key==='ArrowLeft')
             else return
             event.preventDefault();event.stopPropagation()
-          }}><Icon name="right" size={14}/><strong>{name}</strong><em>{end-start}</em></button>
+          }}><strong>{name}</strong><em>{end-start} 页</em></button>
         <button aria-label={'管理分节 · '+name} data-tip="管理分节" aria-expanded={menu?.kind==='section'&&selected===index} disabled={!onCommit} onClick={e=>open(e,'section',index)}><More/></button></>}
       </div>,...deck.pages.slice(start,end).map((page,j)=>{
       const i=start+j
@@ -177,7 +165,7 @@ export function PageOutline({visible,reorder,onCommit,deck,sections,active,onSel
       const name='第 '+(i+1)+' 页 · '+(page.title||'未命名页')
       const description=[state==='stale'?'缩略图已过期，点击本页刷新':state==='error'?sheet?.errors.join('，'):'',
         speech?speech+' 条发言':'',page.hidden?'已隐藏':'',view!=='preview'?stamp(page.seconds*1000):''].filter(Boolean).join(' · ')
-      return <button hidden={collapsed} data-range={index} aria-keyshortcuts="Shift+F10" onContextMenu={e=>open(e,'page',i)}
+      return <button data-range={index} aria-keyshortcuts="Shift+F10" onContextMenu={e=>open(e,'page',i)}
         onKeyDown={e=>{if(e.key==='ContextMenu'||e.shiftKey&&e.key==='F10')open(e,'page',i)}} draggable={!!reorder} onDragStart={event=>{
           event.dataTransfer.setData('application/x-coach-outline',page.id)
           event.dataTransfer.effectAllowed='move'
@@ -201,7 +189,7 @@ export function PageOutline({visible,reorder,onCommit,deck,sections,active,onSel
         <b>{i+1}{page.hidden&&<Icon name="hidden" size={13}/>}</b>
         <span>
           <span className="draft-thumbnail">
-            {view==='titles'?<span className="draft-outline-title">{page.title||'未命名页'}</span>:!collapsed&&sheet&&(visible.has(i)||page.id===active)?<Preview deck={deck} index={i} sheet={sheet}/>:<span className="draft-pending">{sections[i]}　{page.title||'未命名页'}</span>}
+            {view==='titles'?<span className="draft-outline-title">{page.title||'未命名页'}</span>:sheet&&(visible.has(i)||page.id===active)?<Preview deck={deck} index={i} sheet={sheet}/>:<span className="draft-pending">{sections[i]}　{page.title||'未命名页'}</span>}
             {state&&<span className="draft-flag" aria-hidden="true"><Icon name={state==='stale'?'reflow':'warning'} size={14}/></span>}
           </span>
           {view==='preview'&&<small>{stamp(page.seconds*1000)}{speech>0&&<Icon name="audio" size={14}/>}</small>}
@@ -215,7 +203,6 @@ export function PageOutline({visible,reorder,onCommit,deck,sections,active,onSel
       {(Object.keys(views) as View[]).map(mode=><button key={mode} aria-pressed={mode===view} onClick={()=>{
         setView(mode);close();try{localStorage.setItem(viewKey,mode)}catch{/* Private browsing */}
       }}>{views[mode]}{mode===view&&<Icon name="check"/>}</button>)}
-      <hr/>{foldActions}<hr/>
       <button disabled={!onCommit||!deck.pages.some(p=>p.section)} onClick={()=>confirm?commit(preserveSections(deck,deck.pages,true),'全稿已按节编号'):setConfirm(true)}>{confirm?'清除固定节号并重编全稿':'全稿重新编号'}</button>
     </>:menu.kind==='section'&&range?<>
       <div><button onClick={()=>{close();edit(range.id)}}><Icon name="edit"/>重命名</button>
@@ -224,7 +211,6 @@ export function PageOutline({visible,reorder,onCommit,deck,sections,active,onSel
       {range===activeRange&&current>range.start&&<button onClick={()=>split(current)}>从第 {current+1} 页新建节</button>}
       {selected>0&&deck.pages[range.start].course?.kind!=='defense-section'&&<button onClick={()=>commit(mergeSection(deck,selected),'已合并分节')}>
         {deck.pages.slice(range.start,range.end).some(p=>p.section)?'合并到上一节并清除本节固定编号':'合并到上一节'}</button>}
-      <hr/>{foldActions}
     </>:targetPage&&<>
       <button disabled={deck.pages.length>=maxPages} onClick={()=>{const next=blank();commit(changePage(deck,targetPage,[targetPage,next]).pages,'已加页',next.id)}}><Icon name="add"/>在此页后加页</button>
       <button disabled={deck.pages.length>=maxPages} onClick={()=>pageAction('copy','已复制页面')}><Icon name="copy"/>复制此页</button>

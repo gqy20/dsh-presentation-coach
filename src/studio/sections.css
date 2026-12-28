@@ -1,20 +1,19 @@
 @scope ([data-presentation-coach] .draft-studio) {
-  .draft-pages .draft-section {display:flex;align-items:center;flex:none;min-width:0;margin-block:5px 1px;color:var(--ink);border-bottom:1px solid var(--stroke);container:section-row / inline-size}
+  .draft-pages .draft-section {display:flex;align-items:center;flex:none;min-width:0;margin-block:6px 0;color:var(--ink);container:section-row / inline-size}
   .draft-pages .draft-section button {background:transparent}
   @container section-row (max-width:139px) {
-    .draft-section em {display:none}
-    .draft-pages .draft-section button:first-child {gap:2px;padding-right:0}
+    .draft-pages .draft-section button:first-child {padding-inline:2px}
+    .draft-pages .draft-section button:last-child {width:24px}
   }
   .draft-pages .draft-section:first-child {margin-top:0}
   .draft-section[data-drop] {box-shadow:inset 0 -3px var(--focus)}
   .draft-pages .draft-section button,.draft-outline-menu button {display:flex;align-items:center;justify-content:center;padding:0 4px;gap:4px;min-height:32px;white-space:nowrap;border:0;border-radius:6px}
-  .draft-pages .draft-section button:first-child {flex:1;min-width:0;justify-content:start;padding-left:0;font-size:13px}
-  .draft-pages .draft-section button:last-child {width:32px;color:var(--subtle)}
+  .draft-pages .draft-section button:first-child {flex:1;min-width:0;justify-content:start;font-size:13px;gap:6px}
+  .draft-pages .draft-section button:last-child {flex:none;max-width:32px;color:var(--subtle)}
   @media (hover:hover) {
     .draft-section:not(:hover,:focus-within) button:last-child[aria-expanded=false] {opacity:0}
   }
   .draft-section button[draggable=true] {cursor:grab}
-  .draft-section button:first-child[aria-expanded=true] svg {transform:rotate(90deg)}
   .draft-section button svg {flex:none}
   .draft-section strong {white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-weight:600}
   .draft-section em {font-style:normal;font-size:12px;font-weight:400;color:var(--subtle);font-variant-numeric:tabular-nums}
