@@ -4,11 +4,12 @@ import {consistencySpec} from './consistency-spec'
 import type {Deck} from './model'
 import {Preview} from './Preview'
 import {useFormulas} from './math-client'
+import {DeckViews,type ViewProps} from './DeckViews'
 
 const labels:Record<Category,string>={title:'标题与副标题位置',margin:'页边距',rule:'结论横线',summary:'结论位置与对齐',typography:'标题与结论字体字号'}
 type Props={deck:Deck;number:number;disabled:boolean;close:()=>void;apply:(next:Deck,numbers:number[])=>void}
 
-export function ConsistencyReview({deck,number,disabled,close,apply}:Props){
+export function ConsistencyReview({deck,number,disabled,close,apply,openView}:Props&ViewProps){
   const modal=useRef<HTMLDialogElement>(null)
   const [base]=useState(deck)
   const spec=consistencySpec(base.design)
@@ -40,15 +41,22 @@ export function ConsistencyReview({deck,number,disabled,close,apply}:Props){
     const pages=base.pages.map((page,i)=>selected.includes(i+1)?next.pages[i]:page)
     try{apply({...base,pages},selected)}catch(e){fail((e as Error).message)}
   }
-  return <dialog ref={modal} aria-label="统一排版" className="draft-batch draft-consistency" onCancel={close}
+  const clean=!warning&&!affected.length&&categories.length===Object.keys(labels).length
+  const rules=<small>左右边距 {spec.margin} px · 横线距顶部 {spec.ruleY} px · 结论 {spec.summaryFont} {spec.summarySize} px，{{left:'左对齐',center:'居中',right:'右对齐'}[spec.summaryAlign]}</small>
+  return <dialog ref={modal} aria-label="统一排版" className="draft-batch draft-consistency" data-clean={clean} onCancel={close}
     onKeyDown={e=>e.stopPropagation()} onDrop={e=>{e.preventDefault();e.stopPropagation()}}>
-    <header><strong>统一排版</strong><small aria-live="polite">全稿 {base.pages.length} 页 · {affected.length} 页有差异</small>
-      <button type="button" aria-label="关闭统一排版" onClick={close}>×</button></header>
+    <DeckViews active="consistency" label="统一排版" openView={openView} close={close}/>
+    {clean?<section className="consistency-clean">
+      <strong role="status">已检查 {base.pages.length} 页，未发现位置或字体差异</strong>
+      <details><summary>查看检查规则</summary><p>{Object.values(labels).join('、')}</p>{rules}</details>
+      <button onClick={()=>openView('gallery')}>查看颜色、构图与图片提示</button>
+    </section>:<>
+    {affected.length>0&&<strong aria-live="polite">位置与字体 · {affected.length} 页有差异</strong>}
     <fieldset aria-label="检查项目" className="batch-row">
       {(Object.keys(labels) as Category[]).map(key=><label key={key}><input type="checkbox" checked={categories.includes(key)}
         onChange={e=>{choose(e.target.checked?[...categories,key]:categories.filter(c=>c!==key));fail('')}}/>{labels[key]}</label>)}
     </fieldset>
-    <small>项目规范 · 左右边距 {spec.margin} px · 横线距顶部 {spec.ruleY} px · 结论 {spec.summaryFont} {spec.summarySize} px，{{left:'左对齐',center:'居中',right:'右对齐'}[spec.summaryAlign]}</small>
+    {rules}
     {warning&&<p role="alert">{warning}</p>}
     {next&&current!==undefined?<div className="consistency-body">
       <div className="consistency-pages">
@@ -76,8 +84,9 @@ export function ConsistencyReview({deck,number,disabled,close,apply}:Props){
           {!issue.fixable&&<b>需手动调整 · </b>}{issue.message}</li>)}</ul>
       </section>
     </div>:!warning&&<p role="status">{categories.length?'已检查所选项目，未发现排版差异。':'请至少选择一个检查项目。'}</p>}
-    <footer className="batch-row"><small>只应用可自动调整的项目。保留原稿版本，可一次撤销。</small>
-      <button onClick={close}>取消</button><button className="consistency-apply" disabled={disabled||deck!==base||!selected.length} onClick={commit}>应用到 {selected.length} 页</button>
-    </footer>
+    {!!changed.length&&<footer className="batch-row"><small>仅调整可自动修正的项目，可一次撤销。</small>
+      <button onClick={close}>取消</button><button className="consistency-apply" disabled={disabled||deck!==base||!selected.length} onClick={commit}>{selected.length?`应用到 ${selected.length} 页`:'应用'}</button>
+    </footer>}
+    </>}
   </dialog>
 }

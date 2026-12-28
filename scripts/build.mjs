@@ -37,7 +37,8 @@ await Promise.all([
   writeFile(resolve(assets, 'import-powerpoint.ps1'), await readText('scripts/import-powerpoint.ps1')),
 ]);
 const styles = (await Promise.all(['src/workspace/client.css','src/studio/studio.css','src/studio/sections.css',
-  'src/studio/export-ui.css','src/workspace/preferences.css','src/workspace/usage.css']
+  'src/studio/export-ui.css','src/workspace/preferences.css','src/workspace/usage.css',
+  'src/studio/gallery-tools.css','src/studio/search.css']
   .map(readText))).join('\n')
 await writeFile(resolve(assets,'client.css'), styles)
 const result = await build({

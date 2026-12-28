@@ -841,7 +841,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
       e.preventDefault();e.stopPropagation();images(Array.from(e.dataTransfer.files))
     }} className={'draft-editor'+(session?' draft-native':'')+(expanded?' expanded':'')}>
     {over&&<div className="draft-drop" role="status">松开插入图片 · 保留原有配图</div>}
-    {tools==='consistency'&&!proposal&&<ConsistencyReview deck={draft} number={idx+1} disabled={lockedTools||pendingSave||!!syncError}
+    {tools==='consistency'&&!proposal&&<ConsistencyReview openView={openTools} deck={draft} number={idx+1} disabled={lockedTools||pendingSave||!!syncError}
       close={()=>openTools(undefined)} apply={(next,numbers)=>{
         if(lockedTools||pendingSave||syncError||current.current!==p)throw Error('项目已变化，请重新打开统一排版')
         checkDeck(next,numbers.map(n=>n-1))
@@ -849,10 +849,17 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
         openTools(undefined)
         void flush(current.current).then(()=>setConfirmation({text:`已统一 ${numbers.length} 页的排版，可一次撤销`})).catch(()=>{})
       }}/>}
-    {tools==='gallery'&&!proposal&&<SlideGallery deck={draft} active={idx+1} close={()=>openTools(undefined)} go={target=>{
+    {tools==='gallery'&&!proposal&&<SlideGallery openView={openTools} deck={draft} active={idx+1} close={()=>openTools(undefined)} go={target=>{
       openTools(undefined);go(target)
     }}/>}
-    {tools&&tools!=='consistency'&&tools!=='gallery'&&!proposal&&<EditorTools mode={tools} deck={draft} id={page.id} close={()=>openTools(undefined)} go={go} commit={commitPages}/>}
+    {tools&&tools!=='consistency'&&tools!=='gallery'&&!proposal&&<EditorTools openView={openTools} mode={tools} deck={draft} id={page.id} close={()=>openTools(undefined)} go={(target,hit)=>{
+      go(target)
+      if(hit?.elementId)inspectLayer({page:target,object:hit.elementId})
+      if(hit?.field==='notes')requestAnimationFrame(()=>{
+        const el=binding.anchor.current?.querySelector<HTMLTextAreaElement>('.draft-notes textarea')
+        el?.focus();el?.setSelectionRange(hit.at,hit.end)
+      })
+    }} commit={commitPages}/>}
     {settings({draft,edit,readOnly:!!grant.readOnly,onReadOnly:(readOnly:boolean)=>{setSelection({deck:draft,refs:[]});setGrant({...grant,readOnly})},disabled:busy||pendingSave||!!exporting||!!proposal||!!conflict,
       clearCache:()=>cache.clear(),folder:directory.current?.root.kind==='directory'?folderName:undefined,branch,
       readBranch:async()=>showBranch(await gitHead(directory.current!.root))},p.id)}
