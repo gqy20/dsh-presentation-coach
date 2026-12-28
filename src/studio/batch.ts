@@ -1,4 +1,6 @@
 import {prune} from './project-files'
+import {updateSection,preserveSections} from './sections'
+import {validateStyle,applyStyle,type Restyle,type Transform} from './style-batch'
 import {standardize,type Category} from './consistency'
 import {applyElements,type ElementPatch} from './elements'
 import {canvasOf,canvasRefs,imageRefs,type CanvasInput} from './canvas'
@@ -13,15 +15,18 @@ import {CoachError,pageIssue,validation,type Detail} from '../issues'
 
 export type Scope='page'|'selected'|'all'
 export type Access={scope:Scope;numbers:number[]}
-export type Snapshot={pageId?:string;visualRevision?:string;canvas?:Page['canvas'];clip?:string;number:number;section:string;title:string;layout:Page['layout'];body:string;notes:string;seconds:number;source:string;hasPicture:boolean;course?:Course}
+export type Snapshot={pageId?:string;visualRevision?:string;canvas?:Page['canvas'];clip?:string;number:number;section:string;sectionName?:string;title:string;layout:Page['layout'];body:string;notes:string;seconds:number;source:string;hasPicture:boolean;course?:Course}
 type Fields=Partial<Pick<Page,typeof styleKeys[number]|'paragraphGap'|'layout'|'title'|'body'|'notes'|'seconds'>>
-type NewPage=Fields&{canvas?:Page['canvas'];svg?:string;clip?:string;source?:string;section?:string;picture?:Page['picture'];course?:Page['course'];image?:string}
+type NewPage=Fields&{canvas?:Page['canvas'];svg?:string;clip?:string;source?:string;section?:string;sectionName?:string;picture?:Page['picture'];course?:Page['course'];image?:string}
 type Settings={template?:string;design?:Deck['design'];theme?:Deck['theme'];footer?:Deck['footer'];name?:string}
 export const categories=['title','margin','rule','summary','typography'] as const satisfies readonly Category[]
 export type Batch=Settings&{
+  restyle?:Restyle
+  transform?:Transform
+  renumber?:true
   standardize?:{pages?:number[];categories?:Category[]}
   directory?:string
-  updates?:(Fields&{canvas?:CanvasInput|null;elements?:ElementPatch[];source?:string;clip?:string|null;number:number;imageFrom?:number;variant?:Course['kind'];images?:Reference[]})[]
+  updates?:(Fields&{section?:string|null;sectionName?:string|null;canvas?:CanvasInput|null;elements?:ElementPatch[];source?:string;clip?:string|null;number:number;imageFrom?:number;variant?:Course['kind'];images?:Reference[]})[]
   insert?:(CreationPage&{after:number})[]
   delete?:number[]
   order?:number[]
@@ -58,7 +63,7 @@ function settings(input:Settings){
   return {...(input.design!==undefined&&{design:designOf(input.design)}),...(name&&{name}),...(theme&&{theme}),...(footer&&{footer})}
 }
 const editable=[...styleKeys,'animations','paragraphGap','layout','title','body','notes','seconds']
-const newFields=[...editable,'source','clip','section','picture','course','canvas']
+const newFields=[...editable,'source','clip','section','sectionName','picture','course','canvas']
 function newPage({image,svg,variant,images,canvas,layout:layoutName,...fieldsIn}:CreationPage,index:number,design?:Deck['design']){
   const input:NewPage={...fieldsIn,...(layoutName!==undefined&&{layout:layoutName as Page['layout']})}
   if(canvas!==undefined)input.canvas=canvasOf(canvas,design?.visual?.palette,design)
@@ -148,6 +153,10 @@ export function expandBatch(input:Batch & {range?:string;style?:Fields;retry?:bo
   return {updates:numbers.map(number=>{allowed(number,access);return {...input.style,number}})}
 }
 export function validateBatch(input:Batch,access:Access,total:number){
+  if(input?.restyle!==undefined||input?.transform!==undefined){
+    fields(input,[input.restyle!==undefined?'restyle':'transform'])
+    return validateStyle(input,access,total)
+  }
   if(input?.standardize!==undefined){
     fields(input,['standardize'])
     fields(input.standardize,['pages','categories'])
@@ -159,8 +168,9 @@ export function validateBatch(input:Batch,access:Access,total:number){
       throw new CoachError('INVALID_CATEGORY','standardize.categories 请使用不重复的排版类别',{field:'standardize.categories',allowed:categories})
     return
   }
-  fields(input,['template','design','name','theme','footer','directory','updates','delete','insert','order'])
-  const global=Object.keys(settings(input)).length>0||input.template!==undefined
+  fields(input,['template','design','name','theme','footer','directory','updates','delete','insert','order','renumber'])
+  if(input.renumber!==undefined&&input.renumber!==true)throw Error('renumber 仅支持 true')
+  const global=Object.keys(settings(input)).length>0||input.template!==undefined||input.renumber
   if(access.scope!=='all'&&(global||input.order!==undefined||input.insert!==undefined||input.delete!==undefined))
     throw new CoachError('SCOPE_DENIED','增删、重排和全稿设置需要「整份项目」授权',{next:'new_turn'})
   for(const list of [input.updates,input.insert,input.delete,input.order]){
@@ -176,7 +186,8 @@ export function validateBatch(input:Batch,access:Access,total:number){
       if((update.course as Course).images!==undefined)update.images=course.images
       delete update.course
     }
-    fields(update,[...editable,'elements','source','clip','number','imageFrom','variant','images','canvas'])
+    fields(update,[...editable,'section','sectionName','elements','source','clip','number','imageFrom','variant','images','canvas'])
+    if(access.scope!=='all'&&(update.section!==undefined||update.sectionName!==undefined))throw new CoachError('SCOPE_DENIED','分节需要整份项目授权',{next:'new_turn'})
     allowed(update.number,access)
     if(update.imageFrom!==undefined)allowed(update.imageFrom,access)
     if(seen.has(update.number)||Object.keys(update).length<2)throw new CoachError('INVALID_UPDATE','页码重复或没有修改内容',{page:update.number,field:'updates'})
@@ -186,7 +197,9 @@ export function validateBatch(input:Batch,access:Access,total:number){
       if(update.source!==undefined&&(typeof update.source!=='string'||update.source.length>500||/[\r\n]/.test(update.source)))throw new CoachError('INVALID_SOURCE','来源须为 500 字以内的单行文字',{field:'source'})
       if(update.seconds!==undefined&&(!Number.isInteger(update.seconds)||update.seconds<1||update.seconds>3600))throw new CoachError('INVALID_DURATION','预计时长应为 1 至 3600 秒',{field:'seconds',allowed:[1,3600]})
       const base=blank()
-      checkedPage({...base,...update},base)
+      const {section,sectionName,...patch}=update
+      if(section!==undefined||sectionName!==undefined)updateSection(base,{section,sectionName})
+      checkedPage({...base,...patch},base)
       if(update.clip!=null)clipType(update.clip)
       if(update.images!==undefined)courseMetadata({kind:update.variant??'figure-top',images:update.images})
     }catch(error){issues.push(pageIssue(error,update.number,update.images?'images':update.clip?'clip':undefined))}
@@ -230,6 +243,11 @@ export function batchRefs(input:Batch){
 }
 export function applyBatch(deck:Deck,input:Batch,access:Access,imported?:Deck['assets']){
   validateBatch(input,access,deck.pages.length)
+  if(input.restyle||input.transform){
+    const result=applyStyle(deck,input,access)
+    checkDeck(result.deck,result.changed.map(n=>n-1))
+    return {deck:result.deck,followId:undefined,standardized:result.changed}
+  }
   if(input.standardize){
     const result=standardize(deck,{...input.standardize,pages:input.standardize.pages??access.numbers})
     checkDeck(result.deck,result.changed.map(n=>n-1))
@@ -255,10 +273,11 @@ export function applyBatch(deck:Deck,input:Batch,access:Access,imported?:Deck['a
     if(Object.values(assets).reduce((sum,pic)=>sum+pic.data.length,0)>35e6)throw Error('图片合计过大')
   }
   const pageErrors:Detail[]=[]
-  for(const {number,imageFrom,variant,images,clip,canvas,elements,...patch} of input.updates??[]){
+  for(const {number,imageFrom,variant,images,clip,canvas,elements,section,sectionName,...patch} of input.updates??[]){
     try{
       const original=deck.pages[number-1]
-      if(elements!==undefined&&canvas===undefined&&variant===undefined&&images===undefined&&clip===undefined&&imageFrom===undefined&&!Object.keys(patch).length){
+      const sectionEdit=section!==undefined||sectionName!==undefined
+      if(!sectionEdit&&elements!==undefined&&canvas===undefined&&variant===undefined&&images===undefined&&clip===undefined&&imageFrom===undefined&&!Object.keys(patch).length){
         // Keep stale IDs until the explicit reset patch can resolve them.
         changed.add(original.id);followId=original.id
         continue
@@ -304,10 +323,10 @@ export function applyBatch(deck:Deck,input:Batch,access:Access,imported?:Deck['a
         if(!picture||page.layout!=='figure')throw Error('图文页需要可用的原稿配图')
         page.picture=picture
       }
-      if(elements===undefined&&canvas===undefined&&page.source===original.source&&page.clip===original.clip&&page.paragraphGap===original.paragraphGap&&styleKeys.every(k=>page[k]===original[k])&&page.layout===original.layout&&page.title===original.title&&page.body===original.body&&
+      if(!sectionEdit&&elements===undefined&&canvas===undefined&&page.source===original.source&&page.clip===original.clip&&page.paragraphGap===original.paragraphGap&&styleKeys.every(k=>page[k]===original[k])&&page.layout===original.layout&&page.title===original.title&&page.body===original.body&&
         page.notes===original.notes&&page.seconds===original.seconds&&page.picture===original.picture&&
         JSON.stringify(page.course)===JSON.stringify(original.course))continue
-      pages[number-1]=page
+      pages[number-1]=sectionEdit?updateSection(page,{section,sectionName}):page
       changed.add(page.id)
       followId=page.id
     }catch(error){pageErrors.push(pageIssue(error,number))}
@@ -328,7 +347,7 @@ export function applyBatch(deck:Deck,input:Batch,access:Access,imported?:Deck['a
     if(number)result.push(pages[number-1])
     result.push(...(additions.get(number)??[]))
   }
-  const updated={...deck,pages:result,...(assets&&{assets})}
+  const updated={...deck,pages:input.insert?.length||input.delete?.length||input.order||input.renumber?preserveSections(deck,result,input.renumber):result,...(assets&&{assets})}
   const preset=input.template===undefined?updated:usePreset(updated,input.template.startsWith('local-')?localPreset(input.template):templateById(input.template))
   const options=settings(input)
   const base=preset.design

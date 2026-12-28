@@ -8,12 +8,18 @@ type Lane={label:string;detail?:string}
 type Message={from:number;to:number;label:string;reply?:boolean}
 type Frame={image:string;time:string;caption:string}
 type Branch={label:string;from:string;to:string;detail:string}
+type Example={title:string;subtitle?:string;summary?:string}
+type Metric={label:string;value:number}
 type Visual={ink?:string;accent?:string;highlight?:string;muted?:string}
 export type Recipe=Visual&(
   | {kind:'cover';title:Pair<string>;image:string;eyebrow?:string;subtitle?:string;credit?:string}
   | {kind:'panel';title:Pair<string>;image:string;eyebrow?:string;lines:Pair<string>;credit?:string}
   | {kind:'comparison';title:string;eyebrow?:string;frames:Pair<Frame>;summary:string}
   | {kind:'branches';title:string;eyebrow?:string;image:string;branches:Pair<Branch>}
+  | (Example&{kind:'story';image:string;steps:Lane[]})
+  | (Example&{kind:'cause';image:string;steps:Lane[]})
+  | (Example&{kind:'focus';image:string;detailImage:string;caption:string})
+  | (Example&{kind:'metrics';rows:Metric[];unit?:string;summary:string})
   | {kind:'sequence'|'architecture';title:string;image?:string;subtitle?:string;lanes:Lane[];messages:Message[];summary?:string}
   | {kind:'feedback';title:string;subtitle?:string;steps:Lane[];labels:string[];summary?:string}
 )
@@ -46,6 +52,7 @@ function lane(raw:unknown):Lane{
   return {label:line(v.label,'label'),...(v.detail!==undefined&&{detail:line(v.detail,'detail')})}
 }
 const keys={cover:['image','eyebrow','subtitle','credit'],panel:['image','eyebrow','lines','credit'],comparison:['frames','eyebrow','summary'],branches:['image','eyebrow','branches'],
+  story:['image','steps','subtitle','summary'],cause:['image','steps','subtitle','summary'],focus:['image','detailImage','caption','subtitle','summary'],metrics:['rows','unit','subtitle','summary'],
   sequence:['image','subtitle','lanes','messages','summary'],architecture:['image','subtitle','lanes','messages','summary'],feedback:['steps','labels','subtitle','summary']}
 export function validateRecipe(value:unknown):Recipe{
   const kind=(value as {kind?:unknown}|null)?.kind
@@ -74,6 +81,16 @@ export function validateRecipe(value:unknown):Recipe{
     return {label:line(b.label,'label'),from:line(b.from,'from'),to:line(b.to,'to'),detail:line(b.detail,'detail')}
   })}
   const base={...style,title,...subtitle,...(v.summary!==undefined&&{summary:line(v.summary,'summary')})}
+  if(kind==='story'||kind==='cause')return {kind,...base,image:image(v.image),steps:list(v.steps,'steps',3,kind==='story'?3:4,lane)}
+  if(kind==='focus')return {kind,...base,image:image(v.image),detailImage:image(v.detailImage),caption:line(v.caption,'caption')}
+  if(kind==='metrics'){
+    const rows=list(v.rows,'rows',2,5,raw=>{
+      const {label,value}=fields(raw,['label','value'],'row')
+      if(typeof value!=='number'||!Number.isFinite(value)||value<0)throw Error('value 需要非负数')
+      return {label:line(label,'label'),value}
+    })
+    return {kind,...base,summary:line(v.summary,'summary'),rows,...(v.unit!==undefined&&{unit:line(v.unit,'unit',12)})}
+  }
   if(kind==='feedback')return {kind,...base,steps:list(v.steps,'steps',4,4,lane),labels:list(v.labels,'labels',4,4,s=>line(s,'labels'))}
   if(kind!=='sequence'&&kind!=='architecture')throw Error('未知图解类型')
   const lanes=list(v.lanes,'lanes',2,4,lane)
@@ -168,6 +185,46 @@ export function recipeItems(r:Recipe):CanvasItem[]{
       text('detail-'+i,b.detail,695,y+142,525,27)
     })
     bar('divider',693,393,526,2,r.muted??'C8BFA7')
+  }else if(r.kind==='story'||r.kind==='cause'||r.kind==='focus'||r.kind==='metrics'){
+    text('title',r.title,64,72,1152,52,ink,false,'left',serif)
+    text('subtitle',r.subtitle,64,134,1152,24,muted)
+    const top=r.subtitle?178:136,h=(r.summary?596:662)-top
+    function contain(id:string,ref:string,x:number,y:number,w:number,h:number){
+      items.push({kind:'image',role:'figure',fit:'contain',id,ref,x,y,w,h})
+    }
+    if(r.kind==='metrics'){
+      const max=Math.max(...r.rows.map(row=>row.value)),pitch=h/r.rows.length
+      r.rows.forEach(({label,value},i)=>{
+        const y=top+pitch*(i+.5),width=max?value/max*650:0
+        text('label-'+i,label,64,y,220,28)
+        if(width>=1)bar('bar-'+i,308,y-13,width,26,value===max?highlight:accent)
+        text('value-'+i,String(value)+(r.unit??''),982,y,234,30,ink,true,'right')
+      })
+    }else if(r.kind==='focus'){
+      contain('overview',r.image,64,top,724,h)
+      contain('inset',r.detailImage,832,top,384,h-72)
+      text('caption',r.caption,832,top+h-30,384,25,highlight,false,'center')
+    }else if(r.kind==='story'){
+      contain('hero',r.image,64,top,560,h)
+      r.steps.forEach(({label,detail},i)=>{
+        const y=top+h*(i+.5)/3
+        text('label-'+i,label,680,detail?y-24:y,536,34,ink,true)
+        text('detail-'+i,detail,680,y+28,536,25,muted)
+      })
+    }else{
+      contain('hero',r.image,64,top,1152,h-126)
+      const w=(1152-96*(r.steps.length-1))/r.steps.length
+      r.steps.forEach(({label,detail},i)=>{
+        const x=64+i*(w+96),y=top+h-74
+        text('step-'+i,label,x,y,w,30,ink,true,'center')
+        text('detail-'+i,detail,x,y+48,w,22,muted,false,'center')
+        if(i)arrow('flow-'+i,x-78,x-18,y,accent)
+      })
+    }
+    if(r.summary){
+      bar('rule',64,626,1152,2,r.muted??'4A5F5E')
+      text('summary',r.summary,64,669,1152,28,highlight,false,'center')
+    }
   }else if(r.kind==='feedback'){
     text('title',r.title,68,70,1144,52,ink,false,'left',serif)
     text('subtitle',r.subtitle,70,134,1140,24,muted)
@@ -243,6 +300,10 @@ export function recipeItems(r:Recipe):CanvasItem[]{
 
 // Public examples use placeholder references, never a user's linked project assets.
 export const recipeExamples:Record<string,Recipe>={
+  story:{kind:'story',title:'一只鹭鸟的清晨',image:'assets/bird.jpg',steps:[{label:'起飞',detail:'日出前离开芦苇丛'},{label:'觅食',detail:'沿浅水滩寻找小鱼'},{label:'归巢',detail:'正午带着食物回巢'}]},
+  cause:{kind:'cause',title:'暴雨怎样改变湿地？',image:'assets/basin.png',steps:[{label:'短时强降雨'},{label:'河道水位上涨'},{label:'浅滩被淹没'}]},
+  focus:{kind:'focus',title:'从全景定位异常水位',image:'assets/dashboard.png',detailImage:'assets/gauge.png',caption:'红线标出警戒水位'},
+  metrics:{kind:'metrics',title:'各站点的降雨量',subtitle:'示例数据，统计时段为上午八点到十二点',rows:[{label:'上游',value:45},{label:'河口',value:30},{label:'滩涂',value:20}],unit:'毫米',summary:'上游降雨量是河口的 1.5 倍'},
   cover:{kind:'cover',image:'assets/scene.png',title:['潮水退去，','海鸟去哪儿？'],eyebrow:'湿地观察',subtitle:'从一张航拍图认识潮间带',credit:'沿岸湿地 · 概念图'},
   panel:{kind:'panel',image:'assets/scene.png',title:['潮位变了，','谁先到？'],lines:['两次现场观察','记录鸟群移动'],credit:'现场记录'},
   comparison:{kind:'comparison',title:'同一片湿地的两个时刻',eyebrow:'现场记录',frames:[{image:'assets/before.png',time:'08:00',caption:'低潮时的滩涂'},{image:'assets/after.png',time:'11:00',caption:'涨潮后的浅滩'}],summary:'用相同机位记录觅食区域的变化。'},

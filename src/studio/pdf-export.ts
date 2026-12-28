@@ -1,4 +1,5 @@
 import {pathData} from './diagram'
+import {decodedImage} from './decoded-image'
 import {routePaint} from './route'
 import {PDFDocument} from 'pdf-lib'
 import {arrowPath,drawables,fontFamily,type Drawable} from './geometry'
@@ -24,7 +25,7 @@ function drawText(ctx:CanvasRenderingContext2D,node:Extract<Drawable,{kind:'text
   }
 }
 
-async function paintPage(ctx:CanvasRenderingContext2D,sheet:Sheet){
+export async function paintPage(ctx:CanvasRenderingContext2D,sheet:Sheet){
   ctx.fillStyle='#fff'
   ctx.fillRect(0,0,1280,720)
   for(const node of drawables(sheet.items)){
@@ -68,9 +69,7 @@ async function paintPage(ctx:CanvasRenderingContext2D,sheet:Sheet){
       }else ctx.fillRect(x,y,w,h)
       ctx.restore()
     }else if(node.kind==='image'){
-      const image=new Image()
-      image.src=node.data
-      await image.decode()
+      const image=await decodedImage(node.data)
       const {x,y,size,sizeY}=node.crop??{x:0,y:0,size:1,sizeY:1}
       ctx.drawImage(image,x*image.width,y*image.height,size*image.width,sizeY*image.height,node.x,node.y,node.w,node.h)
     }else drawText(ctx,node)

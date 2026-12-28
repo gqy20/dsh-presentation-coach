@@ -75,3 +75,27 @@ test('构图拒绝未授权路径、错误端点、过量字段、超长文本�
   assert.throws(()=>canvas({...sequence,image:'assets/header.png',summary:'密集',messages:Array(6).fill(sequence.messages[0])}),/过密/)
   assert.throws(()=>canvas({kind:'__proto__'}))
 })
+
+test('图文构图使用完整原图、独立叙事与连线，局部特写须来自项目图片',()=>{
+  const {story,cause,focus}=recipeExamples
+  assert.equal(canvas(story).items.filter(n=>n.role==='detail').length,3)
+  assert.equal(canvas(cause).items.filter(n=>n.arrow).length,2)
+  assert.deepEqual(canvasRefs({mode:'free',recipe:focus}),[focus.image,focus.detailImage])
+  for(const recipe of [story,cause,focus]){
+    const {items}=canvas({...recipe,summary:'结论',subtitle:'说明'})
+    assert.ok(items.filter(n=>n.kind==='image').every(n=>n.fit==='contain'))
+    assert.equal(items.find(n=>n.role==='summary').text,'结论')
+  }
+  assert.throws(()=>canvas({...focus,detailImage:'../bad.png'}))
+  assert.throws(()=>canvas({...story,steps:story.steps.slice(0,2)}))
+})
+
+test('数据对比的条形按同一零基线缩放，零值不生成虚假长度',()=>{
+  const {metrics}=recipeExamples
+  const graph=values=>canvas({...metrics,rows:values.map(value=>({value,label:'站点'}))}).items
+  const bars=graph([0,5,10]).filter(n=>n.id.startsWith('bar-'))
+  assert.deepEqual(bars.map(n=>n.w),[325,650])
+  assert.equal(bars[0].x,bars[1].x)
+  assert.equal(graph([0,0]).filter(n=>n.role==='value').length,2)
+  for(const v of [Infinity,-1,'3'])assert.throws(()=>graph([1,v]))
+})

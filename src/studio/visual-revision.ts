@@ -10,7 +10,7 @@ export function visualRevisions(deck:Deck,previous?:Map<string,Visual>){
   for(const page of deck.pages){
     const refs=[...referenced({...deck,pages:[page]})].sort()
     const {chapter,group,adjustments,layerOrder,imageRef,vectors}=page
-    const fields=JSON.stringify([deck.defaultFont,deck.defaultGap,chapter,group,adjustments,layerOrder,imageRef,vectors,refs])
+    const fields=JSON.stringify([deck.defaultFont,deck.defaultGap,deck.design?.visual?.paint,page.paint,chapter,group,adjustments,layerOrder,imageRef,vectors,refs])
     const pictures=[page.picture,...refs.map(ref=>deck.assets?.[ref])]
     const old=previous?.get(page.id)
     const same=old&&old.fields===fields&&pictures.every((p,i)=>p?.data===old.pictures[i]?.data&&p?.ratio===old.pictures[i]?.ratio)

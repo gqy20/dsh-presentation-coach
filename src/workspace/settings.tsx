@@ -58,6 +58,7 @@ function SessionToggle({label,hint,checked,change}:{label:string;hint:string;che
 const definitions={session:'本场规则',question:'现场分析',research:'深入研读',hooks:'事件钩子',evidence:'引文核对',project:'开发约定'}
 export type SettingsPage = DefinitionId | typeof pages[number]['id']
 export type SettingsProps = {
+  sessionId?:string
   definition: SettingsPage
   onDefinition: (id: SettingsPage) => void
   project:ProjectControls
@@ -105,7 +106,7 @@ export function CoachSettings(props: SettingsProps) {
           <SessionToggle label="允许反馈" hint="仅记录到本机" checked={props.agent.feedback} change={props.agent.onFeedback}/>
         </section>:<p>请在 DSH 会话右栏中设置智能体权限。</p>:
       props.definition==='storage'?<StorageSettings {...props.project} disabled={props.locked||props.project.disabled}/>:
-      props.definition==='diagnostics'||props.definition==='about'?<Diagnostics about={props.definition==='about'}/>:
+      props.definition==='diagnostics'||props.definition==='about'?<Diagnostics sessionId={props.sessionId} about={props.definition==='about'}/>:
       props.definition==='speech'?<SpeechSettings locked={props.locked}/>:props.definition?<>
         <div className="coach-rule-tabs">{Object.entries(definitions).map(([id,label])=><button type="button" key={id} aria-pressed={props.definition===id} onClick={()=>props.onDefinition(id as DefinitionId)}>{label}</button>)}</div>
         <DefinitionPanel id={props.definition} rules={props.rules} locked={props.locked} edit={props.onRules}/>

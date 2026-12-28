@@ -22,7 +22,7 @@ import {PivotFields} from './PivotFields'
 import {ChartFields} from './ChartFields'
 import {AnimationPanel} from './AnimationPanel'
 import type {PreviewPlayback} from './preview-animations'
-import {startMetric,measured} from './performance'
+import {startMetric,measured,measuredSync} from './performance'
 import {CoachError} from '../issues'
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { LinkedSource } from './LinkedSource'
@@ -45,6 +45,7 @@ import { layout, draftPlanner } from './layout'
 import {trimFigure} from './figure-trim'
 import {reconcile,repairs} from './reconcile'
 import { PageOutline } from './PageOutline'
+import {preserveSections} from './sections'
 import { Preview,prefetchPreview } from './Preview'
 import { downloadSource,newDraft, readProject, courseFolders, attachImages, download, picture } from './actions'
 import {pageHeaders} from './design'
@@ -495,7 +496,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
     },{root,rootMargin:'180px'})
     for(const element of root.querySelectorAll('button[data-index]'))observer.observe(element)
     return ()=>observer.disconnect()
-  },[proposal,draft.pages.length])
+  },[proposal,draft.pages.map(p=>p.id).join(',')])
   async function formatAll(){
     await prepareFormulas(draft)
     if(current.current.draft!==draft)return
@@ -738,7 +739,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
   function move(delta:number){
     const pages=[...draft.pages]
     pages.splice(idx,1);pages.splice(idx+delta,0,page)
-    edit({pages})
+    edit({pages:preserveSections(draft,pages,false,new Set([page.id]))})
   }
   function insert(copy:boolean){
     const next=copy?continuation(page,true):blank()
@@ -759,7 +760,8 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
     setTab('edit')
   }
   async function saveNative(result:Proposal,automatic:boolean){
-    const {next,base,continued}=taskCheckpoint(p,result.deck,(automatic?'自动应用 · ':'')+result.reason,!!result.batch,automatic?result.taskId:undefined)
+    const trace=[p.id,result.deck,result.traceId] as const
+    const {next,base,continued}=measuredSync('batch.snapshot',()=>taskCheckpoint(p,result.deck,(automatic?'自动应用 · ':'')+result.reason,!!result.batch,automatic?result.taskId:undefined),...trace)
     const guard=()=>{
       if(!state.live.current||!binding.allowed.current||scopeNow.current!==grant||grant.readOnly||automatic&&autoNow.current!==autoApply)
         throw new CoachError('SCOPE_CHANGED','项目关联或修改权限已变化，已停止保存',{next:'stop'})
@@ -769,8 +771,10 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
     await run(async()=>{
       const formulaPages=mathPages(result.deck).flatMap((page,index)=>hasMath(page)?[index]:[])
       if(formulaPages.length){
-        await prepareFormulas(result.deck)
-        checkDeck(result.deck,formulaPages)
+        await measured('batch.formula',async()=>{
+          await prepareFormulas(result.deck)
+          checkDeck(result.deck,formulaPages)
+        },...trace)
       }
       guard()
       try{await measured('save',()=>queue.save(next,guard),p.id,next.draft,result.traceId)}catch(error){
@@ -779,14 +783,18 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
         if(error instanceof Error&&error.name==='QuotaExceededError')throw new CoachError('STORAGE_FULL','本机空间不足，请清理存储',{next:'stop'})
         throw new CoachError('SAVE_FAILED','写入失败，请核对项目版本和本地存储',{next:'check_status'})
       }
-      reportRepair(next.draft)
-      persisted.current=next;current.current=next;set(next);onSaved(next)
-      if(directory.current)await syncDraft(next.draft)
-      remember(previous=>continued&&previous[0]===base?previous:[base,...previous].slice(0,50));forward([])
-      followEdit(next.draft,result.followId)
-      if(!automatic)setTab('edit')
-      preview(undefined)
-      setConfirmation({applied:true,text:continued?'已合并本次任务的修改，可一起撤销':result.batch?'已批量更新':'第 '+(result.index+1)+' 页已更新'})
+      measuredSync('batch.persist',()=>{
+        reportRepair(next.draft)
+        persisted.current=next;current.current=next;set(next);onSaved(next)
+      },...trace)
+      if(directory.current)await measured('batch.sync',()=>syncDraft(next.draft),...trace)
+      measuredSync('batch.update',()=>{
+        remember(previous=>continued&&previous[0]===base?previous:[base,...previous].slice(0,50));forward([])
+        followEdit(next.draft,result.followId)
+        if(!automatic)setTab('edit')
+        preview(undefined)
+        setConfirmation({applied:true,text:continued?'已合并本次任务的修改，可一起撤销':result.batch?'已批量更新':'第 '+(result.index+1)+' 页已更新'})
+      },...trace)
     },'保存会话改稿',true)
     return next.versions[0]?.task?.step??1
   }
@@ -897,9 +905,6 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
           <div className="draft-actions">
             <Tool label="撤销" icon="undo" disabled={!undo.length} onClick={()=>history(true)}/>
             <Tool label="重做" icon="redo" disabled={!redo.length} onClick={()=>history(false)}/>
-            {session&&<button className="draft-add" aria-label="加页" onClick={()=>{insert(false);expand(true)}} disabled={draft.pages.length>=maxPages}>
-              <Icon name="add"/>
-            </button>}
           </div>
         </fieldset>
       <div className="draft-actions">
@@ -986,17 +991,25 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
     <fieldset className="draft-grid" disabled={busy}>
       <nav className="draft-nav" aria-label="页面大纲">
         <div className="draft-row draft-outline-head"><strong>大纲 · {draft.pages.length} 页</strong>
-          <button className="draft-outline-add" aria-label="加页" disabled={draft.pages.length>=maxPages} onClick={()=>insert(false)}><Icon name="add"/></button>
+          <button className="draft-outline-add" aria-label="加页" disabled={draft.pages.length>=maxPages} onClick={()=>{insert(false);if(session)expand(true)}}><Icon name="add"/></button>
+        </div>
+        <div className="draft-deck-tools" role="group" aria-label="全稿工具">
+          <Tool label="全稿对照" icon="gallery" disabled={lockedTools} onClick={()=>openTools('gallery')}/>
+          <Tool label="页面管理" icon="pages" disabled={lockedTools} onClick={()=>openTools('pages')}/>
+          <Tool label="统一排版" icon="align" disabled={lockedTools||pendingSave||!!syncError} onClick={()=>openTools('consistency')}/>
+          <Tool label="查找替换" icon="search" disabled={lockedTools} onClick={()=>openTools('search')}/>
         </div>
         <div id="draft-outline-pages" className="draft-outline-content">
-        <PageOutline visible={visiblePages} reorder={lockedTools?undefined:(from,before)=>{
+        <PageOutline key={p.id} visible={visiblePages} onCommit={lockedTools?undefined:(pages,text)=>{
+          try{commitPages(pages,page.id,text)}catch(error){fail((error as Error).message)}
+        }} reorder={lockedTools?undefined:(from,before)=>{
           try{
             const {pages,active}=batchPages(draft,[from],'move',before)
             commitPages(pages,active,'已调整页序，可撤销')
           }catch(error){fail((error as Error).message)}
         }} outline={outline} deck={draft} results={results} sections={sections}
           active={page.id} onSelect={go} report={report} projectId={p.id}/>
-        <small><Icon name="clock" size={14}/>预计 {duration(total)}</small>
+        <small title="全稿预计时长"><Icon name="clock" size={14}/>{duration(total)}</small>
         </div>
       </nav>
 
@@ -1054,10 +1067,6 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
             <span className="draft-layout"><Icon name="slide"/>{free?'自由画布':page.layout==='course'&&page.course?courseKinds[page.course.kind]:layouts[page.layout]}</span>}
           {(!session||!expanded)&&notesHeading}
           <div className="draft-actions" role="group" aria-label="页面操作">
-            <button type="button" disabled={lockedTools} onClick={()=>openTools('gallery')} title="对照全稿缩略图，筛选节奏和视觉提示">全稿对照</button>
-            <button type="button" disabled={lockedTools||pendingSave||!!syncError} onClick={()=>openTools('consistency')} title="检查全稿排版差异，预览并选择要统一的页面">统一排版</button>
-            <button type="button" disabled={lockedTools} onClick={()=>openTools('pages')} title="批量选择、拖动排序、复制、隐藏或删除页面">管理页</button>
-            <button type="button" disabled={lockedTools} onClick={()=>openTools('search')} title="查找替换（Ctrl / ⌘ + F）">查找</button>
             <Tool label={page.hidden?'取消隐藏页':'隐藏此页'} icon={page.hidden?'hidden':'shown'} disabled={!page.hidden&&draft.pages.filter(item=>!item.hidden).length===1} onClick={()=>update({hidden:!page.hidden})}/>
             <Tool label="上移" icon="up" disabled={idx===0} onClick={()=>move(-1)}/>
             <Tool label="下移" icon="lower" disabled={idx===draft.pages.length-1} onClick={()=>move(1)}/>

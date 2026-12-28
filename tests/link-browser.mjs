@@ -6,13 +6,15 @@ import assert from 'node:assert/strict'
 const bundle=await build({stdin:{contents:`
 import {createRoot} from 'react-dom/client'
 import {Editor} from './src/studio/Studio'
+import {Hint} from './src/studio/Conversation'
 import {blank,project} from './src/studio/model'
 const initial=project({name:'关联测试',theme:'jade',pages:[blank('一'),blank('二'),blank('三')]})
 initial.id='project-a'
 initial.draft.pages.forEach((p,i)=>p.id='slide-'+i)
 const root=createRoot(document.querySelector('.draft-studio'))
 const session={sessionId:'session-a',open(){},publish(){return ()=>{}},watch(f){f(true);return ()=>{}}}
-window.draw=(busy=false)=>root.render(<Editor p={initial} session={session} initial={1} list={[]} feedbackProps={{}} blocked={{current:false}} busy={busy}
+createRoot(document.body.appendChild(document.createElement('div'))).render(<Hint sessionId={session.sessionId}/>)
+window.draw=(busy=false,autoApply)=>root.render(<Editor p={initial} session={session} initial={1} list={[]} feedbackProps={{}} blocked={{current:false}} busy={busy} autoApply={autoApply}
   settings={()=>null} run={async fn=>fn()} onSaved={()=>{}}/>)
 window.draw()
 `,loader:'tsx',resolveDir:process.cwd()},plugins:[{name:'editor-entry',setup(b){
@@ -41,7 +43,7 @@ try{
   const active=()=>page.locator('.draft-binding[data-link-state=active]').waitFor()
   async function load(p=page){
     await p.goto('http://localhost/')
-    await p.addStyleTag({content:readFileSync('src/studio/studio.css','utf8')})
+    for(const file of ['studio','sections'])await p.addStyleTag({content:readFileSync(`src/studio/${file}.css`,'utf8')})
     await p.addScriptTag({content:bundle.outputFiles[0].text})
     await p.locator('.draft-binding').waitFor()
   }
@@ -57,6 +59,15 @@ try{
   assert.equal(last().resume,false)
   assert.equal(last().target.readOnly,true)
   assert.deepEqual(last().target.snapshots.map(s=>s.number),[2,3])
+  await page.getByText('PPT · 选定 2 页 · 仅查看',{exact:true}).waitFor()
+  await mode.selectOption('confirm')
+  await page.getByText('PPT · 选定 2 页 · 先确认',{exact:true}).waitFor()
+  await page.evaluate(()=>window.draw(false,'auto'))
+  await page.getByText('PPT · 选定 2 页',{exact:true}).waitFor()
+  assert.ok(await page.locator('.draft-mode svg').isVisible())
+  await mode.selectOption('view')
+  await page.getByText('PPT · 选定 2 页 · 仅查看',{exact:true}).waitFor()
+  await page.evaluate(()=>window.draw());await active()
   const duplicate=await page.context().newPage()
   const clone=await page.evaluate(()=>({...sessionStorage}))
   await duplicate.addInitScript(data=>Object.assign(sessionStorage,data),clone)

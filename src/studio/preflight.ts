@@ -4,6 +4,7 @@ import {typography,type Run} from './geometry'
 import type {Sheet} from './layout'
 import type {Deck} from './model'
 import {visualReview} from './visual-review'
+import {visualAudit} from './visual-audit'
 
 type Availability='available'|'missing'|'unknown'
 export function localFont(name:string):Availability{
@@ -80,13 +81,14 @@ export function preflight(deck:Deck,sheets:Sheet[],format:'pptx'|'pdf'|'both',pr
       if(format!=='pdf')add('suggestion','请在目标播放软件中核对动画、转场或媒体效果')
     }
   })
-  const review=visualReview(deck,sheets,numbers)
-  for(const {page,level,code,message} of review)if(code!=='LOW_CONTRAST')issues.push({page,level,code,fix:message})
+  const {cues,...audit}=visualAudit(deck,sheets,numbers)
+  const review=visualReview(deck,sheets,numbers,cues)
+  for(const {page,level,code,message,element} of review)if(code!=='LOW_CONTRAST')issues.push({page,level,code,fix:message,...(element&&{element})})
   const fonts=Array.from(used,([name,pages])=>({name,pages:[...pages],status:probe(name)}))
   const rank={error:0,warning:1,suggestion:2}
   issues.sort((a,b)=>rank[a.level]-rank[b.level]||a.page-b.page)
   const risks=issues.filter(item=>item.level!=='suggestion').length+fonts.filter(f=>f.status!=='available').length
-  return {issues,fonts,risks,cuts,pages:sheets.length,visualReview:review.slice(0,60),visualReviewCount:review.length}
+  return {issues,fonts,risks,cuts,pages:sheets.length,visualAudit:audit,visualReview:review.slice(0,60),visualReviewCount:review.length}
 }
 
 export function impressCopy(deck:Deck,cuts:number[]):Deck{

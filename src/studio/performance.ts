@@ -19,6 +19,11 @@ export function startMetric(operation:string,project?:string,deck?:Deck){
     else timer??=setTimeout(flush,500)
   }
 }
+export function measuredSync<T>(operation:string,fn:()=>T,project?:string,deck?:Deck,traceId?:string){
+  const finish=startMetric(operation,project,deck)
+  try{const value=fn();finish(true,{traceId});return value}
+  catch(error){finish(false,{traceId});throw error}
+}
 export async function measured<T>(operation:string,fn:()=>Promise<T>,project?:string,deck?:Deck,traceId?:string){
   const finish=startMetric(operation,project,deck)
   try{const result=await fn();finish(true,{traceId});return result}

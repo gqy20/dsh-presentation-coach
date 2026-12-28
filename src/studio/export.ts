@@ -4,6 +4,7 @@ import PptxGenJS from 'pptxgenjs'
 import JSZip from 'jszip'
 import {projectFiles,ignores} from './project-files'
 import { validLink, type Deck } from './model'
+import {sectionRanges} from './sections'
 import { createPlanner,problems,type Sheet } from './layout'
 import { typography } from './geometry'
 import {styleCharts} from './chart-xml'
@@ -44,8 +45,18 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
   pptx.title=deck.name
   const fontFace=typography.font
   pptx.theme={headFontFace:fontFace,bodyFontFace:fontFace}
+  const ranges=sectionRanges(deck),used=new Set<string>()
+  let sectionTitle:string|undefined
   for(const [i,page] of deck.pages.entries()){
-    const slide=pptx.addSlide()
+    const boundary=ranges.find(r=>r.start===i)
+    if(boundary&&(ranges.length>1||page.sectionName)){
+      // PptxGenJS identifies sections by title. Keep repeated names in separate groups.
+      sectionTitle=boundary.name
+      for(let suffix=2;used.has(sectionTitle);suffix++)sectionTitle=`${boundary.name} (${suffix})`
+      used.add(sectionTitle)
+      pptx.addSection({title:sectionTitle})
+    }
+    const slide=pptx.addSlide(sectionTitle?{sectionTitle}:undefined)
     if(page.hidden)slide.hidden=true
     const items=sheets[i].items.flatMap((item):Sheet['items']=>{
       if(item.kind!=='chart')return [item]

@@ -1,4 +1,5 @@
 import {blank,checkedPage,continuation,maxPages,type Deck,type Picture} from './model'
+import {preserveSections} from './sections'
 
 export type PageAction='copy'|'hide'|'show'|'delete'|'move'
 export function batchPages(deck:Deck,ids:string[],action:PageAction,before?:string){
@@ -21,7 +22,7 @@ export function batchPages(deck:Deck,ids:string[],action:PageAction,before?:stri
     active=copies[0].id
   }else pages=pages.map(p=>keys.has(p.id)?{...p,hidden:action==='hide'}:p)
   if(!pages.some(p=>!p.hidden))throw Error('须至少保留一张未隐藏的页面')
-  return {pages,active}
+  return {pages:action==='move'||action==='delete'?preserveSections(deck,pages,false,keys):pages,active}
 }
 
 export const fields={title:'标题',body:'正文',notes:'讲稿',source:'来源',figureLabel:'图号'}

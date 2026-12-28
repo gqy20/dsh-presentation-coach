@@ -42,7 +42,7 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
   const visuals=useMemo(()=>visualRevisions(draft,previousVisuals.current),[draft])
   useLayoutEffect(()=>{previousVisuals.current=visuals},[visuals])
   const snapshots=useMemo(()=>grant.scope==='page'?undefined:draft.pages.flatMap((item,index)=>
-    grant.scope==='all'||grant.ids?.includes(item.id)?[{...textOf(item),number:index+1,section:sections[index],pageId:item.id,visualRevision:visuals.get(item.id)?.revision,
+    grant.scope==='all'||grant.ids?.includes(item.id)?[{...textOf(item),number:index+1,section:sections[index],sectionName:item.sectionName,pageId:item.id,visualRevision:visuals.get(item.id)?.revision,
       clip:item.clip,course:item.course,canvas:item.canvas,source:item.source,hasPicture:!!item.canvas?.items.some(n=>n.kind==='image')||!!item.picture||!!item.course?.images.some(image=>image.role==='figure')}]:[]),[draft,grant,sections,visuals])
   const selectedIndex=proposal?.native?proposal.index:
     grant.scope==='selected'&&!grant.ids?.includes(page.id)&&snapshots?.length?snapshots[0].number-1:idx
@@ -51,7 +51,7 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
   visiblePage.current=page.id
   const access:Access={scope:grant.scope,numbers:snapshots?.map(row=>row.number)??[selectedIndex+1]}
   const binding=useConversation(session,{
-    references:options.quotes.references,scope:grant.scope,snapshots,design:draft.design,theme:draft.theme,footer:footerOf(draft),
+    references:options.quotes.references,scope:grant.scope,snapshots,design:draft.design,theme:draft.theme,footer:footerOf(draft),sectionName:active.sectionName,
     project:p.id,revision,pageId:active.id,visualRevision:visuals.get(active.id)?.revision,readOnly:grant.readOnly,index:selectedIndex,total:draft.pages.length,section:sections[selectedIndex],
     name:draft.name,page:textOf(active),clip:active.clip,course:active.course,canvas:active.canvas,hasPicture:!!active.canvas?.items.some(n=>n.kind==='image')||!!active.picture||!!active.course?.images.some(item=>item.role==='figure'),source:active.source,autoApply:grant.readOnly?undefined:autoApply,feedback:feedbackEnabled,
     candidate:proposal?.native?proposal.deck.pages.slice(proposal.index,proposal.index+proposal.count).map(textOf):undefined,
@@ -94,38 +94,45 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
         }
         if(answer.previewPage!==undefined&&(access.scope==='page'?answer.previewPage!==answer.index+1:!access.numbers.includes(answer.previewPage)))throw Error('页面未授权')
         const imported:NonNullable<Deck['assets']>=Object.create(null)
-        if(answer.media)for(const [ref,bytes] of Object.entries(answer.media)){
+        if(answer.media)await measured('media',async()=>{for(const [ref,bytes] of Object.entries(answer.media!)){
+          if(!canRead())throw Error('素材授权已改变')
           if(!bytes)throw Error('没有找到配图')
           if(/\.mp[34]$/i.test(ref)){imported[ref]=clipData(ref,bytes);continue}
           const type=/\.gif$/i.test(ref)?'image/gif':/\.png$/i.test(ref)?'image/png':/\.svg$/i.test(ref)?'image/svg+xml':'image/jpeg'
           imported[ref]=await picture(new File([Uint8Array.from(atob(bytes),char=>char.charCodeAt(0))],ref,{type}),1800)
-        }
+        }},p.id,draft,answer.traceId)
         if(!canRead()||autoNow.current!==autoApply)throw new CoachError('REVISION_CONFLICT','项目或权限已变化，请读取最新版本',{next:'read'})
         const buildCandidate=()=>applyBatch(draft,answer.batch!,access.scope==='page'?{scope:'page',numbers:[answer.index+1]}:access,answer.media?imported:undefined)
         if(answer.previewPage!==undefined){
           const built=Object.keys(answer.batch!).length?buildCandidate():undefined
-          const checked=built?.standardized??answer.batch?.updates?.map(row=>row.number)
+          const checked=built?.standardized??(built&&access.scope==='all'&&['design','theme','footer','template','renumber','name'].some(key=>Object.hasOwn(answer.batch!,key))?access.numbers:answer.batch?.updates?.map(row=>row.number))
           const candidate=built?.deck??draft
           await prepareFormulas(candidate)
           if(!canRead())throw Error('预览授权已改变')
-          const sheet=layout(candidate,answer.previewPage-1)
-          if(answer.elementOffset!==undefined)return JSON.stringify(elementReport(sheet.items,candidate.pages[answer.previewPage-1].animations??[],answer.elementOffset))
+          if(answer.elementOffset!==undefined)return JSON.stringify(elementReport(layout(candidate,answer.previewPage-1).items,candidate.pages[answer.previewPage-1].animations??[],answer.elementOffset))
+          const {overview,pagePreview}=await import('./agent-preview')
+          if(answer.grid){
+            const {numbers,columns}=answer.grid
+            if(!Array.isArray(numbers)||!numbers.length||new Set(numbers).size!==numbers.length||numbers.some(n=>!access.numbers.includes(n))||!Number.isInteger(columns)||columns<1||columns>8)throw Error('预览范围无效')
+            const result=await measured('batch.layout',()=>overview(candidate,numbers,columns,canRead),p.id,candidate,answer.traceId)
+            if(!canRead())throw Error('预览授权已改变')
+            return JSON.stringify({...result,checked})
+          }
+          const n=answer.previewPage
+          const {sheet,png,cacheHits}=await measured('batch.layout',()=>pagePreview(candidate,n,canRead),p.id,candidate,answer.traceId)
           const counts=new Map<string,number>()
           const boxes=answer.compact?undefined:sheet.items.slice(0,60).map(({kind,role,x,y,w,h})=>{
             const n=role?(counts.get(role)??0)+1:0
             if(role)counts.set(role,n)
             return [kind,...[x,y,w,h].map(Math.round),...(role?[role,n]:[])]
           })
-          const {previewSheet}=await import('./pdf-export')
-          const png=await previewSheet(sheet).catch(()=>undefined)
-          await reviewPixels(answer.previewPage,sheet)
           if(!canRead())throw Error('预览授权已改变')
           const tables=sheet.items.flatMap(t=>t.kind==='table'?[{widthPercent:Math.round(t.w/12.8),columnsPx:t.widths.map(Math.round),rowsPt:t.heights.map(h=>Math.round(h*.75)),fontPt:t.cells[0][0].size*.75,score:t.score}]:[])
           const {aliases,stale,invalid}=sheet.adjustments
           const saved=candidate.pages[answer.previewPage-1].adjustments
           const manual=answer.compact?undefined:{ids:sheet.items.slice(0,60).map(item=>item.id),
             ...(saved&&{styles:Object.entries(saved).map(([id,s])=>[aliases.get(id)??id,s])}),stale,invalid}
-          return JSON.stringify({png,boxes,manual,totalElements:sheet.items.length,totalFindings:sheet.findings.length,checked,figures:imageReport(sheet.items),findings:sheet.findings.slice(0,12),...(tables.length&&{tables}),errors:sheet.errors,warnings:sheet.warnings})
+          return JSON.stringify({png,cacheHits,boxes,manual,totalElements:sheet.items.length,totalFindings:sheet.findings.length,checked,figures:imageReport(sheet.items),findings:sheet.findings.slice(0,12),...(tables.length&&{tables}),errors:sheet.errors,warnings:sheet.warnings})
         }
         const {deck,followId,standardized}=await measured('batch',async()=>buildCandidate(),p.id,draft,answer.traceId)
         const allPages=JSON.stringify(draft.design)!==JSON.stringify(deck.design)||draft.name!==deck.name||draft.theme!==deck.theme||draft.footer!==deck.footer||draft.pages.length!==deck.pages.length
@@ -142,6 +149,7 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
           const undoSteps=await saveNative(result,true)
           if(directory.current&&directory.current.deck!==result.deck)return JSON.stringify({state:'saved',name:deck.name,total:deck.pages.length,sync:'paused',message:'仅已保存到本机，源稿目录同步暂停，请在右栏处理。'})
           return JSON.stringify({state:'saved',name:deck.name,total:deck.pages.length,updated:standardized??answer.batch!.updates?.filter(row=>batch.includes(row.number-1)).map(row=>row.number),
+            changedPages:batch.map(i=>i+1).filter(n=>n<=deck.pages.length&&(access.scope==='all'||access.numbers.includes(n))),
             inserted:answer.batch!.insert?.length,removed:answer.batch!.delete,undo:true,undoSteps,
             message:undoSteps>1?`已保存，可一次撤销本任务连续的 ${undoSteps} 次修改，中间稿保留在版本中。`:'整批已保存，已保留修改前版本，可一次撤销。'})
         }

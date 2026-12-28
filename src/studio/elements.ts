@@ -4,6 +4,7 @@ import {vector,vectorPrefix,sourceOf,type NodeEdit} from './vectors'
 import {canvasOf,canvasId,type CanvasItem} from './canvas'
 import {elementFields,invalid,validate,validateTarget,type Adjustment} from './element-contract'
 import {editLinked} from './diagram-edit'
+import {checkPaint,paintItems} from './semantic'
 
 export type Box={x:number;y:number;w:number;h:number}
 export type {Adjustment}
@@ -19,6 +20,7 @@ export function checkBox(box:Box){
   if(!Object.values(bounds(box)).every(Number.isFinite)||box.x<x.min||box.y<y.min||box.w<w.min||box.h<h.min||box.x+box.w>x.max+.01||box.y+box.h>y.max+.01)throw Error('选区或元素超出画布')
 }
 export function loadElements(page:Page,input:Page){
+  if(input.paint!==undefined){checkPaint(input.paint);page.paint=input.paint}
   if(input.canvas!==undefined)page.canvas=canvasOf(input.canvas)
   if(input.layerOrder!==undefined){
     const order=input.layerOrder
@@ -100,6 +102,7 @@ export function compose(deck:Deck,index:number,items:Element[],errors:string[]){
       if(units(item.value)*item.size>item.w+item.size||item.y+item.h>721||item.h<item.size)errors.push('调整后文字溢出 · 缩小字号或拆页')
     }
   }
+  paintItems(page,deck.design?.visual?.paint,items,aliases,errors)
   if(page.layerOrder){
     const rank=new Map(page.layerOrder.map((id,n)=>[id,n]))
     const background=items[0]
@@ -119,7 +122,7 @@ export function describe(item:Element){
     case 'chart':return {...base,name:item.name,labels:item.labels,series:item.series,chartType:item.chartType}
   }
 }
-export function applyElements(original:Page,items:Element[],patches:ElementPatch[],assets:Record<string,Picture>){
+export function applyElements(original:Page,items:Element[],patches:ElementPatch[],assets:Record<string,Picture>,wholeGroups=false){
   if(!Array.isArray(patches)||!patches.length||patches.length>128)throw Error('请提供 1–128 项元素修改')
   const page={...original,adjustments:{...original.adjustments}}
   if(page.canvas)page.canvas={...page.canvas,items:page.canvas.items.map(item=>({...item}))}
@@ -193,6 +196,7 @@ export function applyElements(original:Page,items:Element[],patches:ElementPatch
       if(related.some(other=>other!==node&&other.locked))throw Error('组内有锁定元素，请先解锁')
       if(layer!==undefined)reorder(id,layer,related)
       for(const other of related){
+        if(wholeGroups)continue // The caller already transformed every member around the shared anchor.
         if(other===node)continue
         const key=canvasId(other),old=items.find(entry=>entry.id===key)
         if(!old)throw Error('画布分组已变化')

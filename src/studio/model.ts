@@ -58,8 +58,10 @@ export type Page = {
   chart?:ChartOptions
   animations?:Animation[]
   font?:string;textSize?:number;textColor?:string;effect?:Transition|'appear';link?:string
-  section?:string; chapter?:true; group?:string
+  section?:string; sectionName?:string; chapter?:true; group?:string
+  paint?:import('./semantic').Paint
 }
+import {preserveSections,checkedSectionName} from './sections'
 import {checkFonts} from './mixed-fonts'
 import {pageHeaders,checkBullet,checkTable,designOf,type Design} from './design'
 export type Deck = { design?:Design; name:string; pages:Page[]; theme:keyof typeof themes; defaultFont?:string; defaultGap?:number; footer?:keyof typeof footers; assets?:Record<string,Picture> }
@@ -107,10 +109,10 @@ export function numbers(d:Deck) {
       if(page.course?.kind==='defense-section'){chapter++;section=0;groups.clear();return chapter+'.0'}
       if(!chapter||page.course?.kind==='defense-closing'||page.course?.kind==='defense-agenda')return chapter+'.0'
     }
+    if((page.chapter||page.sectionName) && i>0){chapter++;section=0;groups.clear()}
     const group=page.group||page.id
     const existing=groups.get(group)
     if(existing && !page.section)return existing
-    if(page.chapter && i>0){chapter++;section=0}
     if(page.section && sectionPattern.test(page.section)){
       ;[chapter,section]=page.section.split('.').map(Number)
     }else section++
@@ -122,6 +124,7 @@ export function numbers(d:Deck) {
 export function continuation(page:Page,copy=false):Page {
   const next=copy?{...page,id:uid()}:blank()
   delete next.chapter
+  delete next.sectionName
   if(page.section)next.section=page.section
   else next.group=page.group||page.id
   return next
@@ -226,7 +229,7 @@ export function changePage(deck:Deck, p:Page, next:Page[]): Deck {
   pages.splice(idx,1,...next)
   if(!pages.length || pages.length>maxPages || new Set(pages.map(x=>x.id)).size!==pages.length)
     throw Error('项目须有 1 至 100 页，且片号不能重复')
-  return {...deck,pages}
+  return {...deck,pages:next.length===1?pages:preserveSections(deck,pages)}
 }
 export function splitPage(p:Page) {
   const parts=lines(p)
@@ -349,6 +352,7 @@ export function parseBackup(text:string):Deck {
       if(typeof val.section!=='string'||!sectionPattern.test(val.section))throw Error('节号格式应为 2.3')
       page.section=val.section
     }
+    if(val.sectionName!==undefined)page.sectionName=checkedSectionName(val.sectionName)
     if(val.chapter===true)page.chapter=true
     if(typeof val.group==='string'&&/^[\w-]{1,80}$/.test(val.group))page.group=val.group
     return normalizePage({...page,id:val.id,seconds:val.seconds,source:val.source})
@@ -387,8 +391,10 @@ export function markdown(d:Deck) {
   const defaults=(d.design?'\n<!-- design '+JSON.stringify(d.design).replaceAll('-->', '--\\u003e')+' -->':'')+(d.defaultFont?'\n<!-- default-font '+d.defaultFont+' -->':'')+(d.defaultGap!==undefined?'\n<!-- default-gap '+d.defaultGap+' -->':'')
   return '# '+d.name+'\n<!-- theme '+d.theme+' -->'+footer+defaults+'\n\n'+d.pages.map(p=>[
     '<!-- page '+p.id+' '+p.layout+' '+p.seconds+(p.chapter?' chapter':p.group?' group-'+p.group:'')+' -->','## '+(p.section?p.section+' ':'')+p.title,
+    ...(p.sectionName?['<!-- section-name '+encodeURIComponent(p.sectionName)+' -->']:[]),
+    ...(p.chapter&&p.group?['<!-- group '+p.group+' -->']:[]),
     ...(p.clip?['<!-- media: '+p.clip+' -->']:[]),
-    ...(p.adjustments||p.vectors||p.canvas||p.layerOrder?['<!-- elements '+encodeURIComponent(JSON.stringify({adjustments:p.adjustments,vectors:p.vectors,canvas:p.canvas,layerOrder:p.layerOrder}))+' -->']:[]),
+    ...(p.paint||p.adjustments||p.vectors||p.canvas||p.layerOrder?['<!-- elements '+encodeURIComponent(JSON.stringify({paint:p.paint,adjustments:p.adjustments,vectors:p.vectors,canvas:p.canvas,layerOrder:p.layerOrder}))+' -->']:[]),
     ...(p.animations?.length?['<!-- animations '+encodeURIComponent(JSON.stringify(p.animations))+' -->']:[]),
     ...(p.pivot?['<!-- pivot '+Object.entries(p.pivot).map(([k,v])=>k+'='+v).join(' ')+' -->']:[]),
     ...(p.imageRef?['<!-- picture '+encodeURIComponent(p.imageRef)+' -->']:[]),
@@ -444,7 +450,11 @@ export function parseMarkdown(input:string, fallback='汇报'):Deck {
     }else if(p){
       const variant=row.match(/^<!--\s*layout:\s*([\w-]+)\s*-->$/)
       const image=raw&&row.match(/^!\[([^\]]*)\]\(([^)]+)\)$/)
-      if(row.startsWith('<!-- media: ')&&row.endsWith(' -->')){
+      if(row.startsWith('<!-- section-name ')&&row.endsWith(' -->')){
+        p.sectionName=checkedSectionName(decodeURIComponent(row.slice(18,-4)))
+      }else if(/^<!-- group [\w-]{1,80} -->$/.test(row)){
+        p.group=row.slice(11,-4)
+      }else if(row.startsWith('<!-- media: ')&&row.endsWith(' -->')){
         if(p.clip)throw Error('每页最多一个音视频')
         p.clip=row.slice(12,-4)
       }else if(variant){

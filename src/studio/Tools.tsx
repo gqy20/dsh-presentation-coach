@@ -32,6 +32,10 @@ const glyph = {
   clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',
   link:'M9 15l6-6m-4-2 2-2a4.25 4.25 0 1 1 6 6l-2 2m-4 4-2 2a4.25 4.25 0 1 1-6-6l2-2',
   slide:'M3 4h18v16H3zM3 9h18M10 9v11',
+  gallery:'M3 4h7v6H3zM14 4h7v6h-7zM3 14h7v6H3zM14 14h7v6h-7z',
+  pages:'M3 4h5v6H3zM3 14h5v6H3zM12 5h9m-9 4h6m-6 6h9m-9 4h6',
+  align:'M4 3v18M8 5h13v5H8zM8 14h9v5H8z',
+  search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6',
   check:'m5 12 4 4L19 6',
   pin:'M8 3h8l1 5 3 3v2h-6v8l-2-2-2 2v-8H4v-2l3-3 1-5Z',
 }

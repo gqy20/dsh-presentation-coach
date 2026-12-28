@@ -592,7 +592,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
   function settings(project:ProjectControls,id?:string){
     const editing=pane==='studio'
     const files=id&&prepared?.id===id?prepared:undefined
-    return <CoachSettings project={project} definition={definition} onDefinition={setDefinition}
+    return <CoachSettings sessionId={conversation} project={project} definition={definition} onDefinition={setDefinition}
       agent={session?{autoApply:!!autoApply,feedback:feedbackEnabled,onApply:onAuto,onFeedback:setFeedbackEnabled}:undefined}
       open={editing?editingSettings:pane==='settings'} onClose={()=>editing?showSettings(false):setPane(null)}
       rules={rules} onRules={value=>{

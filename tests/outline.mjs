@@ -23,7 +23,7 @@ try{
  await btn('PPT 演讲搭子',p).click()
  await btn('项目与导入').click()
  await ui.getByLabel('导入文件',{exact:true}).setInputFiles(project)
- const pages=ui.locator('.draft-pages button')
+ const pages=ui.locator('.draft-pages button[data-index]')
  await pages.nth(1).waitFor()
  const count=await pages.count()
  await pages.nth(Math.floor(count/2)).click()

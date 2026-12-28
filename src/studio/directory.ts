@@ -3,6 +3,7 @@ import {api} from '../workspace/transport'
 import {parseBackup,parseMarkdown,type Deck} from './model'
 import {attachImages} from './actions'
 import {imageLimits} from './media'
+import {assetId,mapPictures} from './assets'
 import {projectFiles,marker,ignores} from './project-files'
 
 type Root=FileSystemDirectoryHandle
@@ -11,10 +12,16 @@ export type SourceRoot=Root|FileSystemFileHandle|ManagedRoot
 export async function createManaged(id:string,deck:Deck):Promise<Directory>{
   const text=JSON.stringify(deck)
   parseBackup(text)
-  const {path,stamp}=await api('project-disk',{action:'create',id,text})
-  return {root:{kind:'managed',name:path,id},deck,text,stamp}
+  const {path,stamp,refs}=await api('project-disk',{action:'create',id,text})
+  return {root:{kind:'managed',name:path,id},deck,text,stamp,refs}
 }
-export type Directory={root:SourceRoot;deck:Deck;text:string;stamp:string;refresh?:boolean}
+export type Directory={root:SourceRoot;deck:Deck;text:string;stamp:string;refresh?:boolean;refs?:boolean}
+async function compactSource(deck:Deck,base:Deck){
+  const sources=new Map<string,string>()
+  const pictures=[...Object.values(base.assets??{}),...base.pages.flatMap(p=>p.picture?[p.picture]:[])]
+  await Promise.all(pictures.map(async pic=>sources.set(pic.data,'studio:asset:'+await assetId(pic))))
+  return JSON.stringify(mapPictures(deck,pic=>({...pic,data:sources.get(pic.data)??pic.data})))
+}
 export async function pickRoot(){
   const picker=(window as Window&{showDirectoryPicker?:(options:{mode:'readwrite'})=>Promise<Root>}).showDirectoryPicker
   if(!picker)throw Error('此宿主不支持目录写入，请在 Chrome 或 Edge 的 DSH Web 打开，或导出源稿包')
@@ -89,9 +96,9 @@ async function jsonFile(root:FileSystemFileHandle){
 }
 export async function openDirectory(root:SourceRoot,base?:Directory,verify=false):Promise<Directory>{
   if(root.kind==='managed'){
-    const {stamp,text}=await api('project-disk',{action:'read',id:root.id,stamp:verify||base?.refresh?undefined:base?.stamp})
+    const {stamp,text,refs}=await api('project-disk',{action:'read',id:root.id,stamp:verify||base?.refresh?undefined:base?.stamp})
     if(base&&!base.refresh&&stamp===base.stamp)return base
-    return {root,stamp,text,deck:parseBackup(text)}
+    return {root,stamp,text,refs,deck:parseBackup(text)}
   }
   if(root.kind==='file'){
     const file=await jsonFile(root)
@@ -126,10 +133,13 @@ export async function saveDirectory(root:SourceRoot,deck:Deck,base?:Directory,va
   if(root.kind==='managed'){
     if(!base||base.root!==root||!valid())throw Error('源稿关联已变化')
     const text=JSON.stringify(deck)
-    parseBackup(text)
-    const result=await api('project-disk',{action:'write',id:root.id,text,stamp:base.stamp})
-    if(!sameDeck(parseBackup(result.text),parseBackup(text)))throw Error('文件再次变化，请核对')
-    return {root,deck,text,stamp:result.stamp}
+    const expected=parseBackup(text)
+    const payload=base.refs?await compactSource(deck,base.deck):text
+    if(!valid())throw Error('源稿关联已变化')
+    const result=await api('project-disk',{action:'write',id:root.id,text:payload,stamp:base.stamp,refs:base.refs})
+    // A compact response means the host compared the saved JSON and verified all media bytes.
+    if(!result.refs&&!sameDeck(parseBackup(result.text),expected))throw Error('文件再次变化，请核对')
+    return {root,deck,text,stamp:result.stamp,refs:result.refs}
   }
   if(root.kind==='file'){
     if(!base||base.root!==root)throw Error('请先关联项目 JSON')

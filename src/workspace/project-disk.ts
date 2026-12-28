@@ -33,30 +33,50 @@ function pictures(deck:{pages:{picture?:Picture}[];assets?:Record<string,Picture
   if(!Array.isArray(deck?.pages)||!deck.pages.length||deck.pages.length>100)throw Error('项目格式无效')
   return [...Object.values(deck.assets??{}),...deck.pages.flatMap(page=>page.picture?[page.picture]:[])]
 }
-async function serialize(dir:string,text:string,id:string){
+type Media=Map<string,{path:string;size:number}>
+async function serialize(dir:string,text:string,id:string,media?:Media){
   if(typeof text!=='string'||Buffer.byteLength(text)>limit)throw Error('源稿超过 40 MiB')
   const deck=JSON.parse(text)
   deck.projectId=id
   const assets=join(dir,'assets')
   await checked(assets,true)
+  let expanded=Buffer.byteLength(text)
   for(const pic of pictures(deck)){
+    if(media&&typeof pic.data==='string'&&pic.data.startsWith('studio:asset:')){
+      const stored=media.get(pic.data)
+      if(!stored)throw Error('素材已变化，请重新读取源稿')
+      expanded+=stored.size-pic.data.length
+      if(expanded>limit)throw Error('源稿及素材超过 40 MiB')
+      pic.data=stored.path
+      continue
+    }
     const match=/^data:([^;]+);base64,/.exec(pic.data)
     if(!match||!Object.hasOwn(formats,match[1]))throw Error('素材格式无效')
     const bytes=Buffer.from(pic.data.slice(match[0].length),'base64')
+    if(media&&bytes.toString('base64')!==pic.data.slice(match[0].length))throw Error('素材编码无效')
     const name=digest(bytes)+'.'+formats[match[1]]
     const file=join(assets,name)
-    try{await publish(file,bytes)}
-    catch(e){
-      if((e as NodeJS.ErrnoException).code!=='EEXIST')throw e
-      await checked(file)
-      if(!(await readFile(file)).equals(bytes))throw Error('同名素材已变化，请核对源稿')
+    try{await checked(file)}catch(e){
+      if(!missing(e))throw e
+      await publish(file,bytes)
+      pic.data='assets/'+name
+      continue
     }
+    if(!(await readFile(file)).equals(bytes))throw Error('同名素材已变化，请核对源稿')
     pic.data='assets/'+name
   }
   return JSON.stringify(deck,null,2)+'\n'
 }
 const source='slides.studio.json'
-async function snapshot(dir:string,id:string){
+// fs.watch can coalesce or miss a write just after subscription. Double-check
+// the manifest on cache hits without reopening every embedded audio/video file.
+async function manifestVersion(dir:string){
+  await checked(dir,true)
+  const stat=await lstat(join(dir,source),{bigint:true})
+  if(!stat.isFile()||stat.nlink!==1n||stat.size>limit)throw Error('源稿路径无效、为链接或文件过大')
+  return [stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join(':')
+}
+async function snapshot(dir:string,id:string,hydrate=true,media?:Media){
   await checked(dir,true)
   const file=join(dir,source)
   if((await readdir(dir)).some(n=>n!==source&&/slides.*(?:冲突|conflict).*\.json$/i.test(n)))
@@ -67,9 +87,10 @@ async function snapshot(dir:string,id:string){
   if(deck.projectId!==id)throw Error('源稿项目 ID 不匹配')
   let total=Buffer.byteLength(raw)
   const hash=createHash('sha256').update(raw)
+  let portable=true
   for(const pic of pictures(deck)){
     if(typeof pic.data!=='string')throw Error('素材格式错误')
-    if(pic.data.startsWith('data:'))continue
+    if(pic.data.startsWith('data:')){portable=false;continue}
     const match=/^assets\/[\p{L}\d_. -]+\.(png|gif|jpg|svg|mp3|mp4)$/u.exec(pic.data)
     if(!match)throw Error('素材必须位于本项目 assets 目录')
     await checked(join(dir,'assets'),true)
@@ -79,13 +100,19 @@ async function snapshot(dir:string,id:string){
     if(total>limit)throw Error('源稿及素材超过 40 MiB')
     const bytes=await readFile(path)
     const named=/^assets\/([a-f0-9]{64})\./.exec(pic.data)
-    if(named&&digest(bytes)!==named[1])throw Error('素材内容与文件名不符')
-    hash.update(digest(bytes))
-    pic.data='data:'+Object.keys(formats).find(m=>formats[m]===match[1])+';base64,'+bytes.toString('base64')
+    const hashValue=digest(bytes)
+    if(named&&hashValue!==named[1])throw Error('素材内容与文件名不符')
+    hash.update(hashValue)
+    if(!named)portable=false
+    if(hydrate){
+      const data='data:'+Object.keys(formats).find(m=>formats[m]===match[1])+';base64,'+bytes.toString('base64')
+      if(named&&media)media.set('studio:asset:'+digest(data),{path:pic.data,size:data.length})
+      pic.data=data
+    }
   }
-  return {text:JSON.stringify(deck),stamp:hash.digest('hex')}
+  return {text:hydrate?JSON.stringify(deck):'',raw,portable,stamp:hash.digest('hex')}
 }
-type Request={localOnly?:boolean;previous?:string;action:string;id:string;path:string;text:string;stamp:string;format:string;data:string}
+type Request={refs?:boolean;localOnly?:boolean;previous?:string;action:string;id:string;path:string;text:string;stamp:string;format:string;data:string}
 export async function artifactRoot(home:string,dir:string,id:string){
   const flag=join(home,'talk-lab','project-links','local-artifacts')
   try{await checked(flag)}catch(e){if(missing(e))return dir;throw e}
@@ -100,7 +127,7 @@ export async function artifactRoot(home:string,dir:string,id:string){
 export function projectDisk(home=process.env.DSH_HOME||join(homedir(),'.dsh')){
   const state=join(home,'talk-lab','project-links')
   const config=join(state,'default.txt')
-  const watches=new Map<string,{handles:FSWatcher[];stamp:string;at:number}>()
+  const watches=new Map<string,{handles:FSWatcher[];stamp:string;at:number;manifest:string}>()
   function drop(id:string){
     watches.get(id)?.handles.forEach(handle=>handle.close())
     watches.delete(id)
@@ -132,7 +159,7 @@ export function projectDisk(home=process.env.DSH_HOME||join(homedir(),'.dsh')){
     }
     return results
   }
-  async function run({action,id,path,text,stamp,format,data,localOnly,previous}:Request){
+  async function run({action,id,path,text,stamp,format,data,localOnly,previous,refs}:Request){
     await mkdir(state,{recursive:true})
     if(action==='example'){
       const folder=join(home,'talk-lab','examples')
@@ -180,9 +207,9 @@ export function projectDisk(home=process.env.DSH_HOME||join(homedir(),'.dsh')){
       const output=await artifactRoot(home,dir,id)
       for(const folder of ['.history','dist'])await mkdir(join(output,folder),{recursive:true})
       await publish(join(dir,source),await serialize(dir,text,id))
-      const result=await snapshot(dir,id)
+      const result=await snapshot(dir,id,false)
       await writeFile(link,dir,{flag:'wx',mode:0o600})
-      return {path:dir,stamp:result.stamp}
+      return {path:dir,stamp:result.stamp,refs:result.portable}
     }
     if(action==='rebind'){
       const matches=(await discover()).filter(item=>item.id===id)
@@ -212,10 +239,11 @@ export function projectDisk(home=process.env.DSH_HOME||join(homedir(),'.dsh')){
     const dir=await readFile(link,'utf8')
     if(action==='read'){
       const cached=watches.get(id)
-      if(cached&&stamp&&cached.stamp===stamp&&Date.now()-cached.at<15000)return {stamp}
+      const manifest=await manifestVersion(dir)
+      if(cached&&watches.get(id)===cached&&stamp&&cached.stamp===stamp&&cached.manifest===manifest&&Date.now()-cached.at<15000)return {stamp}
       drop(id)
       await checked(dir,true);await checked(join(dir,'assets'),true)
-      const entry={handles:[] as FSWatcher[],stamp:'',at:Date.now()}
+      const entry={handles:[] as FSWatcher[],stamp:'',at:Date.now(),manifest}
       if(watches.size>=16)drop(watches.keys().next().value!)
       watches.set(id,entry)
       try{
@@ -226,14 +254,16 @@ export function projectDisk(home=process.env.DSH_HOME||join(homedir(),'.dsh')){
       }catch{drop(id)}
       const next=await snapshot(dir,id)
       entry.stamp=next.stamp
-      return {path:dir,stamp:next.stamp,text:next.stamp===stamp?undefined:next.text}
+      return {path:dir,stamp:next.stamp,text:next.stamp===stamp?undefined:next.text,refs:next.portable}
     }
-    const verify=async()=>{
-      const current=await snapshot(dir,id)
+    // Accept references only to content-addressed files in the verified base snapshot.
+    const media=action==='write'&&refs===true?new Map<string,{path:string;size:number}>():undefined
+    const verify=async(hydrate=false)=>{
+      const current=await snapshot(dir,id,hydrate,media)
       if(!stamp||current.stamp!==stamp)throw Error('文件与本地修改冲突，已暂停写入')
       return current
     }
-    const before=await verify()
+    const before=await verify(action==='write')
     if(action==='export'){
       if(!['pdf','pptx'].includes(format)||typeof data!=='string')throw Error('导出格式无效')
       const bytes=Buffer.from(data,'base64')
@@ -249,22 +279,23 @@ export function projectDisk(home=process.env.DSH_HOME||join(homedir(),'.dsh')){
     await discover()
     if((await location())===join(dir,'..')&&duplicates.has(id))
       throw Error('存在同 ID 的项目副本，已暂停写入')
-    const raw=await serialize(dir,text,id)
+    const raw=await serialize(dir,text,id,media)
     if(raw===await readFile(join(dir,source),'utf8')){
       await verify()
-      return {text:before.text,stamp}
+      return media?{stamp,refs:true}:{text:before.text,stamp}
     }
     const history=join(await artifactRoot(home,dir,id),'.history')
     await mkdir(history,{recursive:true})
     await checked(history,true)
     const name=Date.now()+'-'+randomUUID()+'.json'
-    await writeFile(join(history,name),await serialize(dir,before.text,id),{flag:'wx'})
+    await writeFile(join(history,name),before.portable?before.raw:await serialize(dir,before.text,id),{flag:'wx'})
     await atomic(join(dir,source),raw,async()=>{await verify()})
     drop(id)
-    const result=await snapshot(dir,id)
+    const result=await snapshot(dir,id,!media)
+    if(result.raw!==raw)throw Error('文件再次变化，请核对')
     const older=(await readdir(history)).filter(n=>/^\d{13}-[a-f0-9-]{36}\.json$/.test(n)).sort().slice(0,-20)
     for(const n of older)await rm(join(history,n),{force:true}).catch(()=>{})
-    return {stamp:result.stamp,text:result.text}
+    return media?{stamp:result.stamp,refs:true}:{stamp:result.stamp,text:result.text}
   }
   let pending=Promise.resolve()
   return {location,run(input:Request){

@@ -28,6 +28,72 @@ function setup(agent={id:crypto.randomUUID(),status:'running'},Ctor=SlideBridge)
   return {base,bridge,hooks,agent,target,focus,send,call,take,ack}
 }
 const update=title=>({updates:[{number:1,title}]})
+async function duringSave(scope='page'){
+  const f=setup()
+  if(scope!=='page')Object.assign(f.target,{scope,snapshots:[{...f.target.page,number:1,pageId:'p1',section:'1.1',source:''}]})
+  f.focus()
+  const old=await f.send();await f.call('read',old,[1])
+  const save=f.call('batch',old,update('新版')),answer=f.take()
+  f.bridge.focus({...f.base,suspend:true})
+  const message={id:crypto.randomUUID(),source:{kind:'user'}},messages=[message]
+  f.hooks['agent/inbox/inserted']({agent:f.agent,message})
+  const step=async()=>{
+    const result=await f.hooks['agent/pre-step']({agent:f.agent,messages},async()=>({kind:'enter',messages}))
+    return result.messages[1]?.content[0].text.match(/ref=([a-f0-9-]+)/)?.[1]
+  }
+  const resume=(changes={})=>f.focus({...f.target,revision:'v2',page:{...f.target.page,title:'新版'},...changes},{resume:true})
+  const finish=async(state='saved')=>{f.ack(answer,{state});await save}
+  return {...f,old,answer,step,resume,finish}
+}
+test('保存时发送继续，右栏已同步后跨轮只发新版引用，必须重读并开启新任务',async()=>{
+  const f=await duringSave();await f.finish();f.resume()
+  const ref=await f.step();assert.ok(ref);assert.notEqual(ref,f.old)
+  await assert.rejects(f.call('read',f.old,[1]),/REF_SUPERSEDED/)
+  await assert.rejects(f.call('batch',ref,update('重放')),/READ_REQUIRED/)
+  assert.equal((await f.call('read',ref,[1]))[0].title,'新版')
+  const save=f.call('batch',ref,update('第三版')),answer=f.take()
+  assert.notEqual(answer.taskId,f.answer.taskId);assert.equal(answer.revision,'v2')
+  f.ack(answer,{state:'saved'});await save
+})
+test('整稿授权容许保存后新增页面，选页授权不能转移给相同页码的新页面',async()=>{
+  const f=await duringSave('all');await f.finish()
+  const extra={...f.target.snapshots[0],number:2,pageId:'p2',title:'新增页'}
+  f.resume({total:2,snapshots:[...f.target.snapshots,extra]})
+  const ref=await f.step();assert.ok(ref)
+  assert.equal((await f.call('read',ref,[2]))[0].title,'新增页')
+  const g=await duringSave('selected');await g.finish()
+  g.resume({pageId:'p2',snapshots:[{...extra,number:1}]})
+  assert.equal(await g.step(),undefined);assert.equal((await g.call('status')).ref,undefined)
+})
+test('先进入下一轮，保存回执与新快照都到达后才恢复编辑',async()=>{
+  const f=await duringSave();assert.equal(await f.step(),undefined)
+  assert.equal((await f.call('status')).state,'saving')
+  await f.finish();f.focus()
+  assert.equal((await f.call('status')).state,'sync_pending')
+  f.resume();const {ref}=await f.call('status');assert.ok(ref)
+  assert.equal((await f.call('read',ref,[1]))[0].title,'新版')
+})
+test('面板先刷新，第二次继续也须等待同一批回执',async()=>{
+  const f=await duringSave();await f.step();f.resume()
+  assert.equal(await f.send(),undefined)
+  assert.equal((await f.call('status')).state,'saving')
+  await f.finish()
+  assert.equal((await f.call('status',undefined,undefined,{...f.agent})).ref,undefined)
+  const {ref}=await f.call('status');assert.ok(ref)
+  await assert.rejects(f.call('batch',ref,update('重放')),/READ_REQUIRED/)
+})
+test('未知回执只允许核对，不重放已发出的修改',async()=>{
+  const f=await duringSave();await f.finish('unknown');f.resume();await f.step()
+  const {ref,state}=await f.call('status');assert.ok(ref);assert.equal(state,'unknown')
+  await f.call('read',ref,[1]);await assert.rejects(f.call('batch',ref,update('重放')),/ALREADY_SUBMITTED/)
+})
+test('保存中断开、换项目、换页、授权撤销再恢复均不得跨轮绑定',async()=>{
+  for(const change of [f=>f.bridge.focus({...f.base,clear:true}),f=>f.resume({project:'other'}),
+    f=>f.resume({pageId:'other'}),f=>f.resume({autoApply:undefined}),f=>f.focus(f.target,{token:crypto.randomUUID()})]){
+    const f=await duringSave();await f.finish();change(f);f.resume()
+    assert.equal(await f.step(),undefined);assert.equal((await f.call('status')).ref,undefined)
+  }
+})
 test('同一任务保存后立即核对新版并继续编辑，同一任务标识，通知先后均安全',async()=>{
   const {focus,target,call,send,take,ack,bridge,base}=setup()
   focus();const ref=await send();await call('read',ref,[1])

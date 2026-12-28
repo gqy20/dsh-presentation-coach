@@ -14,6 +14,8 @@ import WebSocket from 'ws'
 import { evaluate, validateSources } from './evidence'
 import { askWithAgent, investigate, reviewWithAgent, type Native, type Study } from './agent'
 import { readUsage } from './usage'
+import {sessionAnalysis} from './call-analysis'
+import {performanceHistory} from './performance-history'
 
 export const name = 'dsh-presentation-coach'
 export const inject = ['webServer','credentials','agents','tools','agentDefaultModel']
@@ -22,7 +24,7 @@ const base = '/dsh-presentation-coach/workspace'
 const asrModel = 'qwen-audio-3.0-realtime-plus'
 
 export type HostLogger = {
-  recent?: () => unknown[]
+  recent?: (sessionTag?:string) => unknown[]
   level?: () => string
   debug(category: string, message: string, fields?: Record<string, unknown>): void
   info(category: string, message: string, fields?: Record<string, unknown>): void
@@ -291,9 +293,16 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
         reqLog.warn('route', 'rejected', { reason: 'origin or method' })
         json({ error: '需要从插件工作区操作' }, 403); return
       }
-      if(op==='usage'){
+      if(op==='usage'||op==='call-analysis'){
         const raw=JSON.parse((await body(req,32*1024)).toString())
-        const sessionId=typeof raw?.sessionId==='string'&&/^[a-f0-9-]{36}$/.test(raw.sessionId)?raw.sessionId:undefined
+        const sessionId=typeof raw?.sessionId==='string'&&/^(?:session-)?[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(raw.sessionId)?raw.sessionId:undefined
+        if(op==='call-analysis'){
+          const agent=(sessionId?ctx.agents?.get?.(sessionId):undefined) as {id?:string;session?:{id:string;ownEvents?:()=>Parameters<typeof sessionAnalysis>[0]}}|undefined
+          const session=agent?.session
+          const traces=sessionId?log.recent?.(sessionTag(sessionId)) as Parameters<typeof sessionAnalysis>[1]:undefined
+          const analysis=session&&session.id===sessionId&&(!agent?.id||agent.id===sessionId)&&session.ownEvents?sessionAnalysis(session.ownEvents(),traces):undefined
+          json({analysis,history:await performanceHistory().catch(()=>[])});return
+        }
         if(!sessionId){json({available:false,reason:'缺少 DSH 会话标识'});return}
         json(readUsage(projections,sessionId))
         return
@@ -327,7 +336,7 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
         const events=JSON.parse((await body(req,32768)).toString())
         if(!Array.isArray(events)||events.length>50)throw Error('性能记录格式错误')
         for(const event of events){
-          if(!event||!['import','preview','save','sync.read','sync.write','batch','layout','layout.repair','formula','export.pptx','export.pdf','export.both','export.multi'].includes(event.operation))continue
+          if(!event||!['import','preview','save','sync.read','sync.write','batch','media','batch.layout','batch.snapshot','batch.sync','batch.update','batch.formula','batch.persist','layout','layout.repair','formula','export.pptx','export.pdf','export.both','export.multi'].includes(event.operation))continue
           const fields:Record<string,unknown>={schemaVersion:1,requestId,build:typeof coachBuild==='string'?coachBuild:'dev',
             projectHash:sessionTag(event.project),success:event.success===true,operation:event.operation}
           for(const field of ['pages','images','durationMs','layoutMs','pptxMs','pdfMs','bytes','changed','removed','remapped','reflowed','revision','projects','formulas','hits','misses','failed']){
@@ -342,9 +351,20 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
         }
         json({ok:true});return
       }
-      if(op==='studio-command'||op==='studio-result'){
-        const {sessionId,id,error,status,issue}=JSON.parse((await body(req,op==='studio-result'?2500000:16384)).toString())
+      if(op==='studio-wait'||op==='studio-command'||op==='studio-result'){
+        const {sessionId,token,id,error,status,issue}=JSON.parse((await body(req,op==='studio-result'?2500000:16384)).toString())
         if(typeof sessionId!=='string'||!sessionId||sessionId.length>256)throw Error('会话无效')
+        if(op==='studio-wait'){
+          if(token!==undefined&&(typeof token!=='string'||!/^[a-f0-9-]{36}$/.test(token)))throw Error('关联无效')
+          if(res.destroyed)return
+          const controller=new AbortController(),cancel=()=>controller.abort()
+          res.once?.('close',cancel)
+          try{
+            const ready=await bridge.commands.wait(sessionId,token,controller.signal)
+            if(!res.destroyed)json({ready})
+          }finally{res.off?.('close',cancel)}
+          return
+        }
         if(op==='studio-command')json({command:bridge.commands.take(sessionId)})
         else {
           const operation=bridge.commands.trace(sessionId,id)

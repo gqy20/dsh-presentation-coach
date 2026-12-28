@@ -2,6 +2,7 @@ import {useEffect, useLayoutEffect, useRef} from 'react'
 import {api,pause} from '../workspace/transport'
 import {problem} from '../issues'
 import type {Launch} from './commands'
+import {listenCommands} from './command-notices'
 
 type Receive=(command:Launch)=>Promise<string>
 const panels=new Map<string,Receive>()
@@ -47,8 +48,10 @@ export function useStudioLauncher(sessionId:string,open:()=>void,running:()=>boo
         })
       }catch{}finally{polling=false}
     }
-    const timer=setInterval(receive,1500)
     void receive()
-    return ()=>{disposed=true;clearInterval(timer)}
+    const notices=listenCommands(sessionId,undefined,()=>!polling&&latest.current.running(),receive)
+    let ticks=0
+    const timer=setInterval(()=>{if(!notices.listening()||++ticks%4===0)void receive()},1500)
+    return ()=>{disposed=true;notices.stop();clearInterval(timer)}
   },[sessionId])
 }

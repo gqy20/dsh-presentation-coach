@@ -4,11 +4,37 @@ import type { Deck } from './model'
 
 export type Launch=({kind:'projects'|'examples';query:string}|{kind:'openProject'|'duplicate';source:'projects'|'examples';item:string}|{kind:'open'}|{kind:'templates'}|{kind:'create';localTemplate?:string;deck:Deck;media?:Record<string,string>})&{traceId?:string}
 type Work=Launch|{kind:'batch';token:string;exporting?:boolean}
-type Pending={id:string;traceId:string;work:Work;claimed:boolean;finish:(error?:Error,status?:string)=>void}
+type Timings={queueMs?:number;ackMs?:number}
+type Pending={id:string;traceId:string;work:Work;claimed:boolean;since:number;timings?:Timings;finish:(error?:Error,status?:string)=>void}
 
 export class Commands {
   private pending=new Map<string,Pending>()
-  request(session:string,work:Work,signal:AbortSignal,traceId:string=randomUUID()){
+  hasPending(session:string){return this.pending.has(session)}
+  private listeners=new Set<{session:string;token?:string;finish:(ready:boolean)=>void}>()
+  notify(session:string,token?:string){
+    for(const listener of this.listeners){
+      if(listener.session===session&&listener.token===token)listener.finish(true)
+    }
+  }
+  // A disconnected listener must never consume a command. Only take() claims it.
+  wait(session:string,token:string|undefined,signal:AbortSignal){
+    if(signal.aborted)return Promise.resolve(false)
+    if(this.available(session,token))return Promise.resolve(true)
+    if(this.listeners.size>=64)throw Error('等待连接过多')
+    return new Promise<boolean>(resolve=>{
+      const abort=()=>listener.finish(false)
+      const timer=setTimeout(abort,4000)
+      const listener={session,token,finish:(ready:boolean)=>{
+        clearTimeout(timer)
+        this.listeners.delete(listener)
+        signal.removeEventListener('abort',abort)
+        resolve(ready)
+      }}
+      this.listeners.add(listener)
+      signal.addEventListener('abort',abort,{once:true})
+    })
+  }
+  request(session:string,work:Work,signal:AbortSignal,traceId:string=randomUUID(),timings?:Timings){
     signal.throwIfAborted()
     if(this.pending.has(session))throw Error('上一份 PPT 操作尚未完成')
     return new Promise<string>((resolve,reject)=>{
@@ -24,16 +50,28 @@ export class Commands {
         if(error)reject(error)
         else resolve(status??'已完成')
       }
-      this.pending.set(session,{id,work,traceId,claimed:false,finish})
+      this.pending.set(session,{id,work,traceId,claimed:false,finish,since:performance.now(),timings})
       signal.addEventListener('abort',abort,{once:true})
+      this.notify(session,work.kind==='batch'?work.token:undefined)
     })
   }
-  take(session:string,token?:string){
+  private available(session:string,token?:string){
     const entry=this.pending.get(session)
     if(!entry||entry.claimed)return
     const work=entry.work
     if(work.kind==='batch'?token!==work.token:token!==undefined)return
+    return entry
+  }
+  take(session:string,token?:string){
+    const entry=this.available(session,token)
+    if(!entry)return
+    const work=entry.work
     entry.claimed=true
+    if(entry.timings){
+      const now=performance.now()
+      entry.timings.queueMs=now-entry.since
+      entry.since=now
+    }
     return {id:entry.id,...work,traceId:entry.traceId}
   }
   trace(session:string,id:string){
@@ -43,6 +81,7 @@ export class Commands {
   reply(session:string,id:string,error?:string,status?:string,issue?:unknown){
     const entry=this.pending.get(session)
     if(!entry?.claimed||entry.id!==id)return false
+    if(entry.timings)entry.timings.ackMs=performance.now()-entry.since
     entry.finish(error?panelProblem(issue,error):undefined,status)
     return true
   }
@@ -51,6 +90,7 @@ export class Commands {
     if(entry&&!entry.claimed)entry.finish(new CoachError('REF_REVOKED','本轮 PPT 关联已失效',{next:'new_turn'}))
   }
   close(){
+    for(const listener of this.listeners)listener.finish(false)
     for(const entry of this.pending.values())entry.finish(new CoachError('RESULT_UNKNOWN','插件已卸载',{next:'check_status'}))
   }
 }

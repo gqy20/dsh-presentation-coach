@@ -11,6 +11,20 @@ import { traced } from '../host/request.mjs'
 
 const at = new Date(2026, 11, 14, 10, 0, 0)
 
+test('诊断面板只接收允许的工具和非负分段时长',async()=>{
+  const logger=createLogger({home:()=>undefined})
+  logger.info('studio','tool completed',{action:'batch',session:'123abc456def',validateMs:0,queueMs:6.5,ackMs:300,mediaMs:10,notes:'保密'})
+  logger.info('studio','tool failed',{action:'保密',validateMs:-1,queueMs:Infinity,mediaMs:'保密'})
+  const [invalid,row]=logger.recent()
+  assert.equal(row.tool,'batch')
+  assert.deepEqual([row.validateMs,row.queueMs,row.ackMs,row.mediaMs],[0,6.5,300,10])
+  assert.equal(invalid.validateMs,undefined)
+  assert.equal(invalid.queueMs,undefined)
+  assert.deepEqual(logger.recent('123abc456def'),[row])
+  assert.doesNotMatch(JSON.stringify(logger.recent()),/保密|123abc456def/)
+  await logger.close()
+})
+
 async function tempHome(t) {
   const home = await mkdtemp(join(tmpdir(), 'coach-log-'))
   t.after(() => rm(home, { recursive: true, force: true }))

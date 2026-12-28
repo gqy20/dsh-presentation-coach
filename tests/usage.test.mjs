@@ -1,11 +1,25 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {build} from 'esbuild'
-import {access,readFile} from 'node:fs/promises'
-import {homedir} from 'node:os'
+import {access,readFile,mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises'
+import {homedir,tmpdir} from 'node:os'
 import {join} from 'node:path'
 const bundle=await build({entryPoints:['src/workspace/usage.ts'],bundle:true,format:'esm',platform:'node',write:false})
 const {readUsage,usageFromTimeline}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64'))
+
+test('构建比较只汇总同项目、同页数、同模式的成功样本，忽略破损日志和原始字段',async t=>{
+  const source=await build({entryPoints:['src/workspace/performance-history.ts'],bundle:true,format:'esm',platform:'node',write:false})
+  const {performanceHistory}=await import('data:text/javascript;base64,'+Buffer.from(source.outputFiles[0].text).toString('base64'))
+  const home=await mkdtemp(join(tmpdir(),'coach-history-'))
+  t.after(()=>rm(home,{recursive:true,force:true}))
+  const dir=join(home,'talk-lab','performance')
+  await mkdir(dir,{recursive:true})
+  const record=(data)=>JSON.stringify({projectHash:'123abc456def',operation:'save',durationMs:100,pages:27,build:'ccccccc',success:true,notes:'保密',...data})
+  await writeFile(join(dir,'perf-2026-12-01.1.jsonl'),[record({build:'aaaaaaa'}),record({build:'aaaaaaa',durationMs:102})].join('\n'))
+  await writeFile(join(dir,'perf-2026-12-01.jsonl'),[record({build:'bbbbbbb',durationMs:55}),record({pages:20}),record({cacheHit:true}),record({success:false}),record({projectHash:'222abc456def'}),'bad'].join('\n'))
+  const history=await performanceHistory(home)
+  assert.deepEqual(history,[{operation:'save',pages:27,mode:'普通',versions:[{build:'bbbbbbb',count:1,medianMs:55},{build:'aaaaaaa',count:2,medianMs:101}]}])
+})
 
 const timeline={
   current:{total:18432}, humanInputs:2, toolCalls:8,

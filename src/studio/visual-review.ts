@@ -1,8 +1,10 @@
 import type {Element} from './geometry'
+import {decodedImage} from './decoded-image'
 import type {Sheet} from './layout'
 import type {Deck} from './model'
 import {spanWidth} from './measure'
 import type {Finding} from './quality'
+import {visualAudit,type AuditCue} from './visual-audit'
 
 type Picture=Extract<Element,{kind:'image'}>
 type Text=Extract<Element,{kind:'text'}>
@@ -128,9 +130,7 @@ export function inspectVisual(page:number,items:Element[],pixels:Pixels=new Map(
 // Decode only intersecting local raster images, one at a time. Retain at most
 // a 320×180 sample per placement and never return image bytes in findings.
 async function samplePicture(n:Picture){
-  const image=new Image()
-  image.src=n.data
-  await image.decode()
+  const image=await decodedImage(n.data)
   const canvas=document.createElement('canvas')
   const w=canvas.width=Math.max(1,Math.min(320,Math.ceil(n.w/4)))
   const h=canvas.height=Math.max(1,Math.min(180,Math.ceil(n.h/4)))
@@ -160,7 +160,7 @@ export async function reviewPixels(page:number,sheet:Sheet){
   sheet.findings=[...inspectVisual(page,sheet.items,pixels),...sheet.findings.filter(item=>!codes.has(item.code))]
 }
 
-export type VisualIssue={page:number;code:'LOW_CONTRAST'|'DENSE_TEXT'|'REPEATED_LAYOUT'|'DENSITY_SPIKE';level:'warning'|'suggestion';message:string;element?:string}
+export type VisualIssue=AuditCue|{page:number;code:'LOW_CONTRAST'|'DENSE_TEXT'|'REPEATED_LAYOUT'|'DENSITY_SPIKE';level:'warning'|'suggestion';message:string;element?:string}
 const special=new Set(['paper-cover','paper-header','figure-only','defense-cover','defense-section','defense-agenda','defense-closing','agenda','divider','closing','poster'])
 const ancillary=new Set(['title','subtitle','footer','source','caption','pageNumber','eyebrow'])
 type Frame={page:number;signature:string;density:number;lines:number}
@@ -186,8 +186,8 @@ function frame(page:number,sheet:Sheet):Frame{
   return {page,signature:anchors.sort().join('|'),density:area/(1280*720),lines}
 }
 
-export function visualReview(deck:Deck,sheets:Sheet[],numbers?:number[]):VisualIssue[]{
-  const result:VisualIssue[]=[]
+export function visualReview(deck:Deck,sheets:Sheet[],numbers?:number[],cues=visualAudit(deck,sheets,numbers).cues):VisualIssue[]{
+  const result:VisualIssue[]=[...cues]
   let a:Frame|undefined,b:Frame|undefined,repeat=0
   for(const [index,sheet] of sheets.entries()){
     const page=numbers?.[index]??index+1,p=deck.pages[page-1]

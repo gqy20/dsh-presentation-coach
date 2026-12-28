@@ -75,6 +75,7 @@ export function createLogger({
   }
 
   const recent = []
+  const sessionTags = new WeakMap()
   function fileFor(date = now()) {
     return join(dir(), `${performance?'perf':'host'}-${dateKey(date)}.jsonl`)
   }
@@ -164,6 +165,10 @@ export function createLogger({
     recent.unshift({
       at: entry.at, level: entry.level, category: entry.category,
       operation: performance ? entry.operation : undefined,
+      ...(category==='studio'&&{
+        tool:['batch','create','preview','audit','elements','export','read','status','edit','propose'].includes(entry.action)?entry.action:undefined,
+        ...Object.fromEntries(['validateMs','mediaMs','queueMs','ackMs'].filter(k=>Number.isFinite(entry[k])&&entry[k]>=0).map(k=>[k,entry[k]]))
+      }),
       ...(category==='sync'&&{
         stage:typeof entry.stage==='string'&&/^[a-z-]{1,32}$/.test(entry.stage)?entry.stage:undefined,
         method:['GET','PUT','PROPFIND','MKCOL'].includes(entry.method)?entry.method:undefined,
@@ -179,6 +184,7 @@ export function createLogger({
       code: typeof entry.code==='string' && /^[A-Z][A-Z0-9_]{1,47}$/.test(entry.code) ? entry.code : undefined,
       page: Number.isInteger(entry.page) ? entry.page : undefined,
     })
+    if (category==='studio'&&typeof entry.session==='string'&&/^[a-f0-9]{12}$/.test(entry.session)) sessionTags.set(recent[0],entry.session)
     if (recent.length > 120) recent.pop()
     if (!home()) return
     const line = JSON.stringify(entry) + '\n'
@@ -212,7 +218,7 @@ export function createLogger({
       flush: () => queue,
       path: () => home() ? fileFor() : undefined,
       level: () => level,
-      recent: () => recent.slice(),
+      recent: session => session ? recent.filter(row=>sessionTags.get(row)===session) : recent.slice(),
     }
   }
 

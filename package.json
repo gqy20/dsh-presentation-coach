@@ -52,7 +52,7 @@
     "check": "pnpm run prompts:check && pnpm run typecheck && pnpm test",
     "check:examples": "pnpm run build && node scripts/check-examples.mjs",
     "check:desktop": "pnpm run build && node scripts/check-desktop.mjs",
-    "test:browser": "pnpm run build:client && node tests/projects-browser.mjs && node tests/examples-browser.mjs && node tests/editor-browser.mjs && node tests/canvas-editor-browser.mjs && node tests/consistency-browser.mjs && node tests/gallery-browser.mjs && node tests/link-browser.mjs && node tests/continuous-browser.mjs && node tests/rehearsal-browser.mjs && node tests/stability-browser.mjs && pnpm run test:recordings",
+    "test:browser": "pnpm run build:client && node tests/projects-browser.mjs && node tests/examples-browser.mjs && node tests/editor-browser.mjs && node tests/sections-browser.mjs && node tests/canvas-editor-browser.mjs && node tests/consistency-browser.mjs && node tests/gallery-browser.mjs && node tests/link-browser.mjs && node tests/continuous-browser.mjs && node tests/rehearsal-browser.mjs && node tests/stability-browser.mjs && pnpm run test:recordings",
     "test:recordings": "node tests/recordings-browser.mjs",
     "test:live": "node scripts/check-live.mjs",
     "test:live:report": "node scripts/live-report.mjs",

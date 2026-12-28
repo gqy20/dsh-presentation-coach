@@ -2,6 +2,7 @@ import { useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore 
 import type {Reference} from './elements'
 import { Icon } from './Tools'
 import { api } from '../workspace/transport'
+import {listenCommands} from './command-notices'
 import type { Selection,Suggestion } from './agent'
 import type {LinkControl} from './Scope'
 
@@ -147,7 +148,7 @@ export function useConversation(session:Session|undefined, target:Selection,disa
       revision=selection.revision
       const range=selection.scope==='all'?'整份项目 · '+selection.total+' 页':selection.scope==='selected'?
         '选定 '+selection.snapshots?.length+' 页':selection.section+' · 第 '+(selection.index+1)+' 页'
-      const text='PPT · '+range+' · '+(selection.readOnly?'仅查看':selection.autoApply?'自动应用':'先确认')
+      const text='PPT · '+range+(selection.readOnly?' · 仅查看':selection.autoApply?'':' · 先确认')
       // Navigation changes the host target, but not a project/selection badge.
       const stable=label&&hints.get(id)===label&&label.text===text&&
         label.quotes?.references===quoteRef.current?.references
@@ -171,13 +172,13 @@ export function useConversation(session:Session|undefined, target:Selection,disa
       paused=disabled
       sync()
     }
-    let ticks=0
-    const timer=setInterval(()=>{
-      if(disposed||!owned||paused||hidden||polling||connecting||(!running.current && ++ticks%5!==0))return
+    const canPoll=()=>!disposed&&owned&&!paused&&!hidden&&!polling&&!connecting
+    const receive=async()=>{
+      if(!canPoll())return
       if(!label){sync();return}
       polling=true
       const current=serial
-      void send(id,{...base,cursor}).then(resp=>{
+      await send(id,{...base,cursor}).then(resp=>{
         if(disposed||serial!==current)return
         if(!resp.linked){
           clear()
@@ -191,7 +192,11 @@ export function useConversation(session:Session|undefined, target:Selection,disa
         if(label&&hints.get(id)!==label){show(id,label);status('active')}
         handle(resp)
       }).catch(()=>{if(!disposed && serial===current){clear(false);status('failed')}}).finally(()=>{polling=false})
-    },450)
+    }
+    const notices=listenCommands(id,token,()=>running.current&&!!label&&canPoll(),receive)
+    // Keep renewing the authorization lease even without pending work.
+    let ticks=0
+    const timer=setInterval(()=>{if((running.current&&!notices.listening())||++ticks%5===0)void receive()},450)
     // Duplicating a tab clones sessionStorage. Only the original tab may
     // silently resume its token; a duplicate needs a fresh explicit click.
     function claim(){
@@ -212,7 +217,7 @@ export function useConversation(session:Session|undefined, target:Selection,disa
       if(!hidden)suspend()
       release?.()
       allowed.current=false;disposed=true;push.current=undefined;disconnect.current=undefined
-      clearInterval(timer);window.removeEventListener('pagehide',hide);window.removeEventListener('pageshow',restore)
+      notices.stop();clearInterval(timer);window.removeEventListener('pagehide',hide);window.removeEventListener('pageshow',restore)
     }
   },[id,token,activated])
   useLayoutEffect(()=>push.current?.(identity,disabled),[id,token,activated,disabled,identity])

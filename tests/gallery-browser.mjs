@@ -54,7 +54,10 @@ try{
     if(process.env.COACH_SCREENSHOTS)await dialog.screenshot({path:'.build-tmp/gallery-'+width+'.png'})
   }
   await dialog.getByRole('button',{name:/有提示/}).click()
-  assert.equal(await list.count(),1)
+  assert.deepEqual(await list.evaluateAll(nodes=>nodes.map(node=>node.dataset.number)),['1','2','3'])
+  assert.equal(await list.filter({hasText:'背景色为#0C2022'}).count(),3)
+  assert.equal(await list.filter({hasText:'标题颜色为#FCFBF1'}).count(),3)
+  assert.equal(await list.filter({hasText:'相似构图'}).count(),1)
   await dialog.getByRole('button',{name:/全部/}).click()
   await list.last().scrollIntoViewIfNeeded()
   await list.last().locator('svg').waitFor()

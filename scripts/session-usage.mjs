@@ -4,6 +4,7 @@ import {join} from 'node:path'
 import {parseArgs} from 'node:util'
 import {zstdDecompressSync} from 'node:zlib'
 import {createHash} from 'node:crypto'
+import {CallAnalysis,failureCode,toolName} from '../src/workspace/call-analysis.ts'
 
 export function* events(buffer){
   let pending=Buffer.alloc(0)
@@ -24,7 +25,6 @@ export const readEvents=(buffer)=>[...events(buffer)]
 
 const counters=()=>({requests:0,input:0,cache:0,output:0,total:0,calls:0,ppt:0,errors:0,expired:0,bundleReads:0,bundleChars:0,
   repeatedBatches:0,savedBatches:0,retryBatches:0,recoveredBatches:0,createAttempts:0,savedCreates:0,postCreateCalls:0,postCreateRequests:0,postCreateTokens:0})
-const actions=new Set(['projects','examples','openProject','duplicate','capabilities','elements','audit','preview','styles','rules','templates','open','create','help','status','read','context','outline','edit','propose','batch','export'])
 function parse(value){try{return JSON.parse(value)}catch{return null}}
 
 export function analyze(buffer,id){
@@ -32,7 +32,10 @@ export function analyze(buffer,id){
   const errorsByCode={}
   const afterSave=new Map()
   let verified=false,resumed=false,missingUsage=0,pendingResumeInput=0
-  for(const {type,data,id:header,version} of events(buffer)){
+  const analysis=new CallAnalysis()
+  for(const event of events(buffer)){
+    const {type,data,id:header,version}=event
+    analysis.add(event)
     if(type==='session'){
       if(header!==id||version!==4)throw Error('会话标识或格式不符')
       verified=true
@@ -58,8 +61,7 @@ export function analyze(buffer,id){
       row.calls++
       const ppt=data.name==='ppt_studio'
       const args=ppt?parse(data.arguments):null
-      const name=ppt?'ppt.'+(actions.has(args?.action)?args.action:'other'):
-        ['read','grep','glob','cordis_inspect','pwsh','read_image'].includes(data.name)?data.name:'other'
+      const name=toolName(data.name,args?.action)
       if(!tools.has(name))tools.set(name,{calls:0,resultChars:0,errors:0})
       const tool=tools.get(name)
       tool.calls++
@@ -92,12 +94,11 @@ export function analyze(buffer,id){
       call.tool.resultChars+=text.length
       if(call.bundle)call.row.bundleChars+=text.length
       const result=call.ppt?parse(text.replace(/^Error:\s*/,'')):null
-      if(data.error||/^Error:/.test(text)||result?.code){
+      if(data.error||data.message.isError||/^Error:/.test(text)||result?.code){
         call.tool.errors++
         if(call.ppt){
           call.row.errors++
-          const code=typeof result?.code==='string'&&/^[A-Z][A-Z0-9_]{1,47}$/.test(result.code)?result.code:
-            /REF_EXPIRED|没有本轮有效的 PPT 引用/.test(text)?'REF_EXPIRED':'UNKNOWN'
+          const code=failureCode(result?.code,text)
           errorsByCode[code]=(errorsByCode[code]??0)+1
           if(code==='REF_EXPIRED')call.row.expired++
         }
@@ -113,7 +114,7 @@ export function analyze(buffer,id){
   const totals=counters()
   for(const row of turns.values())for(const key in totals)totals[key]+=row[key]
   const rate=(part,total)=>total?Number((100*part/total).toFixed(2)):null
-  return {totals,cacheHitPercent:rate(totals.cache,totals.input+totals.cache),pptErrorPercent:rate(totals.errors,totals.ppt),
+  return {timing:analysis.report(),totals,cacheHitPercent:rate(totals.cache,totals.input+totals.cache),pptErrorPercent:rate(totals.errors,totals.ppt),
     errorsByCode,recoveryPercent:rate(totals.recoveredBatches,totals.retryBatches),
     failedTurnTokens:[...turns.values()].reduce((sum,row)=>sum+(row.errors?row.total:0),0),
     resumeInput:pendingResumeInput,missingUsage,pendingTools:calls.size,tools:Object.fromEntries(tools),turns:Object.fromEntries(turns)}
@@ -137,12 +138,23 @@ if(import.meta.main){
     if(values.compare){
       const baseline=load(root,values.compare)
       report.delta=Object.fromEntries(Object.entries(report.totals).map(([key,value])=>[key,value-baseline.totals[key]]))
+      report.timingDelta=report.timing.tools.flatMap(row=>{
+        const old=baseline.timing.tools.find(tool=>tool.name===row.name)
+        if(!old)return []
+        const delta=k=>row[k].count&&old[k].count?row[k].medianMs-old[k].medianMs:null
+        return [{name:row.name,calls:row.calls-old.calls,generationMedianMs:delta('generation'),executionMedianMs:delta('execution')}]
+      })
     }
     if(values.json)console.log(JSON.stringify(report,null,2))
     else{
-      const {tools,turns,...summary}=report
+      const {tools,turns,timing,...summary}=report
       console.log('会话整体（非插件独占）；errors 仅计 PPT 错误',summary)
       console.table(tools);console.table(turns)
+      console.log('毫秒，调度从模型整条消息结束算起，同一步中的并发调用可能重叠')
+      console.table(timing.tools.map(t=>({工具:t.name,次数:t.calls,参数字符:t.chars,重复:t.repeated,重提:t.retries,生成:t.generation.totalMs,调度:t.dispatch.totalMs,执行:t.execution.totalMs,中位:t.execution.medianMs,P95:t.execution.p95Ms,最长:t.execution.maxMs})))
+      console.log('重复预览（页码、次数）',timing.repeatedPreviews)
+      console.log('批改重复输出预览修改参数次数',timing.previewReplays)
+      console.table(timing.slowGeneration);console.table(timing.slowExecution)
     }
   }catch{
     console.error('无法分析：请检查 session-UUID、DSH_HOME、Node 24 和 v4 日志是否完整。')

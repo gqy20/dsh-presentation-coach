@@ -1,6 +1,7 @@
 import {useLayoutEffect,useRef,useState} from 'react'
 import {pageRange,type Scope} from './batch'
 import type {Deck} from './model'
+import {Icon} from './Tools'
 import {restoreLink,storeLink,type Grant} from './link-state'
 
 export type {Grant}
@@ -55,7 +56,9 @@ export function ScopePicker({draft,grant,change,autoApply,onAuto}:{draft:Deck;gr
       {grant.scope==='selected'&&<option value="choose">调整页码…</option>}
       <option value="all">整份项目</option>
     </select>
-    <select aria-label="AI 修改方式" title="仅查看可分析页面，确认后修改需手动接受，自动应用会保留改前版本"
+    <span className="draft-mode" data-auto={!!autoApply&&!grant.readOnly}>
+    <Icon name="edit"/>
+    <select aria-label="AI 修改方式" title={grant.readOnly?'仅查看，可分析和预览':autoApply?'直接保存修改，可撤销':'确认后保存修改'}
       value={grant.readOnly?'view':autoApply?'auto':'confirm'} onChange={e=>{
         const mode=e.target.value
         if(mode!=='view'&&onAuto)onAuto(mode==='auto')
@@ -63,8 +66,9 @@ export function ScopePicker({draft,grant,change,autoApply,onAuto}:{draft:Deck;gr
       }}>
       <option value="view">仅查看</option>
       {(onAuto||!autoApply)&&<option value="confirm">先确认</option>}
-      {(onAuto||autoApply)&&<option value="auto">自动应用</option>}
+      {(onAuto||autoApply)&&<option value="auto">直接保存</option>}
     </select>
+    </span>
     {choosing&&<div className="draft-range" role="group" aria-label="选择页码">
       <input autoFocus aria-label="授权页码" placeholder="例如 1,3,5-12" value={value}
         onChange={event=>setValue(event.target.value)} onKeyDown={event=>{

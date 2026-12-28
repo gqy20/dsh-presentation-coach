@@ -18,6 +18,7 @@ import {assetUsage,cleanAssets,read} from './storage'
 import {api} from './transport'
 import {Feedback,useConfirmation} from './progress'
 import {promptMeta} from './definitions'
+import {CallPanel,type TraceRow} from './CallPanel'
 
 export type ProjectControls={
   draft?:Deck
@@ -244,17 +245,19 @@ export function StorageSettings({clearCache,disabled}:ProjectControls){
   </section>
 }
 
-type EventRow={stage?:string;http?:number;uploaded?:number;downloaded?:number;reused?:number;conflicts?:number;at:string;level:string;category:string;action?:string;operation?:string;durationMs?:number;success?:boolean;requestId?:string;traceId?:string;code?:string;page?:number}
+type EventRow=TraceRow&{stage?:string;http?:number;uploaded?:number;downloaded?:number;reused?:number;conflicts?:number;level:string;category:string;success?:boolean;requestId?:string;code?:string;page?:number}
 type Snapshot={level:string;events:EventRow[];metrics:EventRow[];platform:string;arch?:string;node:string}
 const platforms:Record<string,string>={win32:'Windows',darwin:'macOS',linux:'Linux'}
 const levels:Record<string,string>={info:'信息',warn:'警告',error:'错误',debug:'调试'}
 const views={
+  calls:['AI 调用','暂无调用'],
   perf:['性能记录','暂无性能记录'],
   host:['运行日志','暂无运行日志'],
   sync:['云端同步','本次运行暂无同步记录'],
   feedback:['反馈记录','近期暂无反馈'],
 } as const
 const names:Record<string,string>={recorded:'已记录',rejected:'已拒绝','rate limited':'已限流',started:'启动',stopped:'停止',completed:'完成',failed:'失败',ready:'就绪',finished:'结束',forbidden:'禁止访问',import:'导入',preview:'预览',save:'保存',batch:'批量修改',layout:'排版',formula:'公式',
+  media:'媒体解码','batch.layout':'布局检查','batch.snapshot':'版本快照','batch.formula':'公式校验','batch.persist':'保存状态更新','batch.sync':'目录同步','batch.update':'撤销记录与页面跟随',
   studio:'制作','tool completed':'操作完成','request failed':'请求失败','creation acknowledged':'项目已创建','export acknowledged':'导出已确认','batch acknowledged':'批改已确认',
   'candidate submitted':'已提交修改','turn linked':'已关联会话','tool rejected':'操作被拒绝','tool failed':'操作失败',
   'context read':'已读取上下文','pre-step skipped':'已跳过预处理','selection image unavailable':'选区图像不可用',focus:'更新关联范围',
@@ -272,7 +275,7 @@ function fontReport(){
   return absent.length?'可能缺少 '+absent.join('、')+'。换机后请核对换行与表格。':'常用字体均可用'
 }
 
-export function Diagnostics({about}:{about:boolean}){
+export function Diagnostics({about,sessionId}:{about:boolean;sessionId?:string}){
   const [fonts]=useState(fontReport)
   const [snapshot,setSnapshot]=useState<Snapshot>()
   const [failed,setFailed]=useState(false)
@@ -321,7 +324,8 @@ export function Diagnostics({about}:{about:boolean}){
         </button>
       </div>
       {filter==='sync'&&<label className="coach-setting-row">同步 ID<input placeholder="输入开头几位" value={trace} onChange={e=>findTrace(e.target.value)}/></label>}
-      {!failed&&<div className="coach-log-content" aria-busy={loading}>
+      {!failed&&filter==='calls'&&<CallPanel key={`${sessionId}-${refresh}`} sessionId={sessionId} names={names} events={snapshot?.events??[]} metrics={snapshot?.metrics??[]}/>}
+      {!failed&&filter!=='calls'&&<div className="coach-log-content" aria-busy={loading}>
         {rows?.length?<>
           <div className="coach-log-meta" role="status" title={snapshot&&`日志级别：${levels[snapshot.level]??snapshot.level}`}>本次运行 · 最近 {rows.length} 条<button type="button" disabled={loading} onClick={copyDiagnostics}>{copyState||'复制诊断'}</button></div>
           <ul>{rows.map((row,index)=>{
