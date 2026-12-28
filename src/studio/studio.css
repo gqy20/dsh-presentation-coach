@@ -452,7 +452,7 @@
     .draft-native .draft-toolbar {flex-wrap:wrap;padding:6px;gap:3px}
     .draft-native .draft-toolbar>.draft-actions {margin-left:auto;gap:1px}
     .draft-native .draft-toolbar .draft-name {min-width:40px;font-size:14px;padding-inline:1px}
-    .draft-native .draft-toolbar .draft-state:empty {display:none}
+    .draft-native .draft-toolbar .draft-state:empty {width:2px}
     .draft-native .draft-toolbar .draft-binding {padding-inline:4px}
     .draft-native .draft-toolbar :is(.draft-file>button,button.draft-export,button.draft-settings) {width:28px}
     .draft-actions .draft-icon,.draft-turn .draft-icon {width:26px}
