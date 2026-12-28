@@ -1,0 +1,33 @@
+.coach-settings-modal .coach-pref-group {
+  margin-top:8px;border-top:1px solid #e4ebe7;font-size:13px;
+}
+.coach-pref-group>summary {
+  cursor:pointer;line-height:1.5;padding:10px 2px;font-weight:600;color:#285944;
+}
+.coach-pref-group>summary:hover {color:#143e30;text-decoration:underline;text-underline-offset:3px}
+.coach-settings-modal .coach-rule-tabs.coach-common-rules {margin-bottom:6px}
+.coach-settings-modal .coach-ai-mode {border-bottom:1px solid #e4ebe7;padding-bottom:8px;margin-bottom:8px}
+.coach-ai-mode legend {font-weight:600;margin-bottom:6px}
+.coach-ai-mode label {display:flex;align-items:center;gap:10px;cursor:pointer;padding:7px;border-radius:8px}
+.coach-ai-mode label:hover {background:#f3f6f5}
+.coach-ai-mode label:has(:checked) {background:#e6f3ec;color:#164c41}
+.coach-ai-mode label:has(:disabled) {cursor:default;color:#617069}
+.coach-ai-mode small {display:block;color:#50635a;font-size:12px}
+.coach-settings-modal .coach-ai-mode input {margin:0;accent-color:#217357;width:16px;height:16px}
+.coach-storage .coach-sync-group,.coach-storage .storage-head:not(:first-child) {margin-top:16px;padding-top:12px;border-top:1px solid #e4ebe7}
+.coach-settings-modal .coach-settings-close {width:32px;height:32px}
+.coach-settings-modal summary:focus-visible,.project-browser :is(button,input):focus-visible {outline:2px solid #287355;outline-offset:2px}
+.project-browser input.coach-project-query {box-sizing:border-box;width:100%;min-width:0;height:36px;padding:6px 10px;margin:0 0 16px;color:#24312c;background:#f2f5f4;font:inherit;border:0;border-radius:8px}
+.project-browser input.coach-project-query::placeholder {color:#546960}
+.project-browser .home-projects .example-actions .project-action {width:32px;height:32px;position:relative}
+.project-browser .home-projects .project-action[aria-pressed=true] {color:#17523e;background:#dceee5}
+.project-browser .project-action:focus-visible::after {content:attr(aria-label);position:absolute;bottom:calc(100% + 5px);padding:3px 6px;white-space:nowrap;color:white;background:#24312c;border-radius:5px;font-size:12px}
+@media (hover:hover) and (pointer:fine) and (forced-colors:none) {
+  @container projects (width >= 500px) {
+    .project-browser .home-projects article {position:relative}
+    .project-browser .home-projects .example-actions {position:absolute;top:6px;right:6px;padding:2px;gap:3px;border-radius:9px}
+    .project-browser .home-projects article:is(:hover,:focus-within) .example-actions {background:white;box-shadow:0 2px 8px #193c3133}
+    .project-browser .home-projects article:not(:hover,:focus-within) .project-action:not([aria-pressed=true]) {opacity:0;pointer-events:none}
+    .project-browser .project-action:focus-visible::after {top:calc(100% + 5px);bottom:auto}
+  }
+}

@@ -1,0 +1,30 @@
+.coach-calls {line-height:1.7;overflow-wrap:anywhere;container-type:inline-size;--generate:#207557;--execute:#546ea9}
+.coach-calls small,.coach-session-usage dt {color:#586960;font-size:12px}
+.coach-session-usage {padding:8px 0 14px;border-bottom:1px solid #dce8e1}
+.coach-calls .coach-session-usage dl,.coach-call-totals {display:flex;flex-wrap:wrap;gap:6px 20px;align-items:baseline;margin:6px 0 0}
+.coach-calls .coach-session-usage dl :is(dt,dd) {padding:0}
+.coach-calls .coach-session-usage dd {margin:0;font-weight:600;color:inherit}
+@container (max-width:365px) {
+  .coach-calls .coach-session-usage dl {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+.coach-call-totals {margin:15px 0 8px}
+.coach-call-totals span::before {content:'';display:inline-block;background:var(--generate);width:10px;height:8px;margin-right:5px;border-radius:2px}
+.coach-call-totals span+span::before,.coach-call-bar i+i {background:var(--execute)}
+.coach-calls summary,.coach-build-info summary {cursor:pointer;padding:6px 0;line-height:1.6}
+.coach-calls summary:hover,.coach-build-info summary:hover {background:#f2f6f4}
+.coach-calls summary:focus-visible,.coach-build-info summary:focus-visible {outline:2px solid #207557;outline-offset:-2px}
+.coach-calls details details {padding-inline-start:12px}
+.coach-call-tool summary {display:grid;grid-template-columns:10px 8em minmax(0,1fr) 8em;align-items:center;gap:8px}
+.coach-call-tool summary::-webkit-details-marker {display:none}
+.coach-call-tool summary::before {content:'';width:6px;height:6px;border:solid #586960;border-width:1.5px 1.5px 0 0;transform:rotate(45deg)}
+.coach-call-tool[open] summary::before {transform:rotate(135deg)}
+.coach-call-tool summary b {font-weight:500;text-align:right}
+.coach-call-tool>div {padding-inline-start:18px;color:#45554e;font-size:12px}
+.coach-call-tool>div:last-child {padding-bottom:8px}
+.coach-call-bar {display:flex;height:8px;background:#edf2ef;border-radius:2px;overflow:hidden}
+.coach-call-bar i {background:var(--generate)}
+@container (max-width:340px) {
+  .coach-call-tool summary {grid-template-columns:10px 1fr auto;row-gap:3px}
+  .coach-call-bar {grid-column:2/-1;grid-row:2}
+  .coach-call-totals strong {width:100%}
+}

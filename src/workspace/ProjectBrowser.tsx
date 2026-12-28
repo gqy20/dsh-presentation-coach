@@ -38,7 +38,7 @@ function ProjectCard({item,pinned,pin,open,disabled,action}:{
     </button>
     <button className="project-name" disabled={disabled} onClick={()=>open(item.id)}>
       <strong title={name}>{name}</strong>
-      <small>{pinned?'已置顶 · ':''}{cover&&cover.pages.length+' 页 · '}{compactDate(item.date)}</small>
+      <small>{cover&&cover.pages.length+' 页 · '}<time title={'最近保存 · '+new Date(item.date).toLocaleString('zh-CN',{hour12:false})}>{compactDate(item.date)}</time></small>
     </button>
     <div className="example-actions" aria-label="项目操作">
       <button className="project-action" aria-label="放映" title="放映" disabled={disabled} onClick={()=>action(false)}><Icon name="play"/></button>
@@ -51,13 +51,15 @@ function ProjectCard({item,pinned,pin,open,disabled,action}:{
 
 export function ProjectBrowser({list,edit,loading}:{list:Entry[];edit:Open;loading:boolean}){
   const [tab,setTab]=useState('最近项目')
+  const [query,search]=useState('')
   const [pins,setPins]=useState(pinnedIds)
   const [show,present]=useState<Deck>()
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
   const disabled=busy||loading
   const ordered=[...list].sort((a,b)=>Number(pins.has(b.id))-Number(pins.has(a.id))||b.date-a.date)
-  const visible=tab==='最近项目'?ordered.slice(0,6):ordered
+  const term=query.trim().toLocaleLowerCase()
+  const visible=tab==='最近项目'?ordered.slice(0,6):ordered.filter(item=>(item.name||'未命名项目').toLocaleLowerCase().includes(term))
   function pin(id:string){
     const next=new Set(pins)
     if(!next.delete(id))next.add(id)
@@ -79,6 +81,8 @@ export function ProjectBrowser({list,edit,loading}:{list:Entry[];edit:Open;loadi
         disabled={disabled} onClick={()=>{setTab(name);setError('')}}>{name}</button>)}
     </div>
     {error&&<p role="alert">{error}</p>}
+    {tab==='全部项目'&&list.length>0&&<input type="search" className="coach-project-query" aria-label="搜索项目" placeholder="搜索项目" value={query} onChange={event=>search(event.currentTarget.value)}/>}
+    {tab==='全部项目'&&list.length>0&&!visible.length&&<p role="status">没有匹配的项目</p>}
     {tab==='演示案例'?<Examples edit={edit} loading={disabled}/>:list.length?
       <div className="home-projects draft-recent" role="group" aria-label="本机项目">
         {visible.map(item=><ProjectCard key={item.id} item={item} pinned={pins.has(item.id)}

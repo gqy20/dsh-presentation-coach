@@ -1,6 +1,7 @@
 export type UsageResponse={
   available:boolean;input?:number;cacheRead?:number;output?:number;total?:number;
   toolCalls?:number;cost?:number;currency?:string;model?:string;updatedAt?:number;reason?:string
+  reported?:number;requests?:number
 }
 
 type Timeline={
@@ -39,4 +40,40 @@ export function readUsage(service:unknown,sessionId:string,updatedAt=Date.now())
     return {available:false,reason:'宿主未提供 dsh-context 用量服务'}
   const state=(service as {stateOf:(name:'contextTimeline',sessionId:string)=>unknown}).stateOf('contextTimeline',sessionId)
   return usageFromTimeline(state,updatedAt)
+}
+
+type UsageEvent={type:string;data?:unknown}
+const count=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0
+
+export function usageFromEvents(events:readonly UsageEvent[],updatedAt=Date.now()):UsageResponse{
+  let input=0,output=0,cacheRead=0,toolCalls=0,requests=0,reported=0,hasCache=false
+  for(const event of events){
+    if(event.type==='tool/call')toolCalls++
+    if(event.type!=='assistant/message')continue
+    requests++
+    const usage=(event.data as {usage?:Record<string,unknown>}|undefined)?.usage
+    if(!usage)continue
+    const {inputTokens,outputTokens,cacheReadTokens:read=0,cacheWriteTokens:write=0}=usage
+    if(!count(inputTokens)||!count(outputTokens)||!count(read)||!count(write))continue
+    // DSH records cache hits separately. Match the timeline's inclusive prompt count.
+    input+=inputTokens+read+write
+    output+=outputTokens
+    cacheRead+=read
+    hasCache ||= usage.cacheReadTokens!==undefined
+    reported++
+  }
+  if(!reported)return {available:false,toolCalls,reason:requests?'当前模型未提供用量':'暂无统计'}
+  return {available:true,input,output,cacheRead:hasCache?cacheRead:undefined,toolCalls,reported,requests,updatedAt}
+}
+
+export function sessionUsage(service:unknown,sessionId:string,events?:readonly UsageEvent[],updatedAt=Date.now()):UsageResponse{
+  let projected:UsageResponse|undefined
+  try{projected=readUsage(service,sessionId,updatedAt)}catch{/* Optional projection may be offline. */}
+  if(projected?.available&&count(projected.input)&&count(projected.output))return projected
+  if(events){
+    const usage=usageFromEvents(events,updatedAt)
+    if(usage.available&&projected?.available)return {...projected,...usage}
+    if(usage.available||!projected?.available)return usage
+  }
+  return projected?.available?projected:{available:false,reason:'用量服务暂不可用'}
 }

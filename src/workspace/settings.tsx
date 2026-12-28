@@ -55,7 +55,8 @@ function SessionToggle({label,hint,checked,change}:{label:string;hint:string;che
   </label>
 }
 
-const definitions={session:'本场规则',question:'现场分析',research:'深入研读',hooks:'事件钩子',evidence:'引文核对',project:'开发约定'}
+const definitions={session:'本场规则',question:'现场分析',research:'深入研读',evidence:'引文核对',hooks:'事件钩子',project:'开发约定'}
+const advanced=(id:string)=>id==='hooks'||id==='project'
 export type SettingsPage = DefinitionId | typeof pages[number]['id']
 export type SettingsProps = {
   sessionId?:string
@@ -79,9 +80,28 @@ export type SettingsProps = {
   onPlay: () => void
 }
 
+function AgentPreferences({agent,project}:{agent:NonNullable<SettingsProps['agent']>;project:ProjectControls}){
+  const current=project.readOnly?'view':agent.autoApply?'auto':'confirm'
+  return <section className="coach-def-body">
+    <fieldset className="coach-ai-mode"><legend>AI 修改方式</legend>
+      {!project.onReadOnly&&<small>打开制作项目后可设置仅查看。</small>}
+      {([['view','仅查看','可分析和预览，不能改稿'],['confirm','先确认','确认后保存修改'],['auto','直接保存','授权范围内直接保存，可撤销']] as const).map(([mode,label,hint])=>
+        <label key={mode}><input type="radio" name="coach-ai-mode" aria-label={label} aria-description={hint}
+          checked={mode===current} disabled={mode==='view'&&!project.onReadOnly} onChange={()=>{
+            if(mode!=='view')agent.onApply(mode==='auto')
+            project.onReadOnly?.(mode==='view')
+          }}/><span>{label}<small>{hint}</small></span></label>)}
+    </fieldset>
+    <SessionToggle label="允许反馈" hint="仅记录到本机" checked={agent.feedback} change={agent.onFeedback}/>
+    <small>仅对当前会话生效</small>
+  </section>
+}
+
 export function CoachSettings(props: SettingsProps) {
   const active=props.definition&&Object.hasOwn(definitions,props.definition)?'session':props.definition
   const heading=pages.find(page=>page.id===active)!.label
+  const ruleTabs=(more:boolean)=>Object.entries(definitions).filter(([id])=>advanced(id)===more).map(([id,label])=>
+    <button type="button" key={id} aria-pressed={props.definition===id} onClick={()=>props.onDefinition(id as DefinitionId)}>{label}</button>)
   return <Modal headless open={props.open} onClose={props.onClose} title="演讲搭子设置" className="coach-settings-modal">
     <h2 className="coach-settings-title">演讲搭子设置</h2>
     <h3 className="coach-section-title">{heading}</h3>
@@ -101,18 +121,17 @@ export function CoachSettings(props: SettingsProps) {
     <div key={active ?? 'materials'} className="coach-settings-scroll" tabIndex={0} role="region"
       aria-label={heading}>
       {!props.open?null:props.definition==='deck'?<ProjectSettings {...props.project}/>:props.definition==='agent'?
-        props.agent?<section className="coach-def-body"><small>仅当前会话</small>
-          <SessionToggle label="自动应用" hint="授权范围内直接保存，可撤销" checked={props.agent.autoApply} change={props.agent.onApply}/>
-          <SessionToggle label="允许反馈" hint="仅记录到本机" checked={props.agent.feedback} change={props.agent.onFeedback}/>
-        </section>:<p>请在 DSH 会话右栏中设置智能体权限。</p>:
+        props.agent?<AgentPreferences agent={props.agent} project={props.project}/>:<p>请在 DSH 会话右栏中设置智能体权限。</p>:
       props.definition==='storage'?<StorageSettings {...props.project} disabled={props.locked||props.project.disabled}/>:
       props.definition==='diagnostics'||props.definition==='about'?<Diagnostics sessionId={props.sessionId} about={props.definition==='about'}/>:
       props.definition==='speech'?<SpeechSettings locked={props.locked}/>:props.definition?<>
-        <div className="coach-rule-tabs">{Object.entries(definitions).map(([id,label])=><button type="button" key={id} aria-pressed={props.definition===id} onClick={()=>props.onDefinition(id as DefinitionId)}>{label}</button>)}</div>
+        <div className="coach-rule-tabs coach-common-rules">{ruleTabs(false)}</div>
+        <details className="coach-pref-group" open={advanced(props.definition)}><summary>高级规则{advanced(props.definition)&&' · '+definitions[props.definition as DefinitionId]}</summary>
+          <div className="coach-rule-tabs">{ruleTabs(true)}</div>
+        </details>
         <DefinitionPanel id={props.definition} rules={props.rules} locked={props.locked} edit={props.onRules}/>
       </> :
       <section className="coach-def-body">
-        <p className="muted">追问和研读使用 DSH 默认模型，语音识别使用千问。</p>
         <FileRow label="参考文献" name={props.reading ? '读取中…' : props.materialName} hint="PDF、Markdown 或文本"
           accept=".pdf,.md,.txt" disabled={props.locked} onSelect={props.onMaterial}/>
         <Feedback progress={props.reading?'正在读取文献':''} error={props.materialError} dismiss={props.dismissMaterialError}/>
@@ -121,6 +140,7 @@ export function CoachSettings(props: SettingsProps) {
           {props.sample && props.canPlay && <Button aria-label="播放样音" title="播放样音" icon={<IconPlayOutlineRegular/>}
             disabled={!props.canPlay} onClick={props.onPlay}/>}
         </FileRow>
+        <details className="coach-pref-group"><summary>使用的模型</summary>追问和研读使用 DSH 默认模型，语音识别使用千问。</details>
       </section>}
     </div>
   </Modal>

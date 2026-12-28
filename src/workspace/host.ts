@@ -13,7 +13,7 @@ import { questionLimit } from './definitions'
 import WebSocket from 'ws'
 import { evaluate, validateSources } from './evidence'
 import { askWithAgent, investigate, reviewWithAgent, type Native, type Study } from './agent'
-import { readUsage } from './usage'
+import { sessionUsage } from './usage'
 import {sessionAnalysis} from './call-analysis'
 import {performanceHistory} from './performance-history'
 
@@ -296,15 +296,17 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
       if(op==='usage'||op==='call-analysis'){
         const raw=JSON.parse((await body(req,32*1024)).toString())
         const sessionId=typeof raw?.sessionId==='string'&&/^(?:session-)?[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(raw.sessionId)?raw.sessionId:undefined
+        const agent=(sessionId?ctx.agents?.get?.(sessionId):undefined) as {id?:string;session?:{id:string;ownEvents?:()=>Parameters<typeof sessionAnalysis>[0]}}|undefined
+        const session=agent?.session
+        const own=session&&session.id===sessionId&&(!agent?.id||agent.id===sessionId)?session.ownEvents?.():undefined
+        const events=own&&!Array.isArray(own)?Array.from(own):own
+        const usage=sessionId?sessionUsage(projections,sessionId,events):{available:false,reason:'缺少 DSH 会话标识'}
         if(op==='call-analysis'){
-          const agent=(sessionId?ctx.agents?.get?.(sessionId):undefined) as {id?:string;session?:{id:string;ownEvents?:()=>Parameters<typeof sessionAnalysis>[0]}}|undefined
-          const session=agent?.session
           const traces=sessionId?log.recent?.(sessionTag(sessionId)) as Parameters<typeof sessionAnalysis>[1]:undefined
-          const analysis=session&&session.id===sessionId&&(!agent?.id||agent.id===sessionId)&&session.ownEvents?sessionAnalysis(session.ownEvents(),traces):undefined
-          json({analysis,history:await performanceHistory().catch(()=>[])});return
+          const analysis=events?sessionAnalysis(events,traces):undefined
+          json({analysis,usage,history:await performanceHistory().catch(()=>[])});return
         }
-        if(!sessionId){json({available:false,reason:'缺少 DSH 会话标识'});return}
-        json(readUsage(projections,sessionId))
+        json(usage)
         return
       }
       if(op==='cloud'){

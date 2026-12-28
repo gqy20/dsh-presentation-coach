@@ -5,7 +5,7 @@ import {access,readFile,mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises'
 import {homedir,tmpdir} from 'node:os'
 import {join} from 'node:path'
 const bundle=await build({entryPoints:['src/workspace/usage.ts'],bundle:true,format:'esm',platform:'node',write:false})
-const {readUsage,usageFromTimeline}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64'))
+const {readUsage,usageFromTimeline,sessionUsage}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64'))
 
 test('构建比较只汇总同项目、同页数、同模式的成功样本，忽略破损日志和原始字段',async t=>{
   const source=await build({entryPoints:['src/workspace/performance-history.ts'],bundle:true,format:'esm',platform:'node',write:false})
@@ -60,6 +60,23 @@ test('正式 sessionProjections.stateOf 读取当前会话并拒绝旧 get 兼�
 test('宿主缺少 dsh-context 或会话数据时返回可解释状态',()=>{
   assert.deepEqual(readUsage(undefined,'session'),{available:false,reason:'宿主未提供 dsh-context 用量服务'})
   assert.deepEqual(readUsage({stateOf:()=>undefined},'session'),{available:false,reason:'暂无用量数据'})
+})
+
+test('原生会话用量包含缓存和其他工具，缺失样本不推算费用和当前上下文',()=>{
+  const message=usage=>({type:'assistant/message',data:{usage,message:'private'}})
+  const events=[message({inputTokens:20,outputTokens:10,cacheReadTokens:800,cacheWriteTokens:30,totalTokens:860}),
+    message({inputTokens:1,outputTokens:2}),message(),message({inputTokens:-1,outputTokens:0}),
+    {type:'tool/call',data:{name:'bash'}},{type:'tool/call',data:{name:'ppt_studio'}}]
+  for(const service of [undefined,{stateOf:()=>undefined},{stateOf:()=>{throw Error('private')}}]){
+    assert.deepEqual(sessionUsage(service,'session',events,123),{available:true,input:851,output:12,cacheRead:800,toolCalls:2,reported:2,requests:4,updatedAt:123})
+  }
+  assert.deepEqual(sessionUsage({stateOf:()=>timeline},'session',events,123),usageFromTimeline(timeline,123))
+})
+
+test('区分统计服务不可用、空会话和模型未提供用量',()=>{
+  assert.equal(sessionUsage(undefined,'session').reason,'用量服务暂不可用')
+  assert.equal(sessionUsage(undefined,'session',[]).reason,'暂无统计')
+  assert.equal(sessionUsage(undefined,'session',[{type:'assistant/message'}]).reason,'当前模型未提供用量')
 })
 
 test('本机 DSH 安装的 dsh-context 暴露正式投影契约',async t=>{

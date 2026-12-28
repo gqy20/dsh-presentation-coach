@@ -18,9 +18,11 @@ import {assetUsage,cleanAssets,read} from './storage'
 import {api} from './transport'
 import {Feedback,useConfirmation} from './progress'
 import {promptMeta} from './definitions'
-import {CallPanel,type TraceRow} from './CallPanel'
+import {CallPanel,ms,type TraceRow} from './CallPanel'
 
 export type ProjectControls={
+  readOnly?:boolean
+  onReadOnly?:(value:boolean)=>void
   draft?:Deck
   edit?:(diff:Partial<Deck>)=>void
   openEditor?:()=>void
@@ -43,17 +45,30 @@ function CitationTemplate({design,change}:{design:Design;change:(patch:Design)=>
     <small>{error||'{author} · {journal} · {short} · {year} · {figure}'}</small>
   </>
 }
+function ResearchSettings({template,children}:{template:string;children:React.ReactNode}){
+  const key='coach:research-settings:'+template
+  const [open,setOpen]=useState(()=>{
+    const initial=['literature','progress','defense'].includes(template)
+    try{return JSON.parse(localStorage.getItem(key)??'null')??initial}catch{return initial}
+  })
+  return <details className="coach-pref-group" open={open} onToggle={event=>{
+    const next=event.currentTarget.open
+    if(next===open)return
+    setOpen(next)
+    try{localStorage.setItem(key,JSON.stringify(next))}catch{/* Keep the in-memory preference. */}
+  }}><summary>高级设置 · 科研排版与表格</summary>{children}</details>
+}
 export function ProjectSettings({draft,edit,openEditor,disabled,folder,branch,readBranch}:ProjectControls){
   const [failed,setFailed]=useState(false)
   if(!draft)return <p>请先打开制作项目。外部课件只读。</p>
   const design=draft.design??{}
+  const template=design.template??'general'
   const shape=design.bullets===false?'none':design.bulletShape??'circle'
   const change=(diff:Design)=>edit?.({design:{...design,...diff}})
   return <section className="coach-def-body">
     <div className="coach-setting-row"><strong>{draft.name}</strong><small>{draft.pages.length} 页</small></div>
     <fieldset disabled={!edit||disabled}>
-      <TemplateSettings draft={draft} edit={edit}/>
-      <h4>主题与排版</h4>
+      <TemplateSettings draft={draft} edit={edit}>
       <label className="coach-setting-row">主题<select value={draft.theme} onChange={event=>edit?.({theme:event.target.value as Deck['theme']})}>
         {Object.entries(themes).map(([id,name])=><option key={id} value={id}>{name}</option>)}
       </select></label>
@@ -66,7 +81,8 @@ export function ProjectSettings({draft,edit,openEditor,disabled,folder,branch,re
       <label className="coach-setting-row" title="单页指定的段距优先">段距<select value={draft.defaultGap??''} onChange={event=>edit?.({defaultGap:event.target.value===''?undefined:Number(event.target.value)})}>
         <option value="">跟随版式</option>{paragraphGaps.map(gap=><option key={gap} value={gap}>{gap} 磅</option>)}
       </select></label>
-      <h4>科研排版</h4>
+      </TemplateSettings>
+      <ResearchSettings key={template} template={template}>
       <label className="coach-setting-row">西文字体<select aria-label="科研西文字体" value={design.latinFont??westernFonts[0]} onChange={e=>change({latinFont:e.target.value})}>
         {westernFonts.map(font=><option key={font}>{font}</option>)}
       </select></label>
@@ -107,6 +123,7 @@ export function ProjectSettings({draft,edit,openEditor,disabled,folder,branch,re
       </select></label>)}
       {(['firstBold','headerBold','emphasis'] as const).map(key=><label key={key} className="coach-setting-row">{({firstBold:'首列加粗',headerBold:'表头加粗',emphasis:'智能体强调关键数据'})[key]}<select value={(design[key]??key!=='firstBold')?'on':'off'} onChange={e=>change({[key]:e.target.value==='on'})}><option value="on">开启</option><option value="off">关闭</option></select></label>)}
       <label className="coach-setting-row">表后间距 · {design.tableGap??48} px<input type="range" min="0" max="96" value={design.tableGap??48} onChange={e=>change({tableGap:Number(e.target.value)})}/></label>
+      </ResearchSettings>
     </fieldset>
     {!edit&&<div className="coach-setting-row">试讲版本只读{openEditor&&<Button disabled={disabled} onClick={openEditor}>返回制作</Button>}</div>}
     {folder&&<div className="coach-setting-row"><span>{folder}<small>{failed?'未找到可读的 Git 分支':branch}</small></span>
@@ -197,7 +214,7 @@ export function StorageSettings({clearCache,disabled}:ProjectControls){
   const size=(bytes:number)=>bytes<104858?Math.ceil(bytes/1024)+' KiB':(bytes/1048576).toFixed(1)+' MiB'
   return <section className="coach-def-body coach-storage">
     <div className="storage-head">
-      <label htmlFor="coach-default-root">项目目录</label>
+      <label htmlFor="coach-default-root">本机项目目录</label>
       <button type="button" disabled={unavailable} title="扫描项目与试讲记录" aria-label="扫描目录" onClick={()=>void records('scan')}><Icon name="reflow"/></button>
     </div>
     <div className="storage-path">
@@ -225,7 +242,7 @@ export function StorageSettings({clearCache,disabled}:ProjectControls){
       }}/></label>
     {output&&<small>{output}</small>}
     <CloudPanel root={original} disabled={unavailable} scope={scope}/>
-    <div className="storage-line">
+    <div className="storage-line coach-sync-group">
       <strong>试讲同步</strong>
       <div role="group" aria-label="试讲同步" className="storage-modes">
         {([['off','仅本机'],['text','复盘记录'],['audio','含录音']] as const).map(([id,label])=>
@@ -281,7 +298,7 @@ export function Diagnostics({about,sessionId}:{about:boolean;sessionId?:string})
   const [failed,setFailed]=useState(false)
   const [refresh,reload]=useState(0)
   const [loading,setLoading]=useState(true)
-  const [filter,setFilter]=useState<keyof typeof views>('perf')
+  const [filter,setFilter]=useState<keyof typeof views>(sessionId?'calls':'perf')
   const [trace,findTrace]=useState('')
   const metrics=filter==='perf'
   const [copyState,setCopyState]=useState('')
@@ -308,12 +325,14 @@ export function Diagnostics({about,sessionId}:{about:boolean;sessionId?:string})
   return <section className="coach-def-body">
     {about?<>
       <div className="coach-setting-row">PPT 演讲搭子<strong>v{renderer.version}</strong></div>
-      <div className="coach-setting-row">构建<small>{renderer.build}</small></div>
-      <div className="coach-setting-row">提示词<small title={promptMeta.hash}>v{promptMeta.version} · {promptMeta.hash.slice(0,12)}</small></div>
-      {snapshot&&<div className="coach-setting-row">宿主环境<small>{platforms[snapshot.platform]??snapshot.platform} {snapshot.arch} · Node {snapshot.node}</small></div>}
       {snapshot&&<div className="coach-setting-row">课件转换<small>{capabilities(snapshot.platform).office?'优先尝试 Windows PowerPoint，失败后用内置预览':'内置 PPTX 预览，导出图片版 PDF。旧版 PPT 请先另存为 PPTX 或 PDF。'}</small></div>}
       <div className="coach-setting-row">本机字体<small>{fonts}</small></div>
       <div className="coach-setting-row">项目地址<a href={homepage} target="_blank" rel="noreferrer">GitHub</a></div>
+      <details className="coach-build-info"><summary>技术信息</summary>
+        <div className="coach-setting-row">构建<small>{renderer.build}</small></div>
+        <div className="coach-setting-row">提示词<small title={promptMeta.hash}>v{promptMeta.version} · {promptMeta.hash.slice(0,12)}</small></div>
+        {snapshot&&<div className="coach-setting-row">宿主环境<small>{platforms[snapshot.platform]??snapshot.platform} {snapshot.arch} · Node {snapshot.node}</small></div>}
+      </details>
     </>:<>
       <div className="coach-log-tools">
         <div className="coach-rule-tabs" role="group" aria-label="诊断类型">
@@ -324,7 +343,7 @@ export function Diagnostics({about,sessionId}:{about:boolean;sessionId?:string})
         </button>
       </div>
       {filter==='sync'&&<label className="coach-setting-row">同步 ID<input placeholder="输入开头几位" value={trace} onChange={e=>findTrace(e.target.value)}/></label>}
-      {!failed&&filter==='calls'&&<CallPanel key={`${sessionId}-${refresh}`} sessionId={sessionId} names={names} events={snapshot?.events??[]} metrics={snapshot?.metrics??[]}/>}
+      {filter==='calls'&&<CallPanel key={`${sessionId}-${refresh}`} sessionId={sessionId} names={names} events={snapshot?.events??[]} metrics={snapshot?.metrics??[]}/>}
       {!failed&&filter!=='calls'&&<div className="coach-log-content" aria-busy={loading}>
         {rows?.length?<>
           <div className="coach-log-meta" role="status" title={snapshot&&`日志级别：${levels[snapshot.level]??snapshot.level}`}>本次运行 · 最近 {rows.length} 条<button type="button" disabled={loading} onClick={copyDiagnostics}>{copyState||'复制诊断'}</button></div>
@@ -339,7 +358,7 @@ export function Diagnostics({about,sessionId}:{about:boolean;sessionId?:string})
               <span>{showAction&&operation==='studio'?action:<>{names[operation]??operation}{showAction&&' · '+action}</>}{row.http&&!row.code&&' · '+row.http}
                 {row.stage&&<small> · {row.traceId?.slice(0,8)}{row.uploaded!==undefined&&' · 上传 '+row.uploaded+' 下载 '+row.downloaded+' 复用 '+row.reused}{!!row.conflicts&&' · 冲突 '+row.conflicts}</small>}
                 {row.code&&<small> · {row.page&&`第 ${row.page} 页 · `}{row.code}</small>}</span>
-              <span className="coach-log-duration">{row.durationMs!==undefined&&(row.durationMs>=1000?(row.durationMs/1000).toFixed(2)+' s':Math.round(row.durationMs)+' ms')}</span>
+              <span className="coach-log-duration">{row.durationMs!==undefined&&ms(row.durationMs)}</span>
               <span data-status={result?status:undefined}>{result}</span>
             </li>
           })}</ul>

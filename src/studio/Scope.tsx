@@ -54,7 +54,7 @@ export function ScopePicker({draft,grant,change,autoApply,onAuto}:{draft:Deck;gr
       <option value="page">当前页</option>
       <option value="selected">{grant.scope==='selected'?'已选 '+selected.length+' 页':'选定页面'}</option>
       {grant.scope==='selected'&&<option value="choose">调整页码…</option>}
-      <option value="all">整份项目</option>
+      <option value="all">整稿</option>
     </select>
     <span className="draft-mode" data-auto={!!autoApply&&!grant.readOnly}>
     <Icon name="edit"/>

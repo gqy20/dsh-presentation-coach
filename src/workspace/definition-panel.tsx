@@ -20,7 +20,7 @@ export function DefinitionPanel({id, rules, edit, locked}: {
           <li key={event}><strong>{event}</strong><span>{result}</span></li>)}
       </ol>
       <dl><dt>项目试讲</dt><dd>按版本和片号关联发言</dd>
-        <dt>会话改稿</dt><dd>只修改发送时授权的页面。自动应用默认开启，关闭后需手动确认。</dd></dl>
+        <dt>会话改稿</dt><dd>仅在授权范围内操作。选择「仅查看」时不能改稿，「先确认」需确认后保存，「直接保存」可撤销。</dd></dl>
       <TextDetail label="查看源码" title="事件钩子 · hooks.ts" text={coachHookSource}/>
     </>}
     {id === 'evidence' && <>

@@ -1,6 +1,5 @@
 import {visibleExamples,exampleDeck} from '../workspace/Examples'
 import {ProjectBrowser} from '../workspace/ProjectBrowser'
-import {UsageSummary} from './UsageSummary'
 import {ExportReview} from './ExportReview'
 import {EditorTools,type EditorTool} from './EditorTools'
 import {ConsistencyReview} from './ConsistencyReview'
@@ -319,7 +318,7 @@ export function Studio(props:Props){
         {list.filter(it=>!projectQuery.trim()||it.name.toLocaleLowerCase().includes(projectQuery.trim().toLocaleLowerCase())).map(it=>{
           const current=it.id===selected.id
           return <button key={it.id} role="option" aria-selected={current} className="draft-project-option" onClick={()=>{setProjectQuery('');void openProject(it.id)}}>
-            <span><strong>{current?selected.draft.name:it.name}</strong><small>{current?selected.draft.pages.length+' 页 · ':''}{compactDate(it.date)}</small></span>
+            <span><strong>{current?selected.draft.name:it.name}</strong><small title={'最近保存 · '+new Date(it.date).toLocaleString('zh-CN',{hour12:false})}>{current?selected.draft.pages.length+' 页 · ':''}{compactDate(it.date)}</small></span>
             {current&&<Icon name="check" size={16}/>}
           </button>
         })}
@@ -381,7 +380,7 @@ export function Studio(props:Props){
     {!creation&&(selected?<Editor list={list} key={selected.id} folder={folderLink?.id===selected.id?folderLink.directory:undefined} feedbackProps={feedback} blocked={blocked} source={connection?.id===selected.id?connection.source:undefined} detach={()=>{connect(undefined);void remove(markdownKey(selected.id)).catch(()=>setError('无法移除关联'))}} {...props} renameId={renameId} p={selected} busy={busy} run={run} back={()=>{if(!blocked.current)setSelected(undefined)}} picker={picker}
        onSaved={item=>{
          setSelected(item)
-         setList(prev=>prev.map(e=>e.id===item.id?{...e,name:item.draft.name}:e))
+         void projects().then(setList).catch(()=>setError('无法更新项目列表'))
        }}/>:
     <div className="draft-welcome" data-empty={!recent}>
       {!props.session&&<button aria-label="返回演讲" onClick={props.onClose}>‹ 返回演讲</button>}
@@ -412,7 +411,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
     if(session)return
     fields.current?.parentElement?.querySelector('.draft-pages [aria-current=page]')?.scrollIntoView({block:'nearest',inline:'nearest'})
   },[id,session])
-  const [tab,setTab]=useState<'edit'|'review'|'versions'|'usage'>(!revisionLine&&report?.studio?.project===initial.id?'review':'edit')
+  const [tab,setTab]=useState<'edit'|'review'|'versions'>(!revisionLine&&report?.studio?.project===initial.id?'review':'edit')
   const nameInput=useRef<HTMLInputElement>(null)
   const focusName=useRef(renameId===initial.id)
   useEffect(()=>{
@@ -854,7 +853,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
       openTools(undefined);go(target)
     }}/>}
     {tools&&tools!=='consistency'&&tools!=='gallery'&&!proposal&&<EditorTools mode={tools} deck={draft} id={page.id} close={()=>openTools(undefined)} go={go} commit={commitPages}/>}
-    {settings({draft,edit,disabled:busy||pendingSave||!!exporting||!!proposal||!!conflict,
+    {settings({draft,edit,readOnly:!!grant.readOnly,onReadOnly:(readOnly:boolean)=>{setSelection({deck:draft,refs:[]});setGrant({...grant,readOnly})},disabled:busy||pendingSave||!!exporting||!!proposal||!!conflict,
       clearCache:()=>cache.clear(),folder:directory.current?.root.kind==='directory'?folderName:undefined,branch,
       readBranch:async()=>showBranch(await gitHead(directory.current!.root))},p.id)}
     {!proposal&&<header className="draft-toolbar">
@@ -1090,7 +1089,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
           <button aria-pressed={tab==='edit'} onClick={()=>setTab('edit')}>编辑</button>
           <button aria-pressed={tab==='review'} onClick={()=>setTab('review')}>试讲反馈{speech.length?' · '+speech.length:''}</button>
           <button aria-pressed={tab==='versions'} onClick={()=>setTab('versions')}>版本</button>
-          <button aria-pressed={tab==='usage'} onClick={()=>setTab('usage')}>用量</button>
+
           {session&&expanded&&<button className="draft-expand" aria-label="收起编辑" title="收起编辑" aria-expanded={true} onClick={()=>expand(false)}>×</button>}
         </div>
         {tab==='edit'?<>
@@ -1280,7 +1279,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
             <strong>引文支持</strong><p>{c.text}</p><small>{c.evidence}</small>
             <button onClick={()=>propose([{...page,body:c.text,layout:'points'}],'替换正文',c.evidence)}>替换正文</button>
           </div>)}
-        </>:tab==='versions'?<>
+        </>:<>
           <div className="draft-row draft-history"><strong>版本 · {p.versions.length}</strong><Tool label="存为版本" icon="add" onClick={()=>change(checkpoint(p,'手动保存'),false)}/></div>
           {p.versions.map((v,i)=>{
             const n=Math.max(0,v.deck.pages.findIndex(s=>s.id===page.id))
@@ -1296,7 +1295,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
                 detail:'恢复整份草稿，当前版本会保留。'+(v.deck.pages[n].id!==page.id?'此版本没有当前页，以首页对照。':'')+'\n相对当前稿：'+changes(draft,v.deck).details.join('；')})} disabled={!diff.details.length}>对比</button>
             </div>
           })}
-        </>:<UsageSummary key={session?.sessionId} sessionId={session?.sessionId}/>}
+        </>}
       </div>
     </fieldset>}
     <div className="coach-feedback-anchor">

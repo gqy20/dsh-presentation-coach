@@ -6,7 +6,7 @@ import workspace from '../workspace-assets/host.cjs'
 const valid={text:'现场观察到混合信号',evidence:[{id:'P1',quote:'观察到混合信号'}]}
 const invalid={text:'其他解释已被排除',evidence:[{id:'R50',quote:'其他解释已被排除'}]}
 const study={page:1,question:'如何排除其他解释？',sources:[{id:'P1',text:'观察到混合信号'},{id:'R50',text:'其他解释已被排除'}]}
-function harness(t,drive,metrics,sessionProjections,resolve=async()=>({value:'offline'})){
+function harness(t,drive,metrics,sessionProjections,resolve=async()=>({value:'offline'}),get){
   let route, disposed=false, ids=new Set()
   const cleanup=[]
   t.after(()=>{cleanup.reverse().forEach(fn=>fn())})
@@ -15,7 +15,7 @@ function harness(t,drive,metrics,sessionProjections,resolve=async()=>({value:'of
     sessionProjections,
     webServer:{register:r=>{route=r;return ()=>{}}},
     agentDefaultModel:{currentSelection:()=>({provider:'fake',model:'offline'})},
-    agents:{create:async({setup,sessionId,signal})=>{
+    agents:{get,create:async({setup,sessionId,signal})=>{
       let tool, prompt=''
       setup({tools:{restrict:filter=>assert.deepEqual(filter,{allow:[]}), register:value=>{tool=value}}})
       return {agent:{
@@ -63,6 +63,23 @@ test('用量路由读取 dsh-context 正式 contextTimeline 投影',async t=>{
   const result=await host.request({sessionId:session},'usage')
   assert.equal(result.status,200)
   assert.deepEqual(result.body,{available:true,input:12400,cacheRead:9200,output:9100,total:18432,toolCalls:8,cost:0.0136,currency:'USD',model:'DeepSeek-V3',updatedAt:result.body.updatedAt})
+})
+test('调用分析与用量共享一次本会话读取，拒绝跨会话事件',async t=>{
+  const sessionId='session-a53ccb42-d479-4cc4-bffe-781798501abb'
+  let reads=0
+  const session={id:sessionId,ownEvents(){
+    reads++
+    return [{type:'assistant/message',data:{turn:1,step:1,usage:{inputTokens:30,cacheReadTokens:5,outputTokens:15},message:{content:[{text:'private'}]}}}]
+  }}
+  const h=harness(t,null,null,undefined,undefined,id=>({id,session}))
+  const result=await h.request({sessionId},'call-analysis')
+  assert.equal(result.status,200)
+  assert.equal(result.body.usage.input,35)
+  assert.equal(result.body.analysis.ppt,0)
+  assert.doesNotMatch(JSON.stringify(result.body),/private/)
+  session.id='unrelated'
+  assert.equal((await h.request({sessionId},'usage')).body.available,false)
+  assert.equal(reads,1)
 })
 test('原生研读限定会话、只接收已读原文、独立复核并释放会话',async t=>{
   const seen=[]
