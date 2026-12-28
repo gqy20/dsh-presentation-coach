@@ -988,7 +988,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
       </div>:
     <fieldset className="draft-grid" disabled={busy}>
       <nav className="draft-nav" aria-label="页面大纲">
-        <div className="draft-row draft-outline-head"><strong>大纲 · {draft.pages.length} 页</strong>
+        <div className="draft-row draft-outline-head"><strong>大纲</strong>
           <button className="draft-outline-add" aria-label="加页" disabled={draft.pages.length>=maxPages} onClick={()=>{insert(false);if(session)expand(true)}}><Icon name="add"/></button>
         </div>
         <div className="draft-deck-tools" role="group" aria-label="全稿工具">
@@ -998,8 +998,8 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
           <Tool label="查找替换" icon="search" disabled={lockedTools} onClick={()=>openTools('search')}/>
         </div>
         <div id="draft-outline-pages" className="draft-outline-content">
-        <PageOutline key={p.id} visible={visiblePages} onCommit={lockedTools?undefined:(pages,text)=>{
-          try{commitPages(pages,page.id,text)}catch(error){fail((error as Error).message)}
+        <PageOutline key={p.id} visible={visiblePages} onCommit={lockedTools?undefined:(pages,text,followId=page.id)=>{
+          try{commitPages(pages,followId,text)}catch(error){fail((error as Error).message)}
         }} reorder={lockedTools?undefined:(from,before)=>{
           try{
             const {pages,active}=batchPages(draft,[from],'move',before)
@@ -1013,6 +1013,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
 
       <div className="draft-main">
         <div className="draft-stage">
+          <span className="draft-outline-options"/>
         <div className="draft-paper" tabIndex={0} title="粘贴截图或拖入图片" onClick={e=>{if(!(e.target as Element).closest('audio,video'))e.currentTarget.focus({preventScroll:true})}}
           role={session?'region':undefined} aria-label={session?'幻灯片预览':undefined}
           aria-keyshortcuts={session?'ArrowLeft ArrowUp ArrowRight ArrowDown':undefined}>

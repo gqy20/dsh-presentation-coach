@@ -7,23 +7,39 @@
   }
   .draft-pages .draft-section:first-child {margin-top:0}
   .draft-section[data-drop] {box-shadow:inset 0 -3px var(--focus)}
-  .draft-pages .draft-section button,.draft-pages .draft-section-dialog button {display:flex;align-items:center;justify-content:center;padding:0 4px;gap:4px;min-height:32px;white-space:nowrap;border:0;border-radius:6px}
+  .draft-pages .draft-section button,.draft-outline-menu button {display:flex;align-items:center;justify-content:center;padding:0 4px;gap:4px;min-height:32px;white-space:nowrap;border:0;border-radius:6px}
   .draft-pages .draft-section button:first-child {flex:1;min-width:0;justify-content:start;padding-left:0;font-size:13px}
-  .draft-pages .draft-section button:last-child {width:30px;color:var(--subtle)}
+  .draft-pages .draft-section button:last-child {width:32px;color:var(--subtle)}
+  @media (hover:hover) {
+    .draft-section:not(:hover,:focus-within) button:last-child[aria-expanded=false] {opacity:0}
+  }
   .draft-section button[draggable=true] {cursor:grab}
-  .draft-section button[aria-expanded=true] svg {transform:rotate(90deg)}
+  .draft-section button:first-child[aria-expanded=true] svg {transform:rotate(90deg)}
   .draft-section button svg {flex:none}
   .draft-section strong {white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-weight:600}
   .draft-section em {font-style:normal;font-size:12px;font-weight:400;color:var(--subtle);font-variant-numeric:tabular-nums}
   .draft-section[data-active] button:first-child {color:var(--focus)}
-  .draft-section-dialog {width:min(304px,95vw);padding:16px;color:var(--ink);border:1px solid var(--stroke);border-radius:12px}
-  .draft-section-dialog::backdrop {background:#112a243d}
-  .draft-section-dialog form,.draft-section-dialog label {display:grid;gap:8px}
-  .draft-section-dialog form>div {display:flex;gap:8px}
-  .draft-pages .draft-section-dialog form button {flex:1;background:var(--wash);padding:5px 10px;white-space:normal}
-  .draft-pages .draft-section-dialog form button:hover,.draft-pages .draft-section button:hover {background:#e3ede8}
-  .draft-pages .draft-section-dialog form button[type=submit] {background:var(--focus);color:#fff}
-  .draft-section-dialog input {width:100%}
+  .draft-section input {width:100%;min-width:0;height:32px;padding:0 5px;font-size:13px}
+  .draft-outline-options {display:flex;flex:none}
+  .draft-nav .draft-outline-options button {min-width:32px;min-height:32px}
+  .draft-outline-menu {position:fixed;inset:auto;margin:0;padding:5px;width:min(210px,95vw);max-height:calc(100dvh - 12px);border:none;border-radius:10px;color:var(--ink);background:white;box-shadow:0 6px 24px #15382b33}
+  .draft-outline-menu:popover-open {display:grid;gap:2px}
+  .draft-outline-menu>div {display:flex;gap:3px}
+  .draft-outline-menu select {appearance:none;width:100%;min-width:0;height:32px;border:0;font-size:13px;font-weight:500;padding:0 26px 0 8px;background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24'%3E%3Cpath d='m5 9 7 7 7-7' stroke='%23566860' stroke-width='1.75' fill='none' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 8px center}
+  .draft-outline-menu button {background:transparent;justify-content:start;min-width:32px;height:auto;padding:6px 8px;gap:8px;font-size:13px;white-space:normal;text-align:left}
+  .draft-outline-menu button[aria-pressed] {justify-content:space-between}
+  .draft-outline-menu button[aria-pressed=true] {color:var(--focus);font-weight:600}
+  .draft-outline-menu>div button:first-child {flex:1}
+  .draft-outline-menu hr {border:0;border-top:1px solid var(--stroke);margin:3px 4px}
+  .draft-outline-menu .draft-delete-page {color:#9b3926}
+  .draft-outline-menu button:enabled:is(:hover,:focus-visible),.draft-pages .draft-section button:hover {background:#e3ede8}
+  .draft-pages[data-view=compact]>button[data-index] {padding-block:3px;align-items:center}
+  .draft-pages[data-view=compact] .draft-thumbnail {max-width:100px}
+  .draft-pages[data-view=compact] .draft-canvas {margin:0}
+  .draft-pages[data-view=titles]>button[data-index] {padding:4px;min-height:32px;align-items:center}
+  .draft-pages[data-view=titles] button[data-index] .draft-thumbnail {display:flex;align-items:center;gap:4px}
+  .draft-pages[data-view=titles] button[data-index] .draft-outline-title {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;overflow:hidden;font-size:13px;line-height:1.4}
+  .draft-pages[data-view=titles] .draft-flag {position:static;flex:none}
   @container (max-width:985px) {
     .draft-grid:not(.draft-native .draft-grid) .draft-section {width:145px;align-self:start}
   }
