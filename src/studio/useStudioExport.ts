@@ -8,7 +8,7 @@ import {checkpoint} from './model'
 import {startMetric} from './performance'
 import {CoachError} from '../issues'
 import type {Grant} from './Scope'
-import type {draftPlanner} from './layout'
+import type {draftPlanner,Sheet} from './layout'
 import {message,type DraftState} from './useProjectDraft'
 
 export function useStudioExport(state:DraftState,planner:ReturnType<typeof draftPlanner>,idx:number,grant:Grant,scopeNow:RefObject<Grant>){
@@ -18,8 +18,8 @@ export function useStudioExport(state:DraftState,planner:ReturnType<typeof draft
   const [exporting,showExport]=useState('')
   const exportingRef=useRef(false)
   const [exportError,setExportError]=useState('')
-  const [inspection,review]=useState<{draft:typeof draft;report:ReturnType<typeof preflight>}>()
-  async function inspect(){
+  const [inspection,review]=useState<{draft:typeof draft;sheets:Sheet[];initial:OutputFormat}>()
+  async function inspect(initial:OutputFormat){
     if(exportingRef.current)return
     exportingRef.current=true
     showExport('检查全稿');setExportError('')
@@ -27,7 +27,7 @@ export function useStudioExport(state:DraftState,planner:ReturnType<typeof draft
       await prepareFormulas(draft)
       if(!live.current||current.current.draft!==draft)return
       const full=planner(draft,idx,true)
-      review({draft,report:preflight(draft,full.results.map(row=>row.sheet!),'both')})
+      review({draft,sheets:full.results.map(row=>row.sheet!),initial})
     }catch(error){setExportError(message(error))}
     finally{exportingRef.current=false;showExport('')}
   }
@@ -48,7 +48,7 @@ export function useStudioExport(state:DraftState,planner:ReturnType<typeof draft
       stats.layoutMs=performance.now()-start
       const sheets=full.results.map(row=>row.sheet!)
       const report=preflight(draft,sheets,format)
-      if(full.errors.length&&!agent&&current.current.draft===draft)review({draft,report})
+      if(full.errors.length&&!agent&&current.current.draft===draft)review({draft,sheets,initial:format})
       if(full.errors.length)throw new CoachError('EXPORT_LAYOUT_INVALID',full.errors[0],{next:'stop'})
       const files=impress
         ?await new ExportCache().build(impressCopy(draft,report.cuts),sheets,'pptx',stats)
@@ -79,5 +79,5 @@ export function useStudioExport(state:DraftState,planner:ReturnType<typeof draft
       finish(false,stats);setExportError(message(error));throw error
     }finally{exportingRef.current=false;showExport('')}
   }
-  return {inspect,report:inspection?.draft===draft?inspection.report:undefined,closeReport:()=>review(undefined),cache,exporting,exportError,setExportError,output}
+  return {inspect,report:inspection?.draft===draft?inspection:undefined,closeReport:()=>review(undefined),cache,exporting,exportError,setExportError,output}
 }

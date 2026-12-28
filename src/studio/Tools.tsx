@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { IconSettingsOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type {OutputFormat} from './actions'
 
 const glyph = {
   cloud:'M6 19h12a4.5 4.5 0 0 0 .6-9A7 7 0 0 0 5 9.6 4.8 4.8 0 0 0 6 19Z',
@@ -57,12 +58,30 @@ export function FileMenu({disabled,children,label='项目',showLabel=false}:{dis
 export function SettingsButton({disabled,open,onClick}:{disabled:boolean;open:boolean;onClick:()=>void}){
   return <button className="draft-settings" type="button" aria-label="设置" data-tip="设置" aria-haspopup="dialog" aria-expanded={open} disabled={disabled} onClick={onClick}><IconSettingsOutlineRegular size={18}/></button>
 }
-export function ExportMenu({disabled,onExport,children}:MenuProps&{onExport:(format:'pptx'|'pdf'|'both')=>void}){
+const formatKey='presentation-coach.export-format'
+function lastFormat():OutputFormat|undefined{
+  try{
+    const value=localStorage.getItem(formatKey)
+    if(value==='pptx'||value==='pdf'||value==='both')return value
+  }catch{/* Storage may be unavailable in embedded windows. */}
+}
+export function ExportMenu({disabled,onExport,inspect,batch,children}:MenuProps&{
+  onExport:(format:OutputFormat)=>Promise<unknown>;inspect:(format:OutputFormat)=>void;batch:ReactNode
+}){
+  const [recent,remember]=useState(lastFormat)
+  function request(format:OutputFormat){
+    void onExport(format).then(()=>{
+      remember(format)
+      try{localStorage.setItem(formatKey,format)}catch{/* Keep the in-memory preference. */}
+    },()=>{/* useStudioExport displays the error. */})
+  }
   return <ToolbarMenu disabled={disabled} label="导出" tip="导出" exporting>
-    <button type="button" onClick={()=>onExport('pptx')}>PPT</button>
-    <button type="button" onClick={()=>onExport('pdf')}>PDF</button>
-    <button type="button" onClick={()=>onExport('both')}>PPT + PDF</button>
-    <div className="draft-pop-group">{children}</div>
+    {(['pptx','pdf','both'] as const).map(format=><button key={format} type="button" onClick={()=>request(format)}>
+      {{pptx:'PowerPoint',pdf:'PDF',both:'同时导出两种格式'}[format]}
+      <small>{recent===format?'上次使用':format==='both'?'':'.'+format}</small>
+    </button>)}
+    <div className="draft-pop-group"><button type="button" onClick={()=>inspect(recent??'pptx')}>导出前检查</button>{batch}</div>
+    <details className="draft-export-more"><summary>更多格式<Icon name="right"/></summary>{children}</details>
   </ToolbarMenu>
 }
 export function ToolbarMenu({disabled,children,label,tip,exporting,importing,showLabel}:MenuProps&{label:string;tip:string;exporting?:boolean;importing?:'icon'|'text';showLabel?:boolean}){
@@ -88,8 +107,8 @@ export function ToolbarMenu({disabled,children,label,tip,exporting,importing,sho
     if(open&&e.key==='Escape'){e.stopPropagation();setOpen(false);trigger.current?.focus()}
     if(open&&(exporting||importing)&&(e.key==='ArrowDown'||e.key==='ArrowUp')){
       e.preventDefault()
-      const choices=Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('.draft-pop button:not(dialog button)'))
-      const index=choices.indexOf(e.target as HTMLButtonElement)
+      const choices=Array.from(e.currentTarget.querySelectorAll<HTMLElement>('.draft-pop button:not(dialog button,details:not([open]) button):enabled,.draft-export-more summary')).filter(item=>item.getClientRects().length)
+      const index=choices.indexOf(e.target as HTMLElement)
       const step=e.key==='ArrowDown'?1:-1
       choices[index<0?(step>0?0:choices.length-1):(index+step+choices.length)%choices.length]?.focus()
     }

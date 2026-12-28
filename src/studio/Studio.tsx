@@ -913,12 +913,10 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
           <ScopePicker draft={draft} grant={grant} change={value=>{setSelection({deck:draft,refs:[]});setGrant(value)}} autoApply={autoApply} onAuto={onAuto}/>
         </div>}
         <SettingsButton disabled={busy} open={settingsOpen} onClick={openSettings}/>
-        <ExportMenu disabled={busy||!!exporting} onExport={format=>void output(format).catch(()=>{})}>
-          <button onClick={()=>void inspect()}>导出前检查</button>
-          <button onClick={()=>void run(()=>downloadSource(draft),'打包源稿与素材')}>源稿包 <small>ZIP · 含素材</small></button>
-          <button aria-label="导出项目" onClick={()=>download(draft,JSON.stringify(draft),'.json')}>项目 <small>JSON · 含配图</small></button>
-          <button aria-label="导出 Markdown" onClick={()=>download(draft,markdown(draft),'.md')}>Markdown <small>仅文字</small></button>
-          <MultiExport list={list} current={p}/>
+        <ExportMenu disabled={busy||!!exporting} onExport={format=>output(format)} inspect={inspect} batch={<MultiExport list={list} current={p}/>}>
+          <button onClick={()=>void run(()=>downloadSource(draft),'打包源稿与素材')}>源稿与素材 <small>ZIP</small></button>
+          <button onClick={()=>download(draft,JSON.stringify(draft),'.json')}>项目备份 <small>JSON · 含配图</small></button>
+          <button onClick={()=>download(draft,markdown(draft),'.md')}>纯文字 <small>Markdown</small></button>
         </ExportMenu>
         <Button size="sm" className="draft-primary" aria-label="进入试讲" title="进入试讲" variant="primary" disabled={busy}
           icon={<Icon name="play" size={18}/>} onClick={()=>void run(play,'准备试讲')}/>
@@ -1316,7 +1314,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
       })} title="将本地稿存为版本，再采用源稿内容">采用源稿</button>:syncError&&<button disabled={busy||pendingSave} onClick={()=>void run(retry)}>重试</button>}
       <button disabled={busy||pendingSave} onClick={disconnect} title="保留本地稿，停止源稿同步">{incoming?'保留本地并断开':'断开'}</button>
     </div>}
-    {exportReview&&<ExportReview report={exportReview} copy={()=>{closeReport();void output('impress').catch(()=>{})}} close={closeReport} jump={n=>{closeReport();go(draft.pages[n-1].id)}}/>}
+    {exportReview&&<ExportReview {...exportReview} copy={()=>{closeReport();void output('impress').catch(()=>{})}} close={closeReport} jump={n=>{closeReport();go(draft.pages[n-1].id)}}/>}
     {source&&<LinkedSource source={source} remember={value=>void save(markdownKey(p.id),value).catch(()=>state.fail('无法更新 Markdown 关联'))} draft={draft} blocked={busy||!!proposal||pendingSave||current.current!==p}
       detach={detach} apply={(next,manual,followId)=>{
         const prior=manual?checkpoint(current.current,'外部更新前'):current.current

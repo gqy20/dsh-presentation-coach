@@ -77,7 +77,7 @@ export function preflight(deck:Deck,sheets:Sheet[],format:'pptx'|'pdf'|'both',pr
       previousExit=slide.animations?.some(a=>phase(a.effect)===2)??false
     }
     if(motion||slide.clip||slide.animations?.length||slide.effect){
-      if(format!=='pptx')add('warning','PDF 只保留静态页面，请核对动画、转场或媒体内容')
+      if(format!=='pptx'&&!slide.hidden)add('warning','PDF 只保留静态页面，请核对动画、转场或媒体内容')
       if(format!=='pdf')add('suggestion','请在目标播放软件中核对动画、转场或媒体效果')
     }
   })
