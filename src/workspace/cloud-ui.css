@@ -1,0 +1,12 @@
+@scope ([data-presentation-coach] .coach-storage) {
+  .coach-cloud {grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+  .coach-cloud .cloud-range {width:fit-content;max-width:100%;box-sizing:border-box}
+  .coach-cloud .cloud-range+small {margin-top:-5px}
+  .coach-cloud .cloud-options .draft-preference {margin:0;padding:6px 2px;font-size:13px}
+  .coach-cloud .cloud-compare p {margin:0 0 6px;line-height:1.6}
+  .coach-cloud .cloud-actions>small {font-variant-numeric:tabular-nums}
+  @container (width < 330px) {
+    .coach-cloud .storage-modes.cloud-range {border-radius:10px;width:100%}
+    .coach-cloud .storage-modes.cloud-range button {flex:auto;font-size:12px;padding-inline:4px}
+  }
+}

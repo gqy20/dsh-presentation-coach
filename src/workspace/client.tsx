@@ -255,7 +255,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
   const operation=loading?'正在准备课件':readingMaterial?'正在读取文献':''
   useSessionWork(session,'talk',operation||(busy?'试讲录音中':jobs?'正在分析发言与核查引文':''))
   function warn(e:unknown){setError(e instanceof Error?e.message:String(e))}
-  useCloudSync(locked||pane==='settings',setError)
+  useCloudSync(locked||pane==='settings'||editingSettings,setError)
   useEffect(()=>{
     const refreshRules=()=>{void read<string>('followup-rule').then(value=>setRules(value??defaultRule)).catch(warn)}
     window.addEventListener('coach-rules-downloaded',refreshRules)
@@ -607,7 +607,7 @@ export function App({session}:{session?:import('../studio/Conversation').Session
       locked={locked||editing&&!id} canPlay={!editing&&!!pdf&&!locked&&!readingMaterial}
       onPlay={()=>{setPane(null);void begin(sample)}}/>
   }
-  if(pane==='studio')return <Studio settings={settings} settingsOpen={editingSettings} openSettings={()=>openSettingsPage('deck')} projectId={projectId} renameId={renameId} session={session} onClose={()=>{setRevisionLine(undefined);setPane(null)}} initial={page} link={studio}
+  if(pane==='studio')return <Studio settings={settings} settingsOpen={editingSettings} openSettings={section=>openSettingsPage(section??'deck')} projectId={projectId} renameId={renameId} session={session} onClose={()=>{setRevisionLine(undefined);setPane(null)}} initial={page} link={studio}
     revisionLine={revisionLine} clearRevision={()=>setRevisionLine(undefined)}
     autoApply={autoApply} onAuto={onAuto}
     feedbackEnabled={feedbackEnabled}

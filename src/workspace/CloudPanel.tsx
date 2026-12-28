@@ -14,18 +14,20 @@ function differences(a:Side,b:Side){
   return a.pages.filter(p=>!b.pages.some(q=>q.id===p.id&&q.digest===p.digest&&q.number===p.number))
     .map(p=>p.number+' '+p.title).join('、')||'页面一致'
 }
-type Status={selective?:boolean;available?:string[];summary?:{traceId:string;uploaded:number;downloaded:number;reused:number;durationMs:number};failure?:{at:number;stage:string;traceId:string;code:string};retryAt?:number;busy?:boolean;connected:boolean;account:string;folder:string;auto:boolean;personal:boolean;last?:number;upload:number;download:number;size:number;conflicts:string[]}
-const status=():Promise<Status>=>api('cloud',{action:'status'})
+export type Status={range?:'project'|'library'|'personal';stage?:string;selective?:boolean;available?:string[];summary?:{traceId:string;uploaded:number;downloaded:number;reused:number;durationMs:number};failure?:{at:number;stage:string;traceId:string;code:string};retryAt?:number;busy?:boolean;connected:boolean;account:string;folder:string;auto:boolean;personal:boolean;last?:number;upload:number;download:number;size:number;conflicts:string[]}
+export const status=(project?:string):Promise<Status>=>api('cloud',{action:'status',project})
 const mib=(n:number)=>n<1000000?Math.ceil(n/1000)+' KB':(n/1000000).toFixed(1)+' MB'
 async function profile(){
   const templates=readPersonal(),rules=await read<string>('followup-rule')
   return JSON.stringify({templates:templates.length?templates:undefined,rules:rules||undefined})
 }
 let current:Promise<Status>|undefined
-async function transfer(root:string,s:Status,pull?:string){
-  const preferences=s.personal?await profile():undefined
-  const res=await api('cloud',{action:'sync',root,preferences,pull})
-  if(s.personal&&res.preferences){
+async function transfer(root:string,s:Status,pull?:string,project?:string,automatic=false){
+  if(project)return api('cloud',{action:'sync',root,project,automatic})
+  if(s.range==='project'&&!pull)throw Error('请先打开项目')
+  const preferences=s.personal&&!pull?await profile():undefined
+  const res=await api('cloud',{action:'sync',root,preferences,pull,automatic})
+  if(preferences&&res.preferences){
     if(preferences!==await profile())throw Error('同步期间修改了模板或规则，请重新同步')
     const data=JSON.parse(res.preferences)
     if(data.rules!==undefined&&(typeof data.rules!=='string'||data.rules.length>50000))throw Error('云端规则无效')
@@ -39,9 +41,12 @@ async function transfer(root:string,s:Status,pull?:string){
   if(blocked||failed)throw Error('部分文件还不能打开，请检查项目副本和素材')
   return res
 }
-function sync(root:string,s:Status,pull?:string){
-  if(current&&pull)throw Error('正在同步，请稍后下载')
-  return current??=transfer(root,s,pull).finally(()=>{current=undefined})
+export function sync(root:string,s:Status,pull?:string,project?:string,automatic=false):Promise<Status>{
+  if(current)throw Error('正在同步，请稍后再试')
+  return current=transfer(root,s,pull,project,automatic).finally(()=>{
+    current=undefined
+    window.dispatchEvent(new CustomEvent('coach-cloud-update',{detail:project}))
+  })
 }
 export function useCloudSync(locked:boolean,warn:(message:string)=>void){
   useEffect(()=>{
@@ -51,10 +56,10 @@ export function useCloudSync(locked:boolean,warn:(message:string)=>void){
       if(!alive||document.hidden||current)return
       try{
         const s=await status()
-        if(!alive||!s.connected||!s.auto||s.busy||Date.now()<(s.retryAt??0)||Date.now()-(s.failure?.at??s.last??0)<240000)return
+        if(!alive||s.range==='project'||!s.connected||!s.auto||s.busy||Date.now()<(s.retryAt??0)||Date.now()-(s.failure?.at??s.last??0)<240000)return
         const {path}=await api('project-disk',{action:'settings'})
         if(!alive)return
-        const result=await sync(path,s)
+        const result=await sync(path,s,undefined,undefined,true)
         if(result.conflicts.length)warn('同步冲突 · 在存储与同步中处理')
       }catch(e){if(alive)warn(e instanceof Error?e.message:'坚果云同步失败')}
     }
@@ -63,106 +68,118 @@ export function useCloudSync(locked:boolean,warn:(message:string)=>void){
     return ()=>{alive=false;clearTimeout(first);clearInterval(timer)}
   },[locked])
 }
-export function CloudPanel({root,disabled,scope}:{root:string;disabled:boolean;scope:string}){
+type CloudProps={root:string;disabled:boolean;scope:string;project?:string;projectName?:string}
+const ranges={project:'当前项目',library:'全部项目',personal:'全部项目及偏好'} as const
+type Range=keyof typeof ranges
+function rangeOf(s:Status):Range{return s.connected?s.range??(s.personal?'personal':'library'):'project'}
+export function CloudPanel(props:CloudProps){
+  return <CloudSettings key={JSON.stringify([props.root,props.project])} {...props}/>
+}
+function CloudSettings({root,disabled,scope,project,projectName}:CloudProps){
   const [state,set]=useState<Status>()
   const [review,showReview]=useState<{key:string;data:Comparison}>()
   async function compare(key:string,accept?:string){
     wait(true);fail('');notice('')
     try{
-      const result=await api('cloud',{action:'sync',root,compare:key,accept})
+      const result=await api('cloud',{action:'sync',root,project:target,compare:key,accept})
       if(!accept)showReview({key,data:result.comparison})
       else{
-        showReview(undefined);set(result)
+        window.dispatchEvent(new CustomEvent('coach-cloud-update',{detail:target}))
+        showReview(undefined);set(await status(target))
         await discoverProjects()
-        notice('已保留本机副本，原项目采用云端版本。副本将参加下次同步。')
+        notice('已保留本机副本，原项目采用云端版本。')
       }
     }catch(e){showReview(undefined);fail(e instanceof Error?e.message:'无法对比')}
     finally{wait(false)}
   }
   const [visible,reveal]=useState(false)
   const [account,user]=useState(''),[password,secret]=useState(''),[folder,dir]=useState('PresentationCoach')
-  const [selective,choose]=useState(false)
-  const [auto,periodic]=useState(false),[personal,include]=useState(false)
+  const [draft,edit]=useState({auto:false,selective:false,range:'project' as Range})
+  const {range,auto,selective}=state?.connected?{range:rangeOf(state),auto:state.auto,selective:!!state.selective}:draft
+  const single=range==='project',target=single?project:undefined,missing=single&&!target
+  const options={range,auto,selective,personal:range==='personal'}
   const [busy,wait]=useState(false),[error,fail]=useState(''),[message,notice]=useState('')
+  const [refresh,reload]=useState(0)
   useEffect(()=>{
-    let live=true
-    showReview(undefined);secret('');reveal(false);set(undefined);fail('');notice('')
-    void status().then(s=>{
-      if(!live)return
-      set(s);choose(!!s.selective);user(s.account??'');dir(s.folder||'PresentationCoach');periodic(!!s.auto);include(!!s.personal)
-    }).catch(()=>{if(live)fail('无法读取坚果云设置')})
-    return ()=>{live=false}
-  },[root])
-  async function change(nextAuto:boolean,nextPersonal:boolean,nextSelective=selective){
-    if(state?.connected){
-      wait(true);fail('');notice('')
-      try{set(await api('cloud',{action:'options',selective:nextSelective,auto:nextAuto,personal:nextPersonal,root}))}
-      catch(e){fail(e instanceof Error?e.message:'设置未保存');return}
-      finally{wait(false)}
+    if(!visible)return
+    const timer=window.setTimeout(()=>reveal(false),30000)
+    return ()=>clearTimeout(timer)
+  },[visible])
+  async function scoped(s:Status){return rangeOf(s)==='project'&&s.connected&&project?status(project):s}
+  useEffect(()=>{
+    let live=true,sequence=0
+    if(busy)return
+    let timer:number|undefined
+    async function readStatus(){
+      const request=++sequence
+      try{
+        const s=await scoped(await status())
+        if(!live||request!==sequence)return
+        set(s)
+        if(s.busy)timer=window.setTimeout(readStatus,1500)
+      }catch{if(live&&request===sequence){set(undefined);fail('无法读取坚果云设置')}}
     }
-    choose(nextSelective);periodic(nextAuto);include(nextPersonal)
+    if(!state)void readStatus()
+    else if(state.busy)timer=window.setTimeout(readStatus,1500)
+    const update=()=>{clearTimeout(timer);showReview(undefined);void readStatus()}
+    window.addEventListener('coach-cloud-update',update)
+    return ()=>{live=false;clearTimeout(timer);window.removeEventListener('coach-cloud-update',update)}
+  },[refresh,busy,state?.busy])
+  async function change(patch:Partial<typeof draft>){
+    const next={range,auto,selective,...patch}
+    showReview(undefined);fail('');notice('')
+    if(!state?.connected){edit(next);return}
+    wait(true)
+    try{
+      const result=await api('cloud',{action:'options',root,...next,personal:next.range==='personal'})
+      window.dispatchEvent(new CustomEvent('coach-cloud-update'))
+      set(await scoped(result))
+    }catch(e){set(undefined);fail(e instanceof Error?e.message:'设置未保存')}
+    finally{wait(false)}
   }
-  const options=<>
-    <label className="draft-preference" title="仅影响此设备尚未下载的项目">按需下载
-      <input type="checkbox" role="switch" checked={selective} disabled={disabled||busy} onChange={()=>void change(auto,personal,!selective)}/></label>
-    <label className="draft-preference" title="工作区空闲时每 5 分钟同步">自动同步
-      <input type="checkbox" role="switch" checked={auto} disabled={disabled||busy} onChange={()=>void change(!auto,personal)}/></label>
-    <label className="draft-preference" title="同步个人模板与试讲追问规则">模板与规则
-      <input type="checkbox" role="switch" checked={personal} disabled={disabled||busy} onChange={()=>void change(auto,!personal)}/></label>
-  </>
   async function run(action:string,pull?:string){
+    if(!state||action==='sync'&&missing)return
     showReview(undefined);fail('');notice('');wait(true)
     try{
-      if(action==='sync'&&state){
-        const result=await sync(root,state,pull)
-        set(result)
-        if(!result.conflicts.length)notice('同步完成')
+      if(action==='sync'){
+        const result=await sync(root,state,pull,target)
+        set(pull?await status():result)
       }else if(action==='disconnect'){
         await api('cloud',{action})
-        set(await status());secret('');user('');periodic(false);include(false)
+        window.dispatchEvent(new CustomEvent('coach-cloud-update'))
+        set(undefined);secret('');user('');dir('PresentationCoach');edit({range:'project',auto:false,selective:false})
         notice('已断开，保留本机和云端文件')
       }else{
-        const result=await api('cloud',{action,root,account,password,folder,auto,personal,selective})
+        const result=await api('cloud',{action,root,account,password,folder,...options})
         if(result.tested)notice('账号验证成功，未上传文件')
-        else{set(result);secret('');reveal(false)}
+        else{secret('');reveal(false);window.dispatchEvent(new CustomEvent('coach-cloud-update'));set(undefined);set(await scoped(result))}
       }
     }catch(e){
-      if(action==='sync')await status().then(set).catch(()=>{})
+      if(action==='sync')await status().then(scoped).then(set).catch(()=>{})
       fail(e instanceof Error?e.message:'请检查网络和应用密码')
     }
     finally{wait(false)}
   }
   const ready=account.trim()&&password&&folder.trim()
-  const locked=disabled||busy
-  const failure=state?.failure
+  const locked=disabled||busy||!!state?.busy||!state
+  const history=state?.connected&&!missing?state:undefined
+  const failure=history?.failure,summary=history?.summary
   const retry=state?.retryAt&&state.retryAt>Date.now()?new Date(state.retryAt).toLocaleTimeString():undefined
+  const allowed=(key:string)=>single?!!target&&key==='project/'+target:
+    key==='preferences'?range==='personal':key.startsWith('project/')||scope!=='off'
+  const conflicts=history?.conflicts.filter(allowed)??[]
+  const archive=scope==='off'?'':scope==='audio'?'、复盘记录和录音':'和复盘记录'
   return <section aria-label="坚果云" className="coach-cloud">
     <div className="cloud-head"><Icon name="cloud" size={20}/><strong>坚果云</strong>
-      <span className="cloud-state" data-tone={busy?'busy':error||failure?'error':state?.conflicts?.length?'warn':state?.connected?'ok':'idle'}>
-        {busy?(state?.connected?'同步中':'验证中'):error||failure?'需要检查':state?.conflicts?.length?'有冲突':state?.connected?(state.last?'已同步':'已连接'):'未连接'}</span>
-      {state?.connected?<button disabled={locked} onClick={()=>void run('disconnect')}>断开</button>:
+      <span className="cloud-state" aria-live="polite" data-tone={busy||state?.busy?'busy':error||failure?'error':conflicts.length?'warn':state?.connected?'ok':'idle'}>
+        {busy?'处理中':state?.busy?stages[state.stage??'']??'同步中':error||failure?'需要检查':conflicts.length?'有冲突':state?.connected?'已连接':state?'未连接':'读取中'}</span>
+      {state?.connected?<button disabled={locked} title="移除凭据，保留本机和云端文件" onClick={()=>void run('disconnect')}>断开</button>:
         <a href="https://help.jianguoyun.com/?p=2064" target="_blank" rel="noreferrer">获取应用密码</a>}
     </div>
-    {state?.connected?<div className="cloud-linked">
-      <div>账号 <span className="cloud-account">{state.account}</span> · /{state.folder}</div>
+    {!state?error&&<button onClick={()=>{fail('');reload(refresh+1)}}>重新读取</button>:<>
+    {state.connected?<div className="cloud-linked">
+      <span className="cloud-account">{state.account} · /{state.folder}</span>
       {!busy&&<SavedCredential key={root+state.account} kind="cloud"/>}
-      <small>{state.last?'上次同步 '+new Date(state.last).toLocaleString():'尚未同步'} · {state.auto?'每 5 分钟同步':'手动同步'}</small>
-      {failure&&<p role="alert" title={failure.traceId}>{stages[failure.stage]??'同步'}失败 · {failure.code} · {failure.traceId.slice(0,8)}{retry&&'，请在 '+retry+' 后重试'}</p>}
-      {state.summary&&!failure&&<small title={state.summary.traceId}>上次上传 {state.summary.uploaded} · 下载 {state.summary.downloaded} · 复用 {state.summary.reused} · {(state.summary.durationMs/1000).toFixed(1)} 秒</small>}
-      {!!state.last&&<small>项目库 {mib(state.size)}　累计上传 {mib(state.upload)}　下载 {mib(state.download)}</small>}
-      {state.selective&&state.available?.map(key=><button key={key} disabled={locked} onClick={()=>void run('sync',key)}>下载云端项目 {key.slice(8,16)}</button>)}
-      {!!state.conflicts.length&&<p role="alert">有 {state.conflicts.length} 项需核对，双方内容已保留。</p>}
-      {state.conflicts.filter(k=>!k.startsWith('project/')).map(key=><small key={key}>{key==='preferences'?'模板与规则':'试讲记录 '+key.split('/')[1]?.slice(0,8)}</small>)}
-      {state.conflicts.filter(k=>k.startsWith('project/')).map(key=><div key={key}>
-        {review?.key===key?<div className="cloud-compare">
-          <p>本机 · {review.data.local.name}　{differences(review.data.local,review.data.remote)}</p>
-          <p>云端 · {review.data.remote.name}　{differences(review.data.remote,review.data.local)}</p>
-          {(review.data.settings||review.data.assets)&&<small>{review.data.settings?'项目设置有变化 ':''}{review.data.assets?'素材有变化':''}</small>}
-          <div className="cloud-actions"><button disabled={locked} onClick={()=>showReview(undefined)}>取消</button>
-          <button disabled={locked} title="本机副本会在下次同步时上传" onClick={()=>void compare(key,review.data.token)}>另存本机副本并采用云端</button></div>
-        </div>:<button disabled={locked} onClick={()=>void compare(key)}>对比项目 {key.slice(8,16)}</button>}
-      </div>)}
-      <div className="cloud-actions">{options}<button className="cloud-primary" disabled={locked} onClick={()=>void run('sync')}>{failure?'重试':'立即同步'}</button></div>
     </div>:<>
       <div className="cloud-fields">
         <label><Icon name="mail"/><input placeholder="坚果云邮箱" aria-label="坚果云邮箱" type="email" autoComplete="off" value={account} disabled={locked} onChange={e=>user(e.target.value)}/></label>
@@ -170,15 +187,45 @@ export function CloudPanel({root,disabled,scope}:{root:string;disabled:boolean;s
           <button type="button" aria-label={visible?'隐藏密码':'显示密码'} aria-pressed={visible} disabled={locked} onClick={()=>reveal(!visible)}><Icon name={visible?'hidden':'shown'}/></button></label>
         <label title="云端文件夹"><Icon name="file"/><input aria-label="云端文件夹" placeholder="云端文件夹" value={folder} disabled={locked} onChange={e=>dir(e.target.value)}/></label>
       </div>
-      <div className="cloud-actions">
-        {options}
+    </>}
+    <div className="storage-modes cloud-range" role="group" aria-label="同步范围">
+      {(Object.keys(ranges) as Range[]).map(r=><button type="button" key={r} disabled={locked} aria-pressed={range===r} onClick={()=>{if(r!==range)void change({range:r})}}>{ranges[r]}</button>)}
+    </div>
+    <small>{single?missing?'打开项目后可同步当前稿件。':`仅同步「${projectName||project?.slice(0,8)}」，不含试讲和个人偏好。`:
+      `同步目录内全部项目${archive}${range==='personal'?'，含个人模板和追问规则':''}。`}</small>
+    <div className="cloud-options">
+      <label className="draft-preference"><span>自动同步<small>当前项目保存 10 秒后同步，AI 改稿保存后尽快同步。每 5 分钟检查所选范围。</small></span>
+        <input aria-label="自动同步" type="checkbox" role="switch" checked={auto} disabled={locked} onChange={()=>void change({auto:!auto})}/></label>
+      {!single&&<label className="draft-preference"><span>按需下载<small>云端新项目选中后再下载。</small></span>
+        <input aria-label="按需下载" type="checkbox" role="switch" checked={selective} disabled={locked} onChange={()=>void change({selective:!selective})}/></label>}
+    </div>
+    {state.connected?<>
+      {history&&<div className="cloud-actions">
+        <small aria-live="polite" title={summary?.traceId}>{history.last?'上次同步 '+new Date(history.last).toLocaleString():'尚未同步'}
+          {summary&&<><br/>上传 {summary.uploaded} · 下载 {summary.downloaded} · 复用 {summary.reused} · {(summary.durationMs/1000).toFixed(1)} 秒</>}
+          {!single&&!!history.last&&<><br/>项目库 {mib(history.size)} · 累计上传 {mib(history.upload)} · 下载 {mib(history.download)}</>}
+        </small>
+        <button className="cloud-primary" disabled={locked} onClick={()=>void run('sync')}>{failure?'重试':'立即同步'}</button>
+      </div>}
+      {failure&&<p role="alert" title={failure.traceId}>{stages[failure.stage]??'同步'}失败 · {failure.code} · {failure.traceId.slice(0,8)}{retry&&'，请在 '+retry+' 后重试'}</p>}
+      {selective&&!single&&history?.available?.filter(k=>k.startsWith('project/')).map(key=><button key={key} disabled={locked} onClick={()=>void run('sync',key)}>下载云端项目 {key.slice(8,16)}</button>)}
+      {!!conflicts.length&&<p role="alert">有 {conflicts.length} 项需核对，双方内容已保留。</p>}
+      {conflicts.map(key=>!key.startsWith('project/')?<small key={key}>{key==='preferences'?'模板与规则':'试讲记录 '+key.split('/')[1]?.slice(0,8)}</small>:review?.key===key?<div key={key} className="cloud-compare">
+        <p>本机 · {review.data.local.name}　{differences(review.data.local,review.data.remote)}</p>
+        <p>云端 · {review.data.remote.name}　{differences(review.data.remote,review.data.local)}</p>
+        {(review.data.settings||review.data.assets)&&<small>{review.data.settings?'项目设置有变化 ':''}{review.data.assets?'素材有变化':''}</small>}
+        {!single&&<small>本机副本会在下次全库同步时上传。</small>}
+        <div className="cloud-actions"><button disabled={locked} onClick={()=>showReview(undefined)}>取消</button>
+          <button disabled={locked} onClick={()=>void compare(key,review.data.token)}>另存本机副本并采用云端</button></div>
+      </div>:<button key={key} disabled={locked} onClick={()=>void compare(key)}>对比项目 {single?projectName||key.slice(8,16):key.slice(8,16)}</button>)}
+    </>:<div className="cloud-actions">
+        <small>已用同步盘时无需连接。</small>
         <div className="cloud-connect">
           <button disabled={locked||!ready} onClick={()=>void run('test')}>测试连接</button>
           <button className="cloud-primary" disabled={locked||!ready} onClick={()=>void run('connect')}>连接</button>
         </div>
-      </div>
+      </div>}
     </>}
-    <small>同步目录内全部项目{scope==='off'?'，不含试讲':scope==='audio'?'、复盘记录和录音':'和复盘记录'}。{!state?.connected&&'已用同步盘时无需连接。'}</small>
     {error?<p role="alert">{error}</p>:message&&<small role="status">{message}</small>}
   </section>
 }
