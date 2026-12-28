@@ -90,8 +90,8 @@ function Properties({item,change}:{item:CanvasItem;change:(change:LayerChange)=>
         else if(input.valueAsNumber!==value)change({id,action:'shape',[key]:input.valueAsNumber/(key==='opacity'?100:1)})
       }}/>{key==='opacity'?'%':null}</label>
   }
-  if(item.kind==='image')return <div className="canvas-appearance">
-    <select aria-label="图片裁切" value={item.fit??'cover'} onChange={e=>change({id,action:'image',fit:e.target.value as 'cover'|'contain'})}><option value="cover">裁切填满</option><option value="contain">完整显示</option></select>
+  if(item.kind==='image')return <div className="canvas-crop">
+    <label>适配<select aria-label="图片裁切" value={item.fit??'cover'} onChange={e=>change({id,action:'image',fit:e.target.value as 'cover'|'contain'})}><option value="cover">裁切填满</option><option value="contain">完整显示</option></select></label>
     {(['focusX','focusY'] as const).map(key=><label key={key}>{key==='focusX'?'水平':'垂直'}<input type="range" aria-label={key==='focusX'?'图片水平焦点':'图片垂直焦点'} min="0" max="100" key={item[key]} defaultValue={(item[key]??.5)*100}
       onChange={e=>{if(!e.currentTarget.matches(':active'))change({id,action:'image',[key]:e.currentTarget.valueAsNumber/100})}}
       onPointerUp={e=>{const n=e.currentTarget.valueAsNumber/100;if(n!==(item[key]??.5))change({id,action:'image',[key]:n})}}/></label>)}
@@ -127,6 +127,7 @@ export function CanvasFields({items,drawing,selected,choose,apply,imageTools,dis
           return <option key={key} value={key}>{node.locked?'已锁定 · ':''}{name}{matches.length>1?' '+(matches.indexOf(key)+1)+(node.kind==='text'?' · '+node.text.slice(0,8):''):''}</option>
         })}
       </select></label>
+      {item.kind==='image'&&!item.locked&&<div className="canvas-replace">{imageTools(item)}</div>}
       {!linked&&<button type="button" title={lock} aria-label={lock} aria-pressed={!!item.locked} onClick={()=>patch({locked:!item.locked})}><LayerIcon name={item.locked?'lock':'unlock'}/></button>}
     </div>
     <fieldset disabled={item.locked} key={id}>
@@ -139,10 +140,10 @@ export function CanvasFields({items,drawing,selected,choose,apply,imageTools,dis
           if(event.key==='Escape'){event.currentTarget.value=item.text;event.currentTarget.blur()}
           if((event.metaKey||event.ctrlKey)&&event.key==='Enter'){event.preventDefault();event.currentTarget.blur()}
         }}/>}
-      {item.kind==='image'&&imageTools(item)}
       {changeLayer&&!linked&&<Properties item={item} change={changeLayer}/>}
       {(free||member)&&<Position box={box} free={free} patch={patch}/>}
       <div className="canvas-order" role="group" aria-label="调整画布层级">
+        <span>层级</span>
         {Object.entries(layerLabels).map(([key,title])=>{
           const layer=key as keyof typeof layerLabels
           return <button type="button" aria-label={title} title={title} key={key} onClick={()=>patch({layer})}><LayerIcon name={layer}/></button>

@@ -11,7 +11,33 @@
   .canvas-appearance {font-size:13px;column-gap:12px}
   .canvas-appearance input[type=number] {width:66px}
   .canvas-appearance input[type=color] {width:34px;padding:4px}
-  .canvas-appearance input[type=range] {width:86px;accent-color:var(--focus)}
+  .draft-side:has(>.page-properties) {gap:8px}
+  .draft-side .draft-tabs {margin-bottom:6px}
+  .draft-side>.page-properties {grid-template-columns:minmax(0,1fr);gap:8px 18px}
+  @container editor-fields (min-width:330px) {
+    .draft-side>.page-properties {grid-template-columns:repeat(2,minmax(0,1fr))}
+  }
+  .draft-side :is(.page-properties>label,.page-layout-static,.page-source.draft-inline,.canvas-object label,.canvas-crop label) {
+    display:grid;grid-template-columns:28px minmax(0,1fr);align-items:center;gap:8px;min-width:0;
+    color:var(--subtle);font-size:13px;font-weight:500;line-height:20px;margin:0
+  }
+  .draft-side :is(.page-properties,.page-source,.canvas-object,.canvas-crop) :is(select,input:not([type=range],[type=file])) {
+    width:100%;min-width:0;margin:0;padding-inline:8px;font-size:13px;font-weight:400;height:32px;
+    border-radius:7px;color:#202f2d;font-variant-numeric:tabular-nums;text-overflow:ellipsis
+  }
+  .draft-side :is(.page-properties,.canvas-object,.canvas-crop) label select {appearance:auto}
+  .page-layout-static span {padding-left:9px;color:#202f2d;font-weight:400;line-height:32px}
+  .canvas-crop {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 16px;align-items:center}
+  .canvas-crop label:first-child {grid-column:1/-1}
+  @container canvas-fields (min-width:430px) {
+    .canvas-crop {grid-template-columns:minmax(138px,1.1fr) repeat(2,minmax(0,1fr))}
+    .canvas-crop label:first-child {grid-column:auto}
+  }
+  .canvas-crop input[type=range] {width:100%;min-width:0;margin:0;padding:0;height:28px;accent-color:var(--focus)}
+  .canvas-order span {color:var(--subtle);font-size:13px;width:30px}
+  .canvas-order button[aria-label="还原图层调整"] {margin-left:auto}
+  .canvas-object .canvas-replace button {color:var(--focus);font-weight:500;background:#e9f3ee;border-radius:7px;padding-inline:10px}
+  .canvas-fields .canvas-axis input {margin:0}
   :is(.canvas-order,.canvas-object,.canvas-axes) button {min-width:30px;height:30px;padding:0 6px;border-color:transparent;background:transparent;color:var(--subtle)}
   :is(.canvas-order,.canvas-object,.canvas-axes) button:is([aria-pressed=true],:enabled:hover) {background:#e4efeb;color:var(--ink)}
   @container canvas-fields (min-width:410px) {

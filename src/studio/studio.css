@@ -274,7 +274,7 @@
   .draft-empty-state p {margin:0;line-height:1.6}
   .draft-side {container:editor-fields / inline-size}
   .canvas-fields,.canvas-fields>fieldset {display:grid;gap:10px;min-width:0}
-  .canvas-fields {padding-bottom:12px;border-bottom:1px solid var(--stroke)}
+  .canvas-fields {padding-bottom:6px}
   .canvas-object,.canvas-object label {display:flex;align-items:center;gap:8px;min-width:0}
   .canvas-object label,.canvas-object select {flex:1;min-width:0}
   .canvas-object select {text-overflow:ellipsis}
@@ -481,6 +481,10 @@
     }
     .draft-native.expanded .coach-splitter {display:grid;grid-column:2;grid-row:2}
     .draft-native.expanded .draft-side {grid-column:2;grid-row:3}
+  }
+  @container studio (max-width:540px) {
+    .draft-native.expanded .draft-nav {grid-row:1}
+    .draft-native.expanded :is(.coach-splitter,.draft-side) {grid-column:1/-1}
   }
   .draft-toolbar>.draft-actions button.draft-primary {width:var(--control);min-width:var(--control);padding:0;border-radius:50%;justify-content:center}
   .draft-side .draft-tabs button {height:32px}

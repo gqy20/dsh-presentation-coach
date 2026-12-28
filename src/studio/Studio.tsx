@@ -549,13 +549,10 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
     const root=binding.anchor.current
     if(!root)return
     const syncWidth=()=>{
-      if(root.clientWidth<1200){
-        autoExpanded.current=false
-        expand(false)
-      }else if(!autoExpanded.current){
-        autoExpanded.current=true
-        expand(true)
-      }
+      const wide=root.clientWidth>=1200
+      if(wide===autoExpanded.current)return
+      autoExpanded.current=wide
+      expand(wide)
     }
     const observer=new ResizeObserver(syncWidth)
     observer.observe(root)
@@ -1120,8 +1117,8 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
             linked={page.canvas.diagram&&{diagram:page.canvas.diagram,revise}}
             selected={inspected?.page===page.id?inspected.object:undefined} choose={object=>inspectLayer({page:page.id,object})}
             apply={adjust} imageTools={canvasImage}/>}
-          <div className="draft-fields">
-            {free?<span>自由画布</span>:<label className="draft-layout-choice">版式
+          <div className="draft-fields page-properties">
+            {free?<div className="page-layout-static">版式<span>自由画布</span></div>:<label className="draft-layout-choice">版式
               <select aria-label="内容版式" value={page.layout==='course'?page.course?.kind??'text':'base:'+page.layout}
                 onChange={event=>{
                   const value=event.target.value
@@ -1135,7 +1132,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
               </select>
             </label>}
             <DurationInput key={page.id+':'+page.seconds} seconds={page.seconds} save={seconds=>update({seconds})}/>
-            <label><select aria-label="编号方式" value={page.section!==undefined?'manual':page.chapter?'chapter':page.group?'group':'auto'} onChange={e=>{
+            <label>编号<select aria-label="编号方式" value={page.section!==undefined?'manual':page.chapter?'chapter':page.group?'group':'auto'} onChange={e=>{
               const mode=e.currentTarget.value
               const prior=draft.pages[idx-1]
               update({chapter:mode==='chapter'?true:undefined,group:mode==='group'&&prior&&!prior.section?prior.group||prior.id:undefined,
@@ -1260,12 +1257,12 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
               onChange={e=>update({body:e.target.value})}/>
           </div>
           </>}
-          <div className="draft-row draft-style">
-            <select aria-label="PPT 动画" value={page.effect??''} onChange={e=>update({effect:e.target.value as Page['effect']||undefined})}>
+          <div className="draft-fields page-properties">
+            <label>动画<select aria-label="PPT 动画" value={page.effect??''} onChange={e=>update({effect:e.target.value as Page['effect']||undefined})}>
               <option value="">无动画</option><option value="appear">末行点击出现</option>
               <optgroup label="转场">{Object.entries(transitions).map(([key,{label}])=><option key={key} value={key}>{label}</option>)}</optgroup>
-            </select>
-            <input placeholder="标题链接 https://" aria-label="标题链接" value={page.link??''} onChange={e=>update({link:e.target.value||undefined})}/>
+            </select></label>
+            <label title="标题链接">链接<input placeholder="https://" aria-label="标题链接" value={page.link??''} onChange={e=>update({link:e.target.value||undefined})}/></label>
           </div>
           {!free&&page.imageRef && !page.picture&&<small>原稿配图 {page.imageRef.split('/').pop()}。请用图文版式补图。</small>}
           {!free&&page.layout==='compare'&&page.body.trim()&&!page.body.includes('：')&&<small>用「标签：内容」设置栏标题。</small>}
@@ -1280,9 +1277,9 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
             },'读取音视频')}/>
             {page.clip&&<button onClick={()=>update({clip:undefined})}>移除 {page.clip.slice(-3).toUpperCase()}</button>}
           </div>}
-          <label className="draft-inline">来源<input maxLength={500} placeholder="图号、文献或 DOI" value={page.source} onChange={e=>update({source:e.target.value})}/></label>
-          <button aria-label="拆成两页并预览" disabled={!!page.canvas||lines(page).length<2 || draft.pages.length>=maxPages || page.layout==='figure'||page.layout==='course'}
-            onClick={()=>propose(splitPage(page),'拆分预览','讲稿保留在第一页。')}>预览拆页</button>
+          <label className="draft-inline page-source">来源<input maxLength={500} placeholder="图号、文献或 DOI" value={page.source} onChange={e=>update({source:e.target.value})}/></label>
+          {!page.canvas&&page.layout!=='figure'&&page.layout!=='course'&&<button aria-label="拆成两页并预览" disabled={lines(page).length<2 || draft.pages.length>=maxPages}
+            onClick={()=>propose(splitPage(page),'拆分预览','讲稿保留在第一页。')}>预览拆页</button>}
         </>:tab==='review'?<>
           {original&&<small title={new Date(original.date).toLocaleString()}>试讲于 {compactDate(original.date)}</small>}
           {!speech.length&&<div className="draft-empty-state" role="status">
