@@ -3,7 +3,7 @@ import {CloudPanel,stages} from './CloudPanel'
 import {Icon} from '../studio/Tools'
 import {pickDirectory} from './directory-picker'
 import {discoverProjects,migrateProjects,rebindProject,unlinkedCount} from '../studio/managed'
-import {useEffect,useState} from 'react'
+import {useEffect,useId,useState} from 'react'
 import {Button,IconClockOutlineRegular} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {footerOf,footers,pageFonts,paragraphGaps,themes,type Deck} from '../studio/model'
 import {citationFormats,defaultTemplate,validateCitations} from '../studio/citations'
@@ -127,7 +127,25 @@ export function ProjectSettings({draft,edit,openEditor,disabled,folder,branch,re
   </section>
 }
 
+function CopyAction({label,value,preview}:{label:string;value:string;preview?:string}){
+  const [result,report]=useState('')
+  useEffect(()=>{
+    if(!result)return
+    const timer=setTimeout(()=>report(''),result==='已复制'?1800:3500)
+    return ()=>clearTimeout(timer)
+  },[result])
+  async function copy(){
+    try{await navigator.clipboard.writeText(value);report('已复制')}
+    catch{report('复制失败')}
+  }
+  return <button type="button" className="coach-copy-action" aria-label={'复制'+label} title={result||'复制'+label+' · '+value}
+    data-result={result} onClick={()=>void copy()}>
+    {result!=='复制失败'&&preview}<Icon name={result==='已复制'?'check':'copy'} size={15}/><span role="status">{result}</span>
+  </button>
+}
+
 export function StorageSettings({project,draft,clearCache,disabled}:ProjectControls){
+  const outputId=useId()
   const [root,setRoot]=useState('')
   const [unlinked,count]=useState(0)
   const [hasRecords,setHasRecords]=useState(false)
@@ -219,6 +237,7 @@ export function StorageSettings({project,draft,clearCache,disabled}:ProjectContr
           if(e.key==='Enter'&&changed&&root.trim()){e.preventDefault();void manage(false)}
           if(e.key==='Escape'&&changed){e.stopPropagation();setRoot(original)}
         }} onChange={e=>setRoot(e.target.value)}/>
+      {!changed&&root&&<CopyAction key={root} label="项目目录" value={root}/>}
       <button type="button" disabled={locked} aria-label="选择文件夹" title="选择文件夹" onClick={()=>void browse()}><Icon name="file" size={19}/></button>
       {changed&&<button type="button" disabled={locked||!root.trim()} aria-label="保存项目目录" title="保存项目目录" onClick={()=>void manage(false)}><Icon name="save" size={18}/></button>}
     </div>
@@ -232,12 +251,13 @@ export function StorageSettings({project,draft,clearCache,disabled}:ProjectContr
         try{await rebindProject(item);setMoved(list=>list.filter(row=>row.id!==item.id));confirm({text:'请重新打开项目核对源稿'})}
         catch(e){setError(e instanceof Error?e.message:'关联失败')}finally{setBusy(false)}
       }}>确认换目录</button></div>)}
-    <label className="draft-preference"><span>历史版本和导出文件仅存本机<small>{output||'仅影响新生成的文件'}</small></span>
-      <input type="checkbox" role="switch" disabled={unavailable} checked={!!output} onChange={async event=>{
+    <div className="draft-preference coach-output"><div><label htmlFor={outputId}>历史版本和导出文件仅存本机</label>
+      {output?<div className="coach-copy-value"><small title={output}>{output}</small><CopyAction key={output} label="导出目录" value={output}/></div>:<small>仅影响新生成的文件</small>}
+      </div><input id={outputId} type="checkbox" role="switch" disabled={unavailable} checked={!!output} onChange={async event=>{
         setBusy(true)
         try{const result=await api('project-disk',{action:'artifacts',localOnly:event.target.checked});setOutput(result.output??'')}
         catch{setError('无法保存存储设置')}finally{setBusy(false)}
-      }}/></label>
+      }}/></div>
     <CloudPanel root={original} disabled={unavailable} scope={scope} project={project} projectName={draft?.name}/>
     <div className="storage-line coach-sync-group">
       <strong>试讲同步</strong>
@@ -322,12 +342,12 @@ export function Diagnostics({about,sessionId}:{about:boolean;sessionId?:string})
   }
   return <section className={about?'coach-def-body coach-about':'coach-def-body'}>
     {about?<>
-      <div className="coach-setting-row">PPT 演讲搭子<strong>v{renderer.version}</strong></div>
+      <div className="coach-setting-row">PPT 演讲搭子<div className="coach-copy-value"><strong>v{renderer.version}</strong><CopyAction label="插件版本" value={renderer.version}/></div></div>
       {snapshot&&<div className="coach-setting-row">课件转换<small>{capabilities(snapshot.platform).office?'优先尝试 Windows PowerPoint，失败后用内置预览':'内置 PPTX 预览，导出图片版 PDF。旧版 PPT 请先另存为 PPTX 或 PDF。'}</small></div>}
       <div className="coach-setting-row">本机字体<small>{fonts}</small></div>
-      <div className="coach-setting-row">项目地址<a href={homepage} target="_blank" rel="noreferrer">GitHub</a></div>
-      <div className="coach-setting-row">构建版本<small>{renderer.build}</small></div>
-      <div className="coach-setting-row">提示词版本<small title={promptMeta.hash}>v{promptMeta.version} · {promptMeta.hash.slice(0,12)}</small></div>
+      <div className="coach-setting-row">项目地址<a href={homepage} target="_blank" rel="noreferrer">GitHub ↗</a></div>
+      <div className="coach-setting-row">构建版本<div className="coach-copy-value"><small title={renderer.build}>{renderer.build}</small><CopyAction label="构建版本" value={renderer.build}/></div></div>
+      <div className="coach-setting-row">提示词版本<div className="coach-copy-value"><small title={promptMeta.hash}>v{promptMeta.version} · {promptMeta.hash.slice(0,12)}</small><CopyAction label="提示词版本" value={`v${promptMeta.version} · ${promptMeta.hash}`}/></div></div>
       {snapshot&&<div className="coach-setting-row">运行环境<small>{platforms[snapshot.platform]??snapshot.platform} {snapshot.arch} · Node {snapshot.node}</small></div>}
     </>:<>
       <div className="coach-log-tools">
@@ -345,6 +365,8 @@ export function Diagnostics({about,sessionId}:{about:boolean;sessionId?:string})
           <div className="coach-log-meta" role="status" title={snapshot&&`日志级别：${levels[snapshot.level]??snapshot.level}`}>本次运行 · 最近 {rows.length} 条<button type="button" disabled={loading} onClick={copyDiagnostics}>{copyState||'复制诊断'}</button></div>
           <ul>{rows.map((row,index)=>{
             const operation=row.stage?stages[row.stage]??row.stage:row.operation??row.category
+            const id=row.traceId||row.requestId
+            const idLabel=row.category==='sync'?'同步 ID':row.traceId?'追踪 ID':'请求 ID'
             const status=row.success===undefined?row.level:row.success?'success':'error'
             const action=row.action&&names[row.action]
             const result=row.success===undefined?(row.level==='info'?'':levels[row.level]??row.level):row.success?'成功':'失败'
@@ -352,7 +374,8 @@ export function Diagnostics({about,sessionId}:{about:boolean;sessionId?:string})
             return <li key={index} title={[row.traceId,row.requestId!==row.traceId&&row.requestId].filter(Boolean).join(' · ')}>
               <time dateTime={row.at}>{new Date(row.at).toLocaleTimeString('zh-CN',{hour12:false})}</time>
               <span>{showAction&&operation==='studio'?action:<>{names[operation]??operation}{showAction&&' · '+action}</>}{row.http&&!row.code&&' · '+row.http}
-                {row.stage&&<small> · {row.traceId?.slice(0,8)}{row.uploaded!==undefined&&' · 上传 '+row.uploaded+' 下载 '+row.downloaded+' 复用 '+row.reused}{!!row.conflicts&&' · 冲突 '+row.conflicts}</small>}
+                {row.stage&&<small>{row.uploaded!==undefined&&' · 上传 '+row.uploaded+' 下载 '+row.downloaded+' 复用 '+row.reused}{!!row.conflicts&&' · 冲突 '+row.conflicts}</small>}
+                {id&&<CopyAction key={id} label={idLabel+' '+id.slice(0,8)} value={id} preview={id.slice(0,8)}/>}
                 {row.code&&<small> · {row.page&&`第 ${row.page} 页 · `}{row.code}</small>}</span>
               <span className="coach-log-duration">{row.durationMs!==undefined&&ms(row.durationMs)}</span>
               <span data-status={result?status:undefined}>{result}</span>

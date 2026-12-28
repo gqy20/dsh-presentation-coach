@@ -37,12 +37,18 @@ try{
   const errors=[]
   p.on('pageerror',e=>errors.push(e.message))
   const root='/demo/projects'
-  const mock={diagnostics:{level:'info',platform:'darwin',arch:'arm64',node:'22',metrics:[],events:[{category:'sync',stage:'scan',level:'info',traceId:'abc12345',at:'2025-01-01T12:00:00Z'}]},
+  await p.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{
+    if(window.denyCopy)throw Error('denied')
+    window.copied=text
+  }}}))
+  const mock={diagnostics:{level:'info',platform:'darwin',arch:'arm64',node:'22',metrics:[],events:[
+    {category:'sync',stage:'scan',level:'info',traceId:'abc12345-1234-1234-1234-123456789abc',at:'2025-01-01T12:00:00Z'},
+    {category:'route',level:'error',requestId:'def12345-1234-1234-1234-123456789abc',durationMs:1200,at:'2025-01-01T12:00:01Z'}]},
     'speech-status':{source:'none'},'project-disk':{path:root,output:root+'/'+'longpath'.repeat(12)},archive:{enabled:true,audio:false}}
   await p.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({contentType:'text/html',body:'<!doctype html><body style="margin:0"><main style="height:100vh"></main>'}):r.fulfill({json:mock[new URL(r.request().url()).pathname.split('/').at(-1)]??{}}))
   const open=async template=>{
     await p.goto('http://localhost/?'+template)
-    for(const path of ['src/workspace/client.css','src/workspace/preferences.css'])await p.addStyleTag({path})
+    for(const path of ['client','preferences','compact-actions','credentials'])await p.addStyleTag({path:`src/workspace/${path}.css`})
     await p.addScriptTag({content:bundle.outputFiles[0].text})
     await p.getByLabel('切换模板').waitFor()
   }
@@ -50,6 +56,12 @@ try{
   const font=p.getByLabel('科研西文字体')
   const narrow=async()=>assert.ok(await p.locator('.coach-settings-scroll').evaluate(el=>el.scrollWidth<=el.clientWidth))
   const shot=async name=>{if(process.env.COACH_SCREENSHOTS)await p.screenshot({path:'.build-tmp/prefs-'+name+'.png'})}
+  const copy=async(name,value)=>{
+    const button=p.getByRole('button',{name:'复制'+name,exact:true})
+    await button.click()
+    await button.locator('[role=status]').filter({hasText:'已复制'}).waitFor({state:'attached'})
+    assert.equal(await p.evaluate(()=>window.copied),value)
+  }
   for(const template of ['literature','progress','defense','course','general']){
     await open(template)
     assert.equal(await p.locator('details,summary').count(),0)
@@ -104,7 +116,11 @@ try{
         const path=p.getByLabel('本机项目目录')
         await p.getByText(mock['project-disk'].output).waitFor()
         await p.getByText(/不含录音/).first().waitFor()
+        await copy('项目目录',root)
+        await copy('导出目录',mock['project-disk'].output)
+        assert.ok(await p.getByRole('switch',{name:/历史版本/}).isChecked())
         await path.fill('/demo/other')
+        assert.equal(await p.getByRole('button',{name:'复制项目目录'}).count(),0)
         assert.deepEqual(await p.evaluate(()=>[cloudProps.project,cloudProps.projectName,cloudProps.disabled]),['12345678-1234-4234-8234-123456789abc','项目设置测试',true])
         assert.ok(await p.getByLabel('扫描目录').isDisabled())
         await p.getByText('取消更改').click()
@@ -112,19 +128,36 @@ try{
         assert.ok(await p.getByLabel('扫描目录').isEnabled())
       }
       if(id==='diagnostics'){
+        await p.getByRole('button',{name:'运行日志'}).click()
+        await copy('请求 ID def12345',mock.diagnostics.events[1].requestId)
+        await narrow()
         await p.getByRole('button',{name:'云端同步'}).click()
         await p.getByText(/abc12345/).waitFor()
-        await p.getByLabel('同步 ID').fill('xyz')
+        await copy('同步 ID abc12345',mock.diagnostics.events[0].traceId)
+        await p.getByLabel('同步 ID',{exact:true}).fill('xyz')
         await p.getByText('没有匹配的同步 ID').waitFor()
-        await p.getByLabel('同步 ID').fill('abc')
+        await p.getByLabel('同步 ID',{exact:true}).fill('abc')
       }
-      if(id==='speech')await p.getByText('如何获取 API Key').waitFor()
-      if(id==='about')await p.getByText(/macOS/).waitFor()
+      if(id==='speech')await p.getByText('获取密钥').waitFor()
+      if(id==='about'){
+        await p.getByText(/macOS/).waitFor()
+        await p.evaluate(()=>window.denyCopy=true)
+        await p.getByRole('button',{name:'复制构建版本'}).click()
+        await p.getByText('复制失败',{exact:true}).waitFor()
+        await narrow()
+        await p.evaluate(()=>window.denyCopy=false)
+        await copy('构建版本',await p.locator('.coach-copy-value small').first().textContent())
+        await copy('插件版本',(await p.locator('.coach-copy-value strong').textContent()).slice(1))
+        const prompt=p.locator('.coach-copy-value small').last()
+        await copy('提示词版本',(await prompt.textContent()).split(' · ')[0]+' · '+await prompt.getAttribute('title'))
+        await p.locator('.coach-copy-action[data-result="已复制"]').first().waitFor({state:'detached'})
+        await p.mouse.move(0,0)
+      }
       await shot(id+'-'+width)
       assert.equal(await p.locator('details,summary').count(),0)
       await narrow()
     }
   }
   assert.deepEqual(errors,[])
-  console.log('八页设置宽窄布局、文稿分类、个人模板、AI 权限、目录更改取消、项目参数和同步日志筛选通过')
+  console.log('八页设置宽窄布局、文稿分类、个人模板、AI 权限、目录更改取消、项目参数、日志筛选、路径和完整 ID 复制及失败提示通过')
 }finally{await browser.close()}

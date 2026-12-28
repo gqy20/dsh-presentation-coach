@@ -1,0 +1,19 @@
+.coach-settings-modal .coach-output {cursor:default;margin-top:6px;padding-inline:0}
+.coach-output>div {min-width:0}
+.coach-output label {cursor:pointer}
+.coach-settings-modal .coach-copy-value {display:flex;align-items:center;gap:4px;min-width:0;max-width:100%}
+.coach-settings-modal .coach-copy-value small {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0}
+.coach-settings-modal .coach-def-body button.coach-copy-action {
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:28px;min-height:28px;flex:none;
+  width:auto;padding:0 5px;vertical-align:middle;background:transparent;border:0;border-radius:7px;color:#536c60;
+  cursor:pointer;font:inherit;font-size:12px;white-space:nowrap
+}
+.coach-settings-modal .coach-def-body button.coach-copy-action:is(:hover,:focus-visible) {background:#e1eee8;color:#134833}
+.coach-settings-modal .coach-copy-action:focus-visible {outline:2px solid #287355;outline-offset:1px}
+.coach-settings-modal .coach-copy-action span {min-width:0;flex:none}
+.coach-settings-modal .coach-copy-action:not([data-result='复制失败']) span {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.coach-settings-modal .coach-def-body .coach-copy-action[data-result='已复制'] {color:#167456}
+.coach-settings-modal .coach-def-body .coach-copy-action[data-result='复制失败'] {color:#a33328}
+.coach-settings-modal .coach-log-content li:has(.coach-copy-action) {padding-block:4px}
+.coach-settings-modal .coach-about .coach-setting-row a {color:#175845;text-decoration:none;font-size:13px}
+.coach-settings-modal .coach-about .coach-setting-row a:hover {text-decoration:underline;text-underline-offset:3px}
