@@ -24,7 +24,7 @@ function label(item:CanvasItem){
 
 type Props={
   linked?:DiagramControls;changeLayer?:(change:LayerChange)=>void
-  items:CanvasItem[];drawing:Element[];selected?:string;choose:(id:string)=>void
+  items:CanvasItem[];drawing:Element[];selected?:string;multiple:number;choose:(id:string)=>void;tools:React.ReactNode
   apply:(changes:ElementPatch[])=>boolean;imageTools:(item:CanvasItem)=>React.ReactNode;disabled:boolean
 }
 type Axis=typeof axes[number]
@@ -104,32 +104,39 @@ function Properties({item,change}:{item:CanvasItem;change:(change:LayerChange)=>
   </div>
   return null
 }
-export function CanvasFields({items,drawing,selected,choose,apply,imageTools,disabled,linked,changeLayer}:Props){
+export function CanvasFields({items,drawing,selected,multiple,choose,apply,imageTools,disabled,linked,changeLayer,tools}:Props){
   const nodes=new Map(items.map(item=>[canvasId(item),item]))
   const order=[...drawing].reverse().flatMap(item=>item.id&&nodes.has(item.id)?[item.id]:[])
   const ids=Array.from(new Set([...order,...nodes.keys()]))
   const names=new Map<string,string[]>()
   for(const [key,node] of nodes){const name=label(node);names.set(name,[...names.get(name)??[],key])}
-  const id=selected&&nodes.has(selected)?selected:ids[0]
+  const id=multiple?'':selected??''
   const item=nodes.get(id)
-  if(!item)return null
+  const picker=<label>图层<select aria-label="选择画布图层" value={id} onChange={event=>choose(event.target.value)}>
+        <option value="" disabled>{multiple?`已选 ${multiple+1} 项`:'选择图层'}</option>
+        {ids.map(key=>{
+          const node=nodes.get(key)!,name=label(node),matches=names.get(name)!
+          return <option key={key} value={key}>{node.locked?'已锁定 · ':''}{name}{matches.length>1?' '+(matches.indexOf(key)+1)+(node.kind==='text'?' · '+node.text.slice(0,8):''):''}</option>
+        })}
+      </select></label>
+  const back=<button type="button" className="canvas-back" aria-label="返回页面设置" onClick={()=>choose('')}>页面</button>
+  if(!item)return <fieldset className="canvas-fields" aria-label="画布编辑" disabled={disabled}>
+    <div className="canvas-object">{picker}{!!multiple&&back}</div>
+    {tools}
+  </fieldset>
   const box=drawing.find(el=>el.id===id)??item
   const member=linked&&item.group?.startsWith('node-')
   const free=!linked||diagramFrames.includes(item.id)
   function patch(change:ElementPatch){choose(id);return apply([{id,...change}])}
   const lock=item.locked?'解锁':'锁定'
   return <fieldset className="canvas-fields" aria-label="画布编辑" disabled={disabled}>
-    {linked&&<DiagramFields {...linked} item={item} choose={choose}/>}
     <div className="canvas-object">
-      <label>图层<select aria-label="选择画布图层" value={id} onChange={event=>choose(event.target.value)}>
-        {ids.map(key=>{
-          const node=nodes.get(key)!,name=label(node),matches=names.get(name)!
-          return <option key={key} value={key}>{node.locked?'已锁定 · ':''}{name}{matches.length>1?' '+(matches.indexOf(key)+1)+(node.kind==='text'?' · '+node.text.slice(0,8):''):''}</option>
-        })}
-      </select></label>
+      {picker}
       {item.kind==='image'&&!item.locked&&<div className="canvas-replace">{imageTools(item)}</div>}
       {!linked&&<button type="button" title={lock} aria-label={lock} aria-pressed={!!item.locked} onClick={()=>patch({locked:!item.locked})}><LayerIcon name={item.locked?'lock':'unlock'}/></button>}
+      {back}
     </div>
+    {linked&&<DiagramFields {...linked} item={item} choose={choose}/>}
     <fieldset disabled={item.locked} key={id}>
       {item.kind==='text'&&free&&<textarea rows={2} aria-label="画布文字" defaultValue={item.text} key={item.text}
         onBlur={event=>{
@@ -140,6 +147,7 @@ export function CanvasFields({items,drawing,selected,choose,apply,imageTools,dis
           if(event.key==='Escape'){event.currentTarget.value=item.text;event.currentTarget.blur()}
           if((event.metaKey||event.ctrlKey)&&event.key==='Enter'){event.preventDefault();event.currentTarget.blur()}
         }}/>}
+      {item.kind==='text'&&!item.locked&&tools}
       {changeLayer&&!linked&&<Properties item={item} change={changeLayer}/>}
       {(free||member)&&<Position box={box} free={free} patch={patch}/>}
       <div className="canvas-order" role="group" aria-label="调整画布层级">
@@ -152,5 +160,6 @@ export function CanvasFields({items,drawing,selected,choose,apply,imageTools,dis
         {!linked&&item.group&&<button type="button" onClick={()=>patch({group:null})}>移出组合</button>}
       </div>
     </fieldset>
+    {(item.kind!=='text'||item.locked)&&tools}
   </fieldset>
 }

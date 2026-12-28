@@ -1,4 +1,5 @@
 import {useLayoutEffect,useMemo,useRef,useState,type KeyboardEvent,type PointerEvent} from 'react'
+import {createPortal} from 'react-dom'
 import {describe,type Box,type Reference,type ElementPatch} from './elements'
 import {alignElements,alignLabels,type Alignment,capture,clamp,pick,snap,union} from './selection'
 import {sourceOf,vector,vectorPrefix} from './vectors'
@@ -11,12 +12,13 @@ import {directional,phase,compatibleEffect,animationEffects,type Animation,type 
 
 type Props={format?:(line:string,start:number,end:number,color?:string)=>void;items:Element[];number:number;linked:boolean;highlight?:Reference;quote:(ref:Reference,source?:SVGSVGElement)=>void;apply:(changes:ElementPatch[])=>void;fail:(text:string)=>void;imageTools:(item:Extract<Element,{kind:'image'}>)=>React.ReactNode;
   objects?:Map<string,CanvasItem>;inspect?:(id:string)=>void;inspected?:string
-  diagram?:boolean;choose?:(id:string)=>void;changeLayer?:(change:LayerChange)=>void
+  diagram?:boolean;choose?:(id:string,more?:string[])=>void;changeLayer?:(change:LayerChange)=>void
+  more?:string[];toolHost?:HTMLDivElement|null
   animations?:Animation[];animate:(animation:Animation|null,removeTarget?:string)=>void}
 type Gesture={x:number;y:number;mode:'select'|'move'|'resize';initial?:Box;hit?:Element;toggle:boolean}
 type Region={box:Box;ids:string[];horizontal?:number;vertical?:number}
 const names={text:'文字',image:'图片',chart:'图表',rect:'色块',table:'表格'}
-export function SelectionLayer({format,items,number,linked,highlight,quote,apply,fail,imageTools,animations,animate,objects,inspect,inspected,diagram,choose:sync,changeLayer}:Props){
+export function SelectionLayer({format,items,number,linked,highlight,quote,apply,fail,imageTools,animations,animate,objects,inspect,inspected,diagram,choose:sync,changeLayer,more,toolHost}:Props){
   const root=useRef<SVGSVGElement>(null),drag=useRef<Gesture|undefined>(undefined)
   const menu=useRef<HTMLDivElement>(null)
   const [typing,type]=useState<Element>()
@@ -31,10 +33,17 @@ export function SelectionLayer({format,items,number,linked,highlight,quote,apply
   const selectedNode=nodes[node]
   const title=excerpt?'选文':node?'SVG · '+selectedNode?.tagName:single?single.tex?'公式':vectorData?'SVG':names[single.kind]:current.length?current.length+' 项':'区域'
   useLayoutEffect(()=>{
-    const selected=inspected&&items.find(item=>item.id===inspected)
-    set(highlight?{box:highlight.box,ids:highlight.elements.map(item=>item.id)}:selected?{box:union([selected]),ids:[inspected]}:undefined)
+    const selected=inspected?items.filter(item=>item.id===inspected||more?.includes(item.id!)):[]
+    set(old=>highlight?{box:highlight.box,ids:highlight.elements.map(item=>item.id)}:selected.length?{box:union(selected),ids:selected.map(item=>item.id!)}:old?.ids.length===0?old:undefined)
     choose(highlight?.node??0);select('');edit(false)
-  },[items,highlight,inspected])
+  },[items,highlight,inspected,more])
+  function syncCanvas(list:Element[]){
+    if(!objects?.size)return
+    const ids=list.map(item=>item.id!).filter(id=>objects.has(id))
+    sync?.(ids[0]??'',ids.length>1?ids.slice(1):undefined)
+  }
+  function clearSelection(){set(undefined);over(undefined);syncCanvas([])}
+  const placeTools=(tools:React.ReactElement)=>toolHost?createPortal(tools,toolHost):tools
   function point(event:React.MouseEvent<SVGSVGElement>){
     const rect=event.currentTarget.getBoundingClientRect()
     return {x:clamp((event.clientX-rect.left)*1280/rect.width,1280),y:clamp((event.clientY-rect.top)*720/rect.height,720)}
@@ -93,14 +102,15 @@ export function SelectionLayer({format,items,number,linked,highlight,quote,apply
     const {hit,toggle,initial,mode,x,y}=gesture
     if(!moving){
       const list=hit?toggle?current.includes(hit)?current.filter(item=>item!==hit):[...current,hit]:[hit]:[]
-      if(!toggle&&hit?.id&&objects?.has(hit.id))sync?.(hit.id)
+      syncCanvas(list)
       set(list.length?{box:union(list),ids:list.map(item=>item.id!)}:hit?undefined:{box:{x:clamp(x-12,1256),y:clamp(y-12,696),w:24,h:24},ids:[]})
     }else if(region&&initial&&mode!=='select'){
       const {box}=region
       if(mode==='move')apply(current.map(item=>({id:item.id!,x:item.x+box.x-initial.x,y:item.y+box.y-initial.y})))
       else if(single)apply([{id:single.id!,w:box.w,h:box.h,...(single.kind==='text'&&{size:clamp(Math.round(single.size*box.h/initial.h),180,8)})}])
       set(undefined)
-    }else if(region&&(region.box.w<2||region.box.h<2))set(undefined)
+    }else if(region&&(region.box.w<2||region.box.h<2))clearSelection()
+    else if(region)syncCanvas(current)
   }
   function quoteOnEnter(event:KeyboardEvent<SVGSVGElement|HTMLInputElement|HTMLButtonElement>){
     if(event.key!=='Enter'||event.defaultPrevented||event.nativeEvent.isComposing||event.ctrlKey||event.metaKey||event.altKey)return
@@ -127,7 +137,7 @@ export function SelectionLayer({format,items,number,linked,highlight,quote,apply
       if(!canvas.isConnected||!root.current)return
       const elements=current.map(describe)
       quote({key:crypto.randomUUID(),number,box:region.box,elements,label:title,...(excerpt&&{excerpt,start:startOffset,end:startOffset+excerpt.length}),node:node||undefined,shot:shot&&shot.length<1800000?shot:undefined},keepSelecting?undefined:root.current)
-      set(undefined)
+      clearSelection()
     }catch(error){fail((error as Error).message)}finally{send(false)}
   }
   const mark=(color?:string)=>{
@@ -144,7 +154,7 @@ export function SelectionLayer({format,items,number,linked,highlight,quote,apply
         event.preventDefault();popup(hit,event.clientX,event.clientY)
       }}
       onKeyDown={event=>{
-        if(event.key==='Escape'){set(undefined);over(undefined)}
+        if(event.key==='Escape')clearSelection()
         else if(single&&event.key==='F2'){event.preventDefault();direct(single)}
         else if(single&&object&&event.key==='F10'&&event.shiftKey){
           const rect=event.currentTarget.getBoundingClientRect();event.preventDefault();popup(single,rect.x+single.x*rect.width/1280,rect.y+single.y*rect.height/720)
@@ -190,13 +200,13 @@ export function SelectionLayer({format,items,number,linked,highlight,quote,apply
         </>}
       </>}
     </div>
-    {region&&!moving&&<div className="element-tools" role="group" aria-label="选区工具" onKeyDown={event=>{if(event.key==='Escape'){root.current?.focus({preventScroll:true});set(undefined)}}}>
+    {region&&!moving&&placeTools(<div className="element-tools" role="group" aria-label="选区工具" onKeyDown={event=>{if(event.key==='Escape'){root.current?.focus({preventScroll:true});clearSelection()}}}>
       <div className="element-options">
       <button className="element-quote" aria-label={'引用'+title} aria-keyshortcuts="Enter Shift+Enter" disabled={!linked||sending} onKeyDown={quoteOnEnter} onClick={event=>void reference(event.shiftKey)} title="Enter 引用并输入 · 按住 Shift 继续选择">{excerpt?'引用选文':current.length>1?'引用 '+title:current.length?'引用':'引用区域'}</button>
-      {object&&<button onClick={()=>inspect?.(single!.id!)}>编辑图层</button>}
-      {locked&&object&&<button onClick={()=>apply([{id:single!.id,locked:false}])}>解锁</button>}
+      {object&&!toolHost&&<button onClick={()=>inspect?.(single!.id!)}>编辑图层</button>}
+      {locked&&object&&!toolHost&&<button onClick={()=>apply([{id:single!.id,locked:false}])}>解锁</button>}
       {!locked&&<>
-      {single?.kind==='image'&&imageTools(single)}
+      {single?.kind==='image'&&!toolHost&&imageTools(single)}
       {single?.kind==='text'&&<>
         <button aria-pressed={textMode} onClick={()=>{select('');edit(!textMode)}}>选词</button>
         {textMode?<><input autoFocus className="excerpt" readOnly aria-label="选取引用文字" value={single.value} onKeyDown={event=>{
@@ -225,7 +235,7 @@ export function SelectionLayer({format,items,number,linked,highlight,quote,apply
         </>}
       </>}
       {single&&supports(single.kind,'color')&&'color' in single&&!textMode&&<label className="element-color" title="元素颜色"><span aria-hidden="true">A</span><input aria-label={'元素'+elementFields.color.label} type="color" defaultValue={'#'+single.color} key={'color'+single.id+single.color} onBlur={event=>{const color=event.target.value.slice(1);if(color.toLowerCase()!==single.color.toLowerCase())apply([{id:single.id!,color}])}}/></label>}
-      {single&&!textMode&&!node&&<select value="" aria-label="图层顺序" onChange={event=>apply([{id:single.id,layer:event.target.value as keyof typeof layerLabels}])}>
+      {single&&!toolHost&&!textMode&&!node&&<select value="" aria-label="图层顺序" onChange={event=>apply([{id:single.id,layer:event.target.value as keyof typeof layerLabels}])}>
         <option value="" disabled>图层</option>
         {Object.entries(layerLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
       </select>}
@@ -269,10 +279,10 @@ export function SelectionLayer({format,items,number,linked,highlight,quote,apply
         const group=crypto.randomUUID()
         apply(current.map(item=>({id:item.id,group})))
       }}>组合</button>}
-      {!!current.length&&<button aria-label="还原" title="还原所选元素" onClick={()=>apply(current.map(item=>({id:item.id!,reset:true})))}><Icon name="reset"/></button>}
+      {!!current.length&&(!toolHost||!single)&&<button aria-label="还原" title="还原所选元素" onClick={()=>apply(current.map(item=>({id:item.id!,reset:true})))}><Icon name="reset"/></button>}
       </>}
       </div>
-      <button aria-label="取消选区" title="取消选区 · Esc" onClick={()=>{root.current?.focus({preventScroll:true});set(undefined)}}><Icon name="close"/></button>
-    </div>}
+      {!toolHost&&<button aria-label="取消选区" title="取消选区 · Esc" onClick={()=>{root.current?.focus({preventScroll:true});clearSelection()}}><Icon name="close"/></button>}
+    </div>)}
   </>
 }

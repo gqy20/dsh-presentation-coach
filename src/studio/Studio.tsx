@@ -428,7 +428,8 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
   const [proposal,preview]=useState<Proposal>()
   const {grant,setGrant,linkControl}=useProjectLink(session?.sessionId,p.id,p.draft,id,select)
   const [expanded,expand]=useState(!session||report?.studio?.project===initial.id)
-  const [inspected,inspectLayer]=useState<{page:string;object:string}>()
+  const [inspected,inspectLayer]=useState<{page:string;object:string;more?:string[]}>()
+  const [toolHost,setToolHost]=useState<HTMLDivElement|null>(null)
   useEffect(()=>{
     if(fields.current)fields.current.scrollTop=0
   },[tab,expanded,session])
@@ -472,6 +473,12 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
   const audit=results[idx].sheet!
   const free=page.canvas?.mode==='free'
   const canvasObjects=useMemo(()=>new Map(page.canvas?.items.map(item=>[canvasId(item),item])),[page.canvas])
+  const targetLayer=inspected?.page===page.id&&canvasObjects.has(inspected.object)?inspected:undefined
+  const multiple=targetLayer?.more?.filter(id=>canvasObjects.has(id)).length??0
+  function chooseLayer(object:string,more?:string[]){
+    inspectLayer(object?{page:page.id,object,more}:undefined)
+  }
+  useEffect(()=>{if(fields.current)fields.current.scrollTop=0},[page.id,targetLayer?.object,multiple])
   useEffect(()=>{
     prefetchPreview(draft,idx-1)
     prefetchPreview(draft,idx+1)
@@ -821,7 +828,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
   const estimate=page.notes.trim()?noteSeconds(page):0
   const notesHeading=<span className="draft-notes-head">讲稿
     <small title={'计划 '+clock(page.seconds)+' · 双击编辑时长'} data-over={estimate>page.seconds} onDoubleClick={()=>{
-      expand(true);setTab('edit');requestAnimationFrame(()=>fields.current?.querySelector<HTMLInputElement>('.draft-duration input')?.focus())
+      inspectLayer(undefined);expand(true);setTab('edit');requestAnimationFrame(()=>fields.current?.querySelector<HTMLInputElement>('.draft-duration input')?.focus())
     }}>
       {estimate?'预计 '+(estimate<60?estimate+' 秒':clock(estimate)):'计划 '+clock(page.seconds)}{estimate>page.seconds&&' · 超 '+(estimate-page.seconds)+' 秒'}
     </small>
@@ -1038,7 +1045,8 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
           aria-keyshortcuts={session?'ArrowLeft ArrowUp ArrowRight ArrowDown':undefined}>
           <Preview playable deck={draft} index={idx} sheet={audit} play={playback?.done?null:playback} onPlayEnd={()=>setPlayback(prior=>prior?{...prior,done:true}:prior)}/>
         </div>
-          {!busy&&!proposal&&!incoming&&!page.clip&&<SelectionLayer key={page.id} diagram={!!page.canvas?.diagram} choose={object=>inspectLayer({page:page.id,object})} changeLayer={changeLayer}
+          {!busy&&!proposal&&!incoming&&!page.clip&&<SelectionLayer key={page.id} diagram={!!page.canvas?.diagram} choose={chooseLayer} changeLayer={changeLayer}
+            more={targetLayer?.more} toolHost={expanded&&tab==='edit'&&targetLayer?toolHost:null}
             objects={canvasObjects} inspected={inspected?.page===page.id?inspected.object:undefined} inspect={object=>{
               inspectLayer({page:page.id,object});setTab('edit');expand(true)
               if(fields.current)fields.current.scrollTop=0
@@ -1105,7 +1113,11 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
         </select>}
       </div>
       {session&&expanded&&<Splitter area="editor" label="调整预览与编辑区高度"/>}
-      <div ref={fields} className="draft-side">
+      <div ref={fields} className="draft-side" onKeyDown={event=>{
+        if(event.key!=='Escape'||event.defaultPrevented||event.nativeEvent.isComposing||!targetLayer||tab!=='edit')return
+        if((event.target as Element).matches('input,textarea,select'))return
+        event.stopPropagation();chooseLayer('');fields.current?.querySelector<HTMLButtonElement>('.draft-tabs button')?.focus()
+      }}>
         <div className="draft-tabs">
           <button aria-pressed={tab==='edit'} onClick={()=>setTab('edit')}>编辑</button>
           <button aria-label="试讲反馈" aria-pressed={tab==='review'} onClick={()=>setTab('review')}>反馈{speech.length?' · '+speech.length:''}</button>
@@ -1113,10 +1125,11 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
           {session&&expanded&&<button className="draft-expand" aria-label="关闭编辑面板" title="关闭编辑面板" onClick={()=>expand(false)}><Icon name="close"/></button>}
         </div>
         {tab==='edit'?<>
-          {page.canvas&&<CanvasFields changeLayer={changeLayer} items={page.canvas.items} drawing={audit.items} disabled={lockedTools}
+          {page.canvas&&<CanvasFields changeLayer={changeLayer} items={page.canvas.items} drawing={audit.items} disabled={lockedTools} multiple={multiple}
             linked={page.canvas.diagram&&{diagram:page.canvas.diagram,revise}}
-            selected={inspected?.page===page.id?inspected.object:undefined} choose={object=>inspectLayer({page:page.id,object})}
+            selected={targetLayer?.object} choose={chooseLayer} tools={targetLayer&&<div className="layer-tools" ref={setToolHost}/>}
             apply={adjust} imageTools={canvasImage}/>}
+          {!targetLayer&&<>
           <div className="draft-fields page-properties">
             {free?<div className="page-layout-static">版式<span>自由画布</span></div>:<label className="draft-layout-choice">版式
               <select aria-label="内容版式" value={page.layout==='course'?page.course?.kind??'text':'base:'+page.layout}
@@ -1262,7 +1275,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
               <option value="">无动画</option><option value="appear">末行点击出现</option>
               <optgroup label="转场">{Object.entries(transitions).map(([key,{label}])=><option key={key} value={key}>{label}</option>)}</optgroup>
             </select></label>
-            <label title="标题链接">链接<input placeholder="https://" aria-label="标题链接" value={page.link??''} onChange={e=>update({link:e.target.value||undefined})}/></label>
+            <label title="标题链接">链接<input placeholder="添加链接" aria-label="标题链接" value={page.link??''} onChange={e=>update({link:e.target.value||undefined})}/></label>
           </div>
           {!free&&page.imageRef && !page.picture&&<small>原稿配图 {page.imageRef.split('/').pop()}。请用图文版式补图。</small>}
           {!free&&page.layout==='compare'&&page.body.trim()&&!page.body.includes('：')&&<small>用「标签：内容」设置栏标题。</small>}
@@ -1277,9 +1290,10 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
             },'读取音视频')}/>
             {page.clip&&<button onClick={()=>update({clip:undefined})}>移除 {page.clip.slice(-3).toUpperCase()}</button>}
           </div>}
-          <label className="draft-inline page-source">来源<input maxLength={500} placeholder="图号、文献或 DOI" value={page.source} onChange={e=>update({source:e.target.value})}/></label>
+          <label className="draft-inline page-source" title="图号、文献或 DOI">来源<input maxLength={500} placeholder="添加来源" value={page.source} onChange={e=>update({source:e.target.value})}/></label>
           {!page.canvas&&page.layout!=='figure'&&page.layout!=='course'&&<button aria-label="拆成两页并预览" disabled={lines(page).length<2 || draft.pages.length>=maxPages}
             onClick={()=>propose(splitPage(page),'拆分预览','讲稿保留在第一页。')}>预览拆页</button>}
+          </>}
         </>:tab==='review'?<>
           {original&&<small title={new Date(original.date).toLocaleString()}>试讲于 {compactDate(original.date)}</small>}
           {!speech.length&&<div className="draft-empty-state" role="status">
