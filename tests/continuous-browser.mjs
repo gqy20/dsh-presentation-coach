@@ -10,8 +10,8 @@ const {SlideBridge}=await import('data:text/javascript;base64,'+Buffer.from(host
 const agent={id:'test-session',status:'running'},hooks={}
 const bridge=new SlideBridge()
 bridge.install({agents:{get:id=>id===agent.id?agent:undefined},on:(name,fn)=>hooks[name]=fn,tools:{register(){},guard(){}}})
-async function enter(){
-  const message={id:crypto.randomUUID(),source:{kind:'user'},content:[]}
+async function enter(text=''){
+  const message={id:crypto.randomUUID(),source:{kind:'user'},content:[{type:'text',text}]}
   hooks['agent/inbox/inserted']({agent,message})
   const {messages}=await hooks['agent/pre-step']({agent,messages:[message]},async()=>({kind:'enter',messages:[message]}))
   const ref=messages[1]?.content[0].text.match(/ref=([a-f0-9-]+)/)?.[1]
@@ -59,6 +59,17 @@ mount()
   b.onResolve({filter:/dsh-client-ui-primitives/},()=>({path:'ui',namespace:'host'}))
   b.onLoad({filter:/.*/,namespace:'host'},()=>({contents:"export const Button='button',IconSettingsOutlineRegular=()=>null"}))
   b.onLoad({filter:/[\\/]Studio\.tsx$/},({path})=>({contents:readFileSync(path,'utf8')+'\nexport {Editor}',loader:'tsx'}))
+  b.onResolve({filter:/^\.\/useStudioAgent$/},()=>({path:'cloud-stub',namespace:'mock'}))
+  b.onLoad({filter:/^cloud-stub$/,namespace:'mock'},()=>({resolveDir:process.cwd(),contents:`
+    import {useStudioAgent as useAgent} from './src/studio/useStudioAgent'
+    window.transfers=[]
+    export function useStudioAgent(state,options){
+      return useAgent(state,{...options,cloud:async(action,canAccess)=>{
+        if(!canAccess())throw Error('revoked')
+        window.transfers.push(action)
+        return JSON.stringify({connected:true,state:action==='sync'?'same':'local',account:'private'})
+      }})
+    }`}))
 }}],define:{coachBuild:'"test"'},jsx:'automatic',bundle:true,write:false,format:'iife'})
 const browser=await chromium.launch({channel:'chrome',headless:true}).catch(()=>chromium.launch({channel:'msedge',headless:true}))
 try{
@@ -85,9 +96,12 @@ try{
   await mount()
   await p.getByLabel('关联对话',{exact:true}).click()
   await active.waitFor()
-  const ref=await enter()
+  const ref=await enter('同步当前项目到坚果云')
   const read=async()=> (await execute('read',ref,{pages:[1],fields:['title','notes']}))[0]
   assert.equal((await read()).title,'原始标题')
+  assert.deepEqual(await execute('cloud',ref,{action:'sync'}),{connected:true,state:'same'})
+  await assert.rejects(execute('cloud',ref,{action:'sync'}),/SCOPE_DENIED/)
+  assert.deepEqual(await p.evaluate(()=>window.transfers),['sync'])
   for(const title of ['第一次修改','第二次修改']){
     const result=await execute('batch',ref,{updates:[{number:1,title}]})
     assert.equal(result.state,'saved')
@@ -166,6 +180,9 @@ try{
   assert.equal(await p.getByLabel('AI 修改方式').inputValue(),'view')
   const view=await enter()
   assert.equal((await execute('status',view)).readOnly,true)
+  assert.deepEqual(await execute('cloud',view,{action:'check'}),{connected:true,state:'local'})
+  await assert.rejects(execute('cloud',view,{action:'sync'}),/SCOPE_DENIED/)
+  assert.deepEqual(await p.evaluate(()=>window.transfers),['check'])
   assert.equal((await execute('preview',view,{number:1,updates:[{number:1,title:'只看'}]})).candidateId,undefined)
   await assert.rejects(execute('batch',view,{standardize}),/SCOPE_DENIED/)
   await assert.rejects(execute('batch',view,{updates:[{number:1,title:'禁止写入'}]}),/SCOPE_DENIED/)

@@ -23,6 +23,7 @@ import {designOf,designTopics,visualRules,type Design} from './design'
 import {canvasCapabilities,helpTopics,studioHelp} from './design-help'
 export type {Editable} from './model'
 export type Selection={
+  cloudEnabled?:boolean
   readOnly?:boolean;visualRevision?:string
   canvas?:Page['canvas']
   references?:Reference[]
@@ -32,6 +33,7 @@ export type Selection={
   clip?:string; course?:Course; design?:Design; scope?:Access['scope']; snapshots?:Snapshot[]; theme?:string; footer?:string
 }
 export type Suggestion=Pick<Selection,'project'|'revision'|'pageId'|'index'> & {
+  cloud?:'status'|'check'|'sync'
   grid?:{numbers:number[];columns:number}
   taskId?:string
   cursor:number; traceId?:string; media?:Record<string,string>; pages:Editable[]; reason:string; autoApply?:string
@@ -77,7 +79,26 @@ function officeEnvironment(){
     libreoffice:installed(windows?'soffice.exe':'soffice',[process.env.LIBREOFFICE_PATH,'/Applications/LibreOffice.app','/usr/bin/libreoffice',...roots.map(root=>join(root,'LibreOffice/program/soffice.exe'))])}
 }
 const libraryActions=['projects','examples','openProject','duplicate']
-const actions=[...libraryActions,'audit','capabilities','elements','templates','rules','status','help','open','create','context','outline','read','styles','preview','batch','export','edit','propose']
+const actions=[...libraryActions,'audit','capabilities','elements','templates','rules','status','help','open','create','context','outline','read','styles','preview','batch','export','cloud','edit','propose']
+const cloudGrants=new WeakSet<Turn>()
+// Only an explicit, standalone request from the actual sender grants one transfer.
+function requestsSync(message:Message){
+  const part=message.content?.[0] as {type?:string;text?:string}|undefined
+  if(message.content?.length!==1||part?.type!=='text'||typeof part.text!=='string'||part.text.length>160)return false
+  const text=part.text.trim()
+  return /^(?:请|麻烦)?(?:帮我)?(?:现在|立即|马上)?(?:(?:把|将)?(?:刚才修改的|刚改的|当前的?|这份|这个|本)?(?:ppt|项目|演示稿|整稿|文稿)?同步(?:一下)?(?:到|至)?坚果云|同步(?:一下)?(?:当前|这份|这个|本)(?:ppt|项目|演示稿|整稿|文稿)(?:到|至)坚果云)[吧。！!]*$/i.test(text.replace(/ /g,''))||
+    /^(?:please )?sync (?:the |this |my )?(?:current )?(?:deck|presentation|ppt|project) (?:to|with) (?:jianguoyun|nutstore)[.!]?$/i.test(text)
+}
+function cloudReceipt(reply:string){
+  const data=JSON.parse(reply),result:Record<string,unknown>={}
+  for(const key of ['connected','auto','busy','conflict','failed'])if(typeof data?.[key]==='boolean')result[key]=data[key]
+  if(result.connected===undefined)throw new CoachError('RESULT_UNKNOWN','未收到有效的坚果云状态，请核对后再操作',{next:'check_status'})
+  if(Number.isSafeInteger(data.last)&&data.last>=0)result.last=data.last
+  if(['same','local','remote','conflict','missing'].includes(data.state))result.state=data.state
+  const counts=['uploaded','downloaded','reused','durationMs']
+  if(counts.every(k=>Number.isSafeInteger(data.summary?.[k])&&data.summary[k]>=0))result.summary=Object.fromEntries(counts.map(k=>[k,data.summary[k]]))
+  return JSON.stringify(result)
+}
 function parsePayload(payload:string){
   try{return JSON.parse(payload)}catch{throw new CoachError('INVALID_JSON','请检查 payload 的 JSON 格式',{field:'payload'})}
 }
@@ -142,7 +163,7 @@ function validateTarget(t:Selection):Selection {
     clip:t.clip,...(t.canvas&&{canvas:canvasOf(t.canvas)}),name:t.name.slice(0,120),section:t.section,page:editable(t.page),...(t.course&&{course:courseMetadata(t.course)}),source:t.source.slice(0,500),
     hasPicture:!!t.hasPicture,remarks:typeof t.remarks==='string'?t.remarks.slice(0,5000):undefined,
     candidate:t.candidate?.slice(0,2).map(editable),
-    readOnly:!!t.readOnly,visualRevision:optionalId(t.visualRevision),
+    cloudEnabled:t.cloudEnabled===true,readOnly:!!t.readOnly,visualRevision:optionalId(t.visualRevision),
     autoApply:!t.readOnly&&typeof t.autoApply==='string'&&/^[a-f0-9-]{36}$/.test(t.autoApply)?t.autoApply:undefined,
     feedback:!!t.feedback}
 }
@@ -302,9 +323,13 @@ export class SlideBridge {
     }else if(active?.token!==token||active.suspended)return {linked:false,reason:active&&!active.suspended?'other':'missing'}
     else active.expires=Date.now()+60000
     const answer=this.answers.get(sessionId)
+    if(answer?.cloud&&!this.active.get(sessionId)?.target.cloudEnabled){
+      this.commands.revoke(sessionId)
+      return {linked:true}
+    }
     const request=this.commands.take(sessionId,token)
-    if(request?.kind==='batch'&&answer?.batch)return {linked:true,answer:{...answer,receipt:request.id,traceId:request.traceId}}
-    if(answer?.batch)return {linked:true}
+    if(request?.kind==='batch'&&answer?.batch||request?.kind==='cloud'&&answer?.cloud)return {linked:true,answer:{...answer,receipt:request.id,traceId:request.traceId}}
+    if(answer?.batch||answer?.cloud)return {linked:true}
     return {linked:true,consumed:this.active.get(sessionId)?.consumed,answer:answer && answer.cursor>(cursor??0)?answer:undefined}
   }
   private resolve(session:string|undefined,ref:unknown){
@@ -354,6 +379,7 @@ export class SlideBridge {
       const context={action,traceId,session:sessionTag(session),projectHash:sessionTag(target?.project),revisionHash:sessionTag(target?.revision)}
       this.log?.debug('studio','started',context)
       try{
+        if(action==='cloud'&&Object.keys(input).some(k=>!['action','payload','ref'].includes(k)))throw new CoachError('INVALID_FIELDS','cloud 只接受 ref 和 payload')
         const result=await this.run(input,exec,traceId,timings)
         this.log?.info('studio','tool completed',{...context,...timings,durationMs:Date.now()-start,resultChars:result.length})
         return result
@@ -379,6 +405,7 @@ export class SlideBridge {
         consistency:{categories,actions:['audit','preview','batch'],elementAlign:elementFields.align.values,elementFont:supports('text','font')},
         preview:{pages:['all','changed','number[]'],columns:[1,8],commit:true,help:'preview'},
         batch:{restyle:true,transform:true,sections:true,renumber:true},
+        cloud:{scope:'all',payload:{action:['status','check','sync']},sync:'仅当前项目，需用户明确要求、直接保存授权和本轮读取'},
         elementStyles:{fields:elementFields,diagramFrames,unit:'px'},
         canvas:canvasCapabilities,maxPages:100,workspaceFiles:!!this.workspace,visionService:!!this.vision,exportFormats:['pptx','pdf','both'],exportScope:'all'})
       if(action==='help')return studioHelp(payload)
@@ -529,6 +556,29 @@ export class SlideBridge {
       }
       if(t.submitted&&writing)throw new CoachError('ALREADY_SUBMITTED','待确认或结果未知的操作只能提交一次，请先核对状态。',{next:'check_status'})
       const current=()=>this.resolve(session,ref)===t&&!liveFocus()?.suspended&&liveFocus()?.grantId===live.grantId&&liveFocus()?.target.revision===target.revision&&liveFocus()?.target.autoApply===live.target.autoApply
+      if(action==='cloud'){
+        if(access.scope!=='all'||live.target.scope!=='all')throw new CoachError('SCOPE_DENIED','坚果云需要当前项目整稿授权',{next:'new_turn'})
+        if(!live.target.cloudEnabled)throw new CoachError('PANEL_OFFLINE','当前面板未提供坚果云操作，请刷新右栏',{next:'stop'})
+        const query=typeof payload==='string'&&payload.length<=128&&parsePayload(payload)
+        const cloud=query?.action
+        if(!['status','check','sync'].includes(cloud)||Object.keys(query).length!==1)throw new CoachError('INVALID_FIELDS','仅传 action，值为 status、check 或 sync',{field:'payload'})
+        if(this.answers.has(t.sessionId)||this.commands.hasPending(t.sessionId))throw new CoachError('BUSY','请等待上一项操作结束',{next:'check_status'})
+        if(cloud==='sync'){
+          if(!autoApply||target.readOnly||live.target.readOnly||t.grantId!==live.grantId)throw new CoachError('SCOPE_DENIED','同步需要整稿直接保存授权',{next:'stop'})
+          if(!cloudGrants.has(t))throw new CoachError('SCOPE_DENIED','需要用户单独发送“同步当前项目到坚果云”，每次仅同步一次',{next:'new_turn'})
+          if(!t.read||fresh)throw new CoachError('READ_REQUIRED','请先读取当前版本的大纲或页面',{next:'read'})
+          if(t.submitted)throw new CoachError('ALREADY_SUBMITTED','先核对上次保存结果',{next:'check_status'})
+          cloudGrants.delete(t)
+        }
+        const {project,revision,pageId,index}=target
+        const answer:Suggestion={cloud,project,revision,pageId,index,access,cursor:++this.sequence,pages:[],reason:'坚果云',autoApply:cloud==='sync'?autoApply:undefined}
+        this.answers.set(t.sessionId,answer)
+        try{
+          const reply=await this.commands.request(t.sessionId,{kind:'cloud',token:t.token},exec.signal,traceId,timings)
+          if(!current())throw this.invalid(session,ref)
+          return cloudReceipt(reply)
+        }finally{if(this.answers.get(t.sessionId)===answer)this.answers.delete(t.sessionId)}
+      }
       // Keep the synchronous path for already-bound assets. Both operations validate
       // scope before reading the workspace and recheck the grant after every await.
       const prepareCandidate=(batch:Batch)=>{
@@ -760,6 +810,8 @@ export class SlideBridge {
       this.prune()
       const id=sessionOf(agent)
       if(!id)return
+      for(const turn of this.turns.values())if(turn.sessionId===id)cloudGrants.delete(turn)
+      if(this.answers.get(id)?.cloud==='sync')this.commands.revoke(id)
       const f=this.active.get(id)
       if(!f)return
       const saving=this.saving(id,agent,f)
@@ -810,6 +862,7 @@ export class SlideBridge {
       }
       const ref=randomUUID(),taskId=randomUUID()
       const turn={...item,saving:undefined,sender:undefined,taskId,read:false,submitted:false,expires:Date.now()+300000}
+      if(item.sender?.deref()===agent&&item.grantId===live.grantId&&requestsSync(user[user.length-1]))cloudGrants.add(turn)
       this.turns.set(ref,turn)
       this.stamp(turn,false)
       this.log?.info('studio','turn linked',{

@@ -3,7 +3,7 @@ import {CoachError,panelProblem} from '../issues'
 import type { Deck } from './model'
 
 export type Launch=({kind:'projects'|'examples';query:string}|{kind:'openProject'|'duplicate';source:'projects'|'examples';item:string}|{kind:'open'}|{kind:'templates'}|{kind:'create';localTemplate?:string;deck:Deck;media?:Record<string,string>})&{traceId?:string}
-type Work=Launch|{kind:'batch';token:string;exporting?:boolean}
+type Work=Launch|{kind:'batch';token:string;exporting?:boolean}|{kind:'cloud';token:string}
 type Timings={queueMs?:number;ackMs?:number}
 type Pending={id:string;traceId:string;work:Work;claimed:boolean;since:number;timings?:Timings;finish:(error?:Error,status?:string)=>void}
 
@@ -42,7 +42,7 @@ export class Commands {
       const abort=()=>finish(new CoachError('RESULT_UNKNOWN','已中止等待，请检查右栏状态',{next:'check_status'}))
       const timer=setTimeout(()=>finish(!this.pending.get(session)?.claimed?
         new CoachError('PANEL_OFFLINE','右栏未接收操作，请切回 PPT 面板后重试',{next:'correct'}):
-        new CoachError('RESULT_UNKNOWN','右栏未回执，请先核对项目状态，勿重复提交',{next:'check_status'})),work.kind==='batch'&&work.exporting?180000:30000)
+        new CoachError('RESULT_UNKNOWN','右栏未回执，请先核对项目状态，勿重复提交',{next:'check_status'})),work.kind==='cloud'||work.kind==='batch'&&work.exporting?180000:30000)
       const finish=(error?:Error,status?:string)=>{
         clearTimeout(timer)
         signal.removeEventListener('abort',abort)
@@ -52,14 +52,14 @@ export class Commands {
       }
       this.pending.set(session,{id,work,traceId,claimed:false,finish,since:performance.now(),timings})
       signal.addEventListener('abort',abort,{once:true})
-      this.notify(session,work.kind==='batch'?work.token:undefined)
+      this.notify(session,'token' in work?work.token:undefined)
     })
   }
   private available(session:string,token?:string){
     const entry=this.pending.get(session)
     if(!entry||entry.claimed)return
     const work=entry.work
-    if(work.kind==='batch'?token!==work.token:token!==undefined)return
+    if(('token' in work?work.token:undefined)!==token)return
     return entry
   }
   take(session:string,token?:string){
@@ -82,7 +82,8 @@ export class Commands {
     const entry=this.pending.get(session)
     if(!entry?.claimed||entry.id!==id)return false
     if(entry.timings)entry.timings.ackMs=performance.now()-entry.since
-    entry.finish(error?panelProblem(issue,error):undefined,status)
+    if(error&&entry.work.kind==='cloud')entry.finish(new CoachError('CLOUD_FAILED','请在设置中核对坚果云连接和当前项目状态，勿重复提交',{next:'check_status'}))
+    else entry.finish(error?panelProblem(issue,error):undefined,status)
     return true
   }
   revoke(session:string){

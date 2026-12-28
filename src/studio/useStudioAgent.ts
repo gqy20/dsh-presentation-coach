@@ -22,6 +22,7 @@ import {message,type DraftState} from './useProjectDraft'
 
 export type Proposal={deck:Deck;index:number;count:number;reason:string;detail?:string;native?:boolean;batch?:number[];followId?:string;traceId?:string;taskId?:string;canWrite?:()=>boolean}
 type AgentOptions={
+  cloud?:(action:'status'|'check'|'sync',canAccess:()=>boolean)=>Promise<string>
   quotes:Quotes
   linkControl:LinkControl
   session?:Session;report?:Report;autoApply?:string;feedbackEnabled?:boolean;busy:boolean;tab:string
@@ -51,6 +52,7 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
   visiblePage.current=page.id
   const access:Access={scope:grant.scope,numbers:snapshots?.map(row=>row.number)??[selectedIndex+1]}
   const binding=useConversation(session,{
+    cloudEnabled:!!options.cloud,
     references:options.quotes.references,scope:grant.scope,snapshots,design:draft.design,theme:draft.theme,footer:footerOf(draft),sectionName:active.sectionName,
     project:p.id,revision,pageId:active.id,visualRevision:visuals.get(active.id)?.revision,readOnly:grant.readOnly,index:selectedIndex,total:draft.pages.length,section:sections[selectedIndex],
     name:draft.name,page:textOf(active),clip:active.clip,course:active.course,canvas:active.canvas,hasPicture:!!active.canvas?.items.some(n=>n.kind==='image')||!!active.picture||!!active.course?.images.some(item=>item.role==='figure'),source:active.source,autoApply:grant.readOnly?undefined:autoApply,feedback:feedbackEnabled,
@@ -60,6 +62,19 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
     const canRead=():boolean=>binding.allowed.current&&live.current&&scopeNow.current===grant&&current.current===p&&
       (grant.scope!=='page'||visiblePage.current===answer.pageId)
     const canWrite=():boolean=>canRead()&&!grant.readOnly
+    if(answer.cloud){
+      const action=answer.cloud
+      if(!answer.receipt||!session)return
+      void acknowledge(session.sessionId,answer.receipt,async()=>{
+        const canAccess=()=>canRead()&&answer.project===p.id&&answer.revision===revision&&
+          grant.scope==='all'&&answer.access?.scope==='all'&&!busy&&!pendingSave&&!proposal&&!incoming&&!syncError&&
+          (action==='status'||action==='check'||action==='sync'&&canWrite()&&!!autoApply&&answer.autoApply===autoApply&&autoNow.current===autoApply)
+        if(!canAccess()||!options.cloud)throw new CoachError('SCOPE_CHANGED','请核对整稿授权和保存状态',{next:'stop'})
+        try{return await options.cloud(action,canAccess)}
+        catch{throw new CoachError('CLOUD_FAILED','请在设置中检查坚果云连接和当前项目状态',{next:'check_status'})}
+      }).catch(()=>fail('无法发送坚果云回执，请核对同步状态'))
+      return
+    }
     if(answer.batch&&answer.receipt&&session){
       void acknowledge(session.sessionId,answer.receipt,async()=>{
         if(!binding.allowed.current||grant.readOnly&&!answer.auditPages&&!answer.format&&answer.previewPage===undefined)

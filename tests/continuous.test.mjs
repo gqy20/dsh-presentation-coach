@@ -11,8 +11,8 @@ function setup(agent={id:crypto.randomUUID(),status:'running'},Ctor=SlideBridge)
   const page={title:'开场',body:'正文',notes:'讲稿',layout:'points',seconds:40}
   const target={name:'测试',project:'deck',revision:'v1',section:'1.1',index:0,total:1,pageId:'p1',visualRevision:'a',scope:'page',source:'',page,autoApply:crypto.randomUUID()}
   const focus=(next=target,extra={})=>bridge.focus({...base,target:next,...extra})
-  const send=async()=>{
-    const message={id:crypto.randomUUID(),source:{kind:'user'}}
+  const send=async(text='',principal)=>{
+    const message={id:crypto.randomUUID(),source:{kind:'user',principal},content:[{type:'text',text}]}
     hooks['agent/inbox/inserted']({agent,message})
     const {messages}=await hooks['agent/pre-step']({agent,messages:[message]},async()=>({kind:'enter',messages:[message]}))
     return messages[1]?.content[0].text.match(/ref=([a-f0-9-]+)/)?.[1]
@@ -28,6 +28,73 @@ function setup(agent={id:crypto.randomUUID(),status:'running'},Ctor=SlideBridge)
   return {base,bridge,hooks,agent,target,focus,send,call,take,ack}
 }
 const update=title=>({updates:[{number:1,title}]})
+function cloudSetup(scope='all',permissions={}){
+  const f=setup()
+  Object.assign(f.target,{scope,cloudEnabled:true,...permissions})
+  if(scope!=='page')f.target.snapshots=[{...f.target.page,number:1,pageId:'p1',section:'1.1',source:''}]
+  f.focus()
+  return f
+}
+const sync='把刚才修改的 PPT 同步到坚果云。'
+test('用户撤回时取消尚未领取的同步，旧面板不能收到云命令',async()=>{
+  const f=cloudSetup(),ref=await f.send(sync)
+  await f.call('outline',ref)
+  const pending=f.call('cloud',ref,{action:'sync'})
+  const message={id:crypto.randomUUID(),source:{kind:'user'},content:[{type:'text',text:'暂停同步'}]}
+  f.hooks['agent/inbox/inserted']({agent:f.agent,message})
+  await assert.rejects(pending,/REF_REVOKED/)
+  assert.equal(f.take(),undefined)
+  const g=cloudSetup('all',{cloudEnabled:false}),old=await g.send(sync)
+  await assert.rejects(g.call('cloud',old,{action:'check'}),/PANEL_OFFLINE/)
+  assert.equal(g.take(),undefined)
+})
+test('坚果云只接受当前整稿，查询支持只读，不回传路径、账号、其他项目或原始异常',async()=>{
+  for(const scope of ['page','selected']){
+    const f=cloudSetup(scope),ref=await f.send(sync)
+    for(const action of ['status','check','sync'])await assert.rejects(f.call('cloud',ref,{action}),/SCOPE_DENIED/)
+    assert.equal(f.take(),undefined)
+  }
+  const f=cloudSetup('all',{readOnly:true}),ref=await f.send(sync)
+  for(const payload of [{action:'sync',root:'/private'},{action:'check',project:'other'},{action:'status',account:'private'},{action:'options'},null,[]])
+    await assert.rejects(f.call('cloud',ref,payload),/INVALID_FIELDS/)
+  for(const action of ['status','check']){
+    const pending=f.call('cloud',ref,{action}),answer=f.take()
+    assert.equal(answer.cloud,action)
+    assert.equal(f.take(),undefined)
+    f.ack(answer,{connected:true,state:'remote',account:'private',folder:'/private',conflicts:['other'],summary:{uploaded:2,downloaded:1,reused:3,durationMs:42,traceId:'private'}})
+    assert.deepEqual(await pending,{connected:true,state:'remote',summary:{uploaded:2,downloaded:1,reused:3,durationMs:42}})
+  }
+  const pending=f.call('cloud',ref,{action:'check'}),answer=f.take()
+  f.bridge.commands.reply(f.agent.id,answer.receipt,'private account /private')
+  await assert.rejects(pending,e=>/CLOUD_FAILED/.test(e.message)&&!e.message.includes('private'))
+  await f.call('outline',ref)
+  await assert.rejects(f.call('cloud',ref,{action:'sync'}),/SCOPE_DENIED/)
+})
+test('坚果云双向同步须有真实用户明确请求、直接保存和本轮最新版读取，一次授权不可重放',async()=>{
+  const f=cloudSetup(),command=ref=>f.call('cloud',ref,{action:'sync'})
+  assert.equal(await f.send(sync,{kind:'agent'}),undefined)
+  for(const text of ['不要同步到坚果云','能不能同步当前项目到坚果云？','看看坚果云有没有更新','改一下标题','同步当前项目','同步全部项目到坚果云','请解释“同步当前项目到坚果云”']){
+    const ref=await f.send(text)
+    await f.call('outline',ref)
+    await assert.rejects(command(ref),/SCOPE_DENIED/)
+  }
+  const ref=await f.send(sync)
+  await assert.rejects(command(ref),/READ_REQUIRED/)
+  await f.call('outline',ref)
+  f.focus({...f.target,revision:'v2'})
+  await assert.rejects(command(ref),/READ_REQUIRED/)
+  await f.call('read',ref,[1])
+  const pending=command(ref)
+  assert.equal(f.bridge.commands.take(f.agent.id),undefined)
+  const answer=f.take()
+  assert.equal(answer.cloud,'sync');assert.equal(answer.revision,'v2');assert.equal(answer.autoApply,f.target.autoApply)
+  f.ack(answer,{connected:true,conflict:true,state:'conflict'})
+  assert.deepEqual(await pending,{connected:true,conflict:true,state:'conflict'})
+  await assert.rejects(command(ref),/SCOPE_DENIED/)
+  const g=cloudSetup('all',{autoApply:undefined}),other=await g.send(sync)
+  await g.call('outline',other)
+  await assert.rejects(g.call('cloud',other,{action:'sync'}),/SCOPE_DENIED/)
+})
 async function duringSave(scope='page'){
   const f=setup()
   if(scope!=='page')Object.assign(f.target,{scope,snapshots:[{...f.target.page,number:1,pageId:'p1',section:'1.1',source:''}]})
