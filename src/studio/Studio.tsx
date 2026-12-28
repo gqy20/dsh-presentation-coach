@@ -990,6 +990,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
       <nav className="draft-nav" aria-label="页面大纲">
         <div className="draft-row draft-outline-head"><strong>大纲</strong>
           <button className="draft-outline-add" aria-label="加页" disabled={draft.pages.length>=maxPages} onClick={()=>{insert(false);if(session)expand(true)}}><Icon name="add"/></button>
+          <span className="draft-outline-options"/>
         </div>
         <div className="draft-deck-tools" role="group" aria-label="全稿工具">
           <Tool label="全稿对照" icon="gallery" disabled={lockedTools} onClick={()=>openTools('gallery')}/>
@@ -1013,7 +1014,6 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
 
       <div className="draft-main">
         <div className="draft-stage">
-          <span className="draft-outline-options"/>
         <div className="draft-paper" tabIndex={0} title="粘贴截图或拖入图片" onClick={e=>{if(!(e.target as Element).closest('audio,video'))e.currentTarget.focus({preventScroll:true})}}
           role={session?'region':undefined} aria-label={session?'幻灯片预览':undefined}
           aria-keyshortcuts={session?'ArrowLeft ArrowUp ArrowRight ArrowDown':undefined}>
