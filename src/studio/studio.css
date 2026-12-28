@@ -644,6 +644,14 @@
   .draft-source[data-attention=false] {padding-block:1px;padding-right:48px}
   .draft-source[data-attention=false]>span {flex:0 1 auto}
   .draft-source[data-attention=false] .draft-disconnect {margin-left:auto;color:var(--subtle)}
+  .draft-source button.draft-cloud {display:inline-flex;align-items:center;gap:4px;color:var(--focus);font-variant-numeric:tabular-nums}
+  .draft-source button.draft-cloud[data-alert=true] {color:#a23222}
+  @container (max-width:400px){
+    .draft-source[data-attention=false] button {padding-inline:3px}
+    .draft-source button.draft-cloud svg:last-child {display:none}
+    .draft-source[data-attention=false]:has(.draft-cloud) {padding-left:5px;gap:2px}
+    .draft-source[data-attention=false]:has(.draft-cloud)>span svg {display:none}
+  }
   .draft-revisions>div+div {margin-top:6px}
   .draft-revisions>div:has(>button+button) {border-inline-start:2px solid var(--stroke);padding-inline-start:4px}
   .draft-revisions .draft-revision {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;width:100%;height:auto;text-align:left;padding:10px 8px;border:0;background:transparent}

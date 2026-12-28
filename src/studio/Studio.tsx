@@ -17,6 +17,7 @@ import {useProjectDraft,message} from './useProjectDraft'
 import {useStudioAgent,type Proposal} from './useStudioAgent'
 import {useStudioExport} from './useStudioExport'
 import {useFolderSync} from './useFolderSync'
+import {useProjectCloud} from '../workspace/useProjectCloud'
 import {MultiExport} from './MultiExport'
 import {PivotFields} from './PivotFields'
 import {ChartFields} from './ChartFields'
@@ -74,7 +75,7 @@ type Props={
   onAuto?:(auto:boolean)=>void
   settings:(project:ProjectControls,id?:string)=>React.ReactNode
   settingsOpen:boolean
-  openSettings:()=>void
+  openSettings:(section?:'storage')=>void
   feedbackEnabled?:boolean
   onClose:()=>void
   onRehearse:(draft:Deck,link:Binding)=>Promise<void>
@@ -282,7 +283,7 @@ export function Studio(props:Props){
     <InputFile label="导入" caption={selected?undefined:'Markdown / JSON 副本'} accept=".md,.json" multiple onPick={files=>void run(()=>importFiles(files),'导入汇报')}/>
     <InputFile label="导入课程目录" caption={selected?undefined:'导入课程目录'} accept="" directory multiple onPick={files=>importCourse(files)}/>
   </>
-  const settings=<SettingsButton disabled={busy} open={props.settingsOpen} onClick={props.openSettings}/>
+  const settings=<SettingsButton disabled={busy} open={props.settingsOpen} onClick={()=>props.openSettings()}/>
   const [renameId,renameProject]=useState(props.renameId)
   const sourceActions=<>
     <button disabled={busy} onClick={()=>void run(()=>openJson(),'打开项目 JSON')}><Icon name="file"/>打开项目 JSON<small>双向同步</small></button>
@@ -530,8 +531,9 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
     setSelection({deck:draft,refs:[{key,number:idx+1,label:line.question?'试讲追问':'试讲原话',excerpt,box:{x:0,y:0,w:1280,h:720},elements:[]}]})
     if(document.activeElement===document.body)focusRequest.current={key,source:document.body}
   },[revisionLine])
+  const cloud=useProjectCloud(state,!!(busy||proposal||exporting||tools==='consistency'),settingsOpen,()=>openSettings('storage'))
   const {binding,compare,setCompare,reset}=useStudioAgent(state,{
-    linkControl,
+    linkControl,cloud:cloud.cloud,
     quotes:{references,focusRequest,consume:keys=>setSelection(previous=>({...previous,refs:previous.refs.filter(ref=>!ref.key||!keys.includes(ref.key))})),
       clear:()=>setSelection({deck:draft,refs:[]}),
       remove:ref=>setSelection({deck:draft,refs:references.filter(item=>item!==ref)}),
@@ -794,7 +796,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
         reportRepair(next.draft)
         persisted.current=next;current.current=next;set(next);onSaved(next)
       },...trace)
-      if(directory.current)await measured('batch.sync',()=>syncDraft(next.draft),...trace)
+      if(directory.current)await measured('batch.sync',()=>syncDraft(next.draft,true),...trace)
       measuredSync('batch.update',()=>{
         remember(previous=>continued&&previous[0]===base?previous:[base,...previous].slice(0,50));forward([])
         followEdit(next.draft,result.followId)
@@ -873,7 +875,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
         el?.focus();el?.setSelectionRange(hit.at,hit.end)
       })
     }} commit={commitPages}/>}
-    {settings({draft,edit,readOnly:!!grant.readOnly,onReadOnly:(readOnly:boolean)=>{setSelection({deck:draft,refs:[]});setGrant({...grant,readOnly})},disabled:busy||pendingSave||!!exporting||!!proposal||!!conflict,
+    {settings({draft,edit,project:!incoming&&!syncError&&!pendingSave?cloud.project:undefined,readOnly:!!grant.readOnly,onReadOnly:(readOnly:boolean)=>{setSelection({deck:draft,refs:[]});setGrant({...grant,readOnly})},disabled:busy||pendingSave||!!exporting||!!proposal||!!conflict,
       clearCache:()=>cache.clear(),folder:directory.current?.root.kind==='directory'?folderName:undefined,branch,
       readBranch:async()=>showBranch(await gitHead(directory.current!.root))},p.id)}
     {!proposal&&<header className="draft-toolbar">
@@ -934,7 +936,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
           {binding.button}
           <ScopePicker draft={draft} grant={grant} change={value=>{setSelection({deck:draft,refs:[]});setGrant(value)}} autoApply={autoApply} onAuto={onAuto}/>
         </div>}
-        <SettingsButton disabled={busy} open={settingsOpen} onClick={openSettings}/>
+        <SettingsButton disabled={busy} open={settingsOpen} onClick={()=>openSettings()}/>
         <ExportMenu disabled={busy||!!exporting} onExport={format=>output(format)} inspect={inspect} batch={<MultiExport list={list} current={p}/>}>
           <button onClick={()=>void run(()=>downloadSource(draft),'打包源稿与素材')}>源稿与素材 <small>ZIP</small></button>
           <button onClick={()=>download(draft,JSON.stringify(draft),'.json')}>项目备份 <small>JSON · 含配图</small></button>
@@ -1317,14 +1319,15 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
         retry={!conflict&&saveError&&saveStatus==='未保存'?()=>void run(()=>flush(p),'重试保存'):undefined}/>
     </div>
     {folderName&&<div className="draft-source" aria-label="源稿目录" data-attention={!!(incoming||syncError)}>
-      <span role="status" title={sourceDiff?.details.join('；')||[folderName,branch].filter(Boolean).join(' · ')}><Icon name={incoming||syncError?'warning':'reflow'} size={14}/>{incoming?(!directory.current?'源稿有更新':directory.current.deck!==draft?'存在同步冲突':'源稿已删除页面'):syncError?'本机保存失败 · '+syncError:pendingSave?'同步中':managed?'已同步':'双向同步'}{sourceDiff&&' · '+sourceDiff.summary}</span>
+      <span role="status" title={sourceDiff?.details.join('；')||[folderName,branch].filter(Boolean).join(' · ')}><Icon name={incoming||syncError?'warning':pendingSave?'reflow':'check'} size={14}/>{incoming?(!directory.current?'源稿有更新':directory.current.deck!==draft?'存在同步冲突':'源稿已删除页面'):syncError?'本机保存失败 · '+syncError:pendingSave?saveStatus:managed?'本地已保存':'源稿已同步'}{sourceDiff&&' · '+sourceDiff.summary}</span>
+      {!incoming&&!syncError&&cloud.button}
       {managed&&!incoming&&<button title={copied?'已复制':'复制路径'} aria-label={copied?'已复制':'复制路径'} onClick={()=>void run(async()=>{await navigator.clipboard.writeText(folderName);markCopied(true)})}><Icon name={copied?'check':'copy'}/></button>}
       {incoming?<button disabled={busy||pendingSave||!!proposal} onClick={()=>void run(async()=>{
         const latest=await openDirectory(incoming.root,incoming,true)
         if(latest!==incoming||current.current!==p){reviewDirectory(latest);throw Error('内容再次变化，请核对后确认')}
         adopt(latest)
       })} title="将本地稿存为版本，再采用源稿内容">采用源稿</button>:syncError&&<button disabled={busy||pendingSave} onClick={()=>void run(retry)}>重试</button>}
-      <button className="draft-disconnect" disabled={busy||pendingSave} onClick={disconnect} title="保留本地稿，停止源稿同步">{incoming?'保留本地并断开':'断开同步'}</button>
+      <button className="draft-disconnect" disabled={busy||pendingSave} onClick={disconnect} title="保留本地稿，停止源稿同步">{incoming?'保留本地并断开':'断开源稿'}</button>
     </div>}
     {exportReview&&<ExportReview {...exportReview} copy={()=>{closeReport();void output('impress').catch(()=>{})}} close={closeReport} jump={n=>{closeReport();go(draft.pages[n-1].id)}}/>}
     {source&&<LinkedSource source={source} remember={value=>void save(markdownKey(p.id),value).catch(()=>state.fail('无法更新 Markdown 关联'))} draft={draft} blocked={busy||!!proposal||pendingSave||current.current!==p}

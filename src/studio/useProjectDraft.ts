@@ -19,6 +19,7 @@ export function useProjectDraft(initial:Project,folder:Directory|undefined,onSav
   const [branch,showBranch]=useState('')
   const [incoming,reviewDirectory]=useState<Directory>()
   const writing=useRef(Promise.resolve())
+  const savedToDisk=useRef<((rapid:boolean)=>void)|undefined>(undefined)
   const [journal]=useState(()=>new EditJournal(initial.id))
   const [recovery,setRecovery]=useState<Recovery[]>([])
   const [queue]=useState(()=>new DraftQueue(initial))
@@ -42,7 +43,7 @@ export function useProjectDraft(initial:Project,folder:Directory|undefined,onSav
   const pendingSave=saveStatus!=='已保存'
   const live=useRef(true)
   useEffect(()=>{live.current=true;return ()=>{live.current=false}},[])
-  function syncDraft(value:Deck){
+  function syncDraft(value:Deck,rapid=false){
     const save=async()=>{
       const base=directory.current
       if(!base||current.current.draft!==value)return
@@ -57,6 +58,8 @@ export function useProjectDraft(initial:Project,folder:Directory|undefined,onSav
         if(directory.current===base){
           directory.current=next;syncFail('');reviewDirectory(undefined)
           await rememberSource(p.id,next.root,queue.base)
+          if(next.root.kind==='managed'&&next.root.id===p.id&&current.current.draft===value&&directory.current===next)
+            savedToDisk.current?.(rapid)
         }
         finish(true)
       }catch(error){
@@ -188,7 +191,7 @@ export function useProjectDraft(initial:Project,folder:Directory|undefined,onSav
     void flush(current.current).catch(()=>{})
     if(!target.pages.some(t=>t.id===id))select(target.pages[Math.min(idx,target.pages.length-1)].id)
   }
-  return {recovery,recover,history,p,set,current,persisted,live,id,select,queue,confirmation,setConfirmation,applied,undo,remember,redo,forward,
+  return {savedToDisk,recovery,recover,history,p,set,current,persisted,live,id,select,queue,confirmation,setConfirmation,applied,undo,remember,redo,forward,
     saveStatus,saveError,pendingSave,fail,conflict,choices,pick,settle,change,flush,
     directory,folderName,showFolder,branch,showBranch,incoming,reviewDirectory,syncDraft,syncError,syncFail}
 }

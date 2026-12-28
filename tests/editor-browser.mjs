@@ -22,6 +22,10 @@ const root=createRoot(document.querySelector('.draft-studio'))
 const editorProps={p:initial,initial:1,list:[],feedbackProps:{},blocked:{current:false},settings:s=>{window.draft=s.draft;return null},
   run:async fn=>{try{await fn()}catch(e){window.testError=e.message}},onSaved:v=>window.saved=v.draft.name}
 root.render(<Editor {...editorProps}/>)
+window.openCloud=()=>{
+  const sample=project({name:'项目演练',theme:'jade',pages:[{...blank('研究进展'),body:'完成首轮访谈',notes:'介绍本次访谈的范围和主要发现。'},{...blank('下一步'),body:'整理访谈记录'}]})
+  root.render(<Editor key="mock-cloud" {...editorProps} p={sample} folder={{root:{kind:'managed',id:sample.id,name:'/mock/p'},deck:sample.draft,stamp:'s'}} session={{sessionId:'mock-cloud',open(){},publish(){return ()=>{}},watch(){return ()=>{}}}}/>)
+}
 window.openNative=()=>root.render(<Editor key="native" {...editorProps} session={{sessionId:'browser-test',open(){},publish(){return ()=>{}},watch(){return ()=>{}}}}/>)
 }
 void start()
@@ -277,6 +281,16 @@ try{
   if(process.env.COACH_SCREENSHOTS)await p.screenshot({path:'.build-tmp/editor-narrow.png'})
   for(const selector of ['.draft-pagebar','.draft-deck-tools']){
     assert.ok(await p.locator(selector).evaluate(el=>el.scrollWidth<=el.clientWidth+1),selector+' 在窄栏不应横向溢出')
+  }
+  await p.route('**/workspace/cloud',r=>r.fulfill({json:{connected:true,auto:false,range:'project',conflicts:[],last:Date.now()}}))
+  await p.route('**/workspace/project-disk',r=>r.fulfill({json:{unchanged:true}}))
+  await p.evaluate(()=>window.openCloud())
+  await p.getByRole('button',{name:'同步当前项目到坚果云'}).waitFor()
+  for(const width of [320,360,750]){
+    await p.setViewportSize({width,height:700})
+    assert.ok(await p.locator('.draft-source').evaluate(el=>el.scrollWidth<=el.clientWidth))
+    assert.ok((await p.locator('.draft-source').boundingBox()).height<40,'正常状态底栏保持一行')
+    if(process.env.COACH_SCREENSHOTS)await p.screenshot({path:`.build-tmp/editor-cloud-${width}.png`})
   }
   console.log('100 页连续切页，最多同时挂载缩略图',maxMounted)
   console.log('模拟配额不足、重新加载、确认恢复与草稿清理通过')
