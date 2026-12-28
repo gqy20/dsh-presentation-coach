@@ -35,15 +35,131 @@ async function setup(t,missingParent=false){
   }
   async function device(name){
     let saved
-    const root=join(home,name)
+    const root=join(home,name),config=join(home,'cfg-'+name)
     await mkdir(root)
     const run=cloudSync({resolve:async()=>saved?{value:saved}:undefined,set:async(_,v)=>{saved=v},unset:async()=>{saved=undefined}},
-      async()=>root,async()=>({enabled:true,audio:false}),join(home,'cfg-'+name),request)
+      async()=>root,async()=>({enabled:true,audio:false}),config,request)
     const connect={root,account:'a@test.com',password:'secret',folder:'课件',personal:true}
-    return {root,run,connect,sync:(preferences)=>run({root,action:'sync',preferences})}
+    return {root,config,run,connect,sync:(preferences)=>run({root,action:'sync',preferences}),legacy:()=>{const c=JSON.parse(saved);delete c.range;saved=JSON.stringify(c)}}
   }
   return {device,remote,calls,offline:value=>{offline=value},conflict:()=>{rejectPut=true},rate:()=>{rate=true}}
 }
+async function linked(device,id=randomUUID()){
+  const {root,config,run}=device,links=join(config,'talk-lab','project-links'),dir=join(root,'演示-'+id.slice(0,8))
+  await mkdir(dir)
+  await mkdir(links,{recursive:true})
+  await writeFile(join(links,id+'.txt'),dir)
+  const edit=name=>writeFile(join(dir,'slides.studio.json'),JSON.stringify({name,theme:'academic',projectId:id,pages:[{id:'one',seconds:60,title:'Title',layout:'points',notes:'',source:'',body:'text'}]}))
+  await edit('初稿')
+  return {id,dir,edit,key:'project/'+id,call:(action,options)=>run({action,root,project:id,...options})}
+}
+test('项目检查只读，单独同步不扫描损坏的其他稿件、试讲或偏好',async t=>{
+  const {device,calls,remote}=await setup(t,true)
+  const a=await device('a'),b=await device('b')
+  for(const d of [a,b])await d.run({...d.connect,action:'connect'})
+  const x=await linked(a)
+  for(const name of ['broken','rehearsals/reports']){
+    await mkdir(join(a.root,name),{recursive:true})
+    await writeFile(join(a.root,name,name==='broken'?'slides.studio.json':randomUUID()+'.json'),'invalid')
+  }
+  calls.length=0
+  assert.deepEqual(await x.call('check'),{state:'local'})
+  assert.deepEqual(calls,['GET','PROPFIND'])
+  assert.equal(remote.size,0)
+  assert.deepEqual(await readdir(join(a.config,'talk-lab')),['project-links'])
+  assert.equal((await x.call('check',{project:randomUUID()})).state,'missing')
+  const global=await a.run({action:'status'})
+  const result=await x.call('sync',{preferences:'{"private":true}'})
+  assert.equal(result.summary.uploaded,1)
+  assert.deepEqual(await a.run({action:'status'}),global)
+  assert.equal((await x.call('status')).last,result.last)
+  assert.equal(remote.size,2)
+  assert.ok([...remote.values()].every(v=>!v.toString().includes('private')))
+  calls.length=0
+  assert.equal((await x.call('check')).state,'same')
+  assert.equal((await b.run({action:'check',root:b.root,project:x.id})).state,'remote')
+  assert.deepEqual(calls,['GET','GET'])
+  assert.deepEqual(await readdir(b.root),[])
+})
+test('旧版范围兼容，项目范围禁止未指定项目的同步和已关闭的自动请求',async t=>{
+  const {device,calls}=await setup(t)
+  const a=await device('a'),root=a.root
+  for(const personal of [false,true]){
+    await a.run({...a.connect,action:'connect',personal})
+    a.legacy()
+    assert.equal((await a.run({action:'status'})).range,personal?'personal':'library')
+  }
+  const x=await linked(a)
+  assert.equal((await a.run({action:'options',root,range:'project',personal:true})).personal,false)
+  assert.equal((await a.run({action:'options',root,auto:false,personal:false})).range,'project')
+  calls.length=0
+  await assert.rejects(a.sync(),/请选择/)
+  await assert.rejects(x.call('sync',{automatic:true}),/已关闭/)
+  await assert.rejects(x.call('sync',{project:'../'}),/ID/)
+  await assert.rejects(x.call('sync',{compare:'project/'+randomUUID()}),/不匹配/)
+  await assert.rejects(x.call('check',{pull:x.key}),/参数/)
+  await assert.rejects(a.run({root,action:'check'}),/指定/)
+  await assert.rejects(a.run({root,action:'options',range:'bad'}),/范围/)
+  assert.deepEqual(calls,[])
+  await a.run({action:'options',root,auto:true})
+  assert.equal((await x.call('sync',{automatic:true})).summary.uploaded,1)
+})
+test('项目冲突、断网重试与下载保留其他项目基线、冲突和全库统计',async t=>{
+  const {device,offline}=await setup(t)
+  const a=await device('a'),b=await device('b')
+  for(const d of [a,b])await d.run({...d.connect,action:'connect'})
+  const x=await linked(a),y=await linked(a),u=await linked(b,x.id),v=await linked(b,y.id)
+  const initial=await a.sync()
+  assert.equal((await x.call('status')).last,initial.last)
+  assert.equal((await x.call('status')).summary.uploaded,1)
+  assert.equal(initial.summary.uploaded,2)
+  await b.sync()
+  await u.edit('异地修订');await v.edit('其他异地修订');await b.sync()
+  assert.equal((await x.call('check')).state,'remote')
+  await y.edit('其他本地修订');await x.edit('本地修订')
+  assert.equal((await x.call('check')).state,'conflict')
+  assert.deepEqual((await y.call('sync')).conflicts,[y.key])
+  assert.deepEqual((await x.call('sync')).conflicts,[x.key])
+  assert.deepEqual((await a.run({action:'status'})).conflicts,[y.key,x.key])
+  const {comparison}=await x.call('sync',{compare:x.key})
+  await x.call('sync',{compare:x.key,accept:comparison.token})
+  assert.deepEqual((await a.run({action:'status'})).conflicts,[y.key])
+  await u.edit('再次修订');await u.call('sync')
+  assert.equal((await x.call('sync')).summary.downloaded,1)
+  const global=await a.run({action:'status'}),other=await y.call('status')
+  await x.edit('等待重试');offline(true)
+  await assert.rejects(x.call('sync'),/网络/)
+  assert.equal((await x.call('status')).failure.stage,'index-write')
+  offline(false)
+  assert.equal((await x.call('sync')).summary.reused,1)
+  assert.equal((await x.call('status')).failure,undefined)
+  assert.deepEqual(await y.call('status'),other)
+  assert.deepEqual(await a.run({action:'status'}),global)
+  assert.equal((await y.call('check')).state,'conflict')
+})
+test('全库不带偏好，单项目拒绝越界路径，ETag 和限流失败仅记入当前项目',async t=>{
+  const {device,remote,conflict,rate,calls}=await setup(t)
+  const a=await device('a'),x=await linked(a),y=await linked(a)
+  await a.run({...a.connect,action:'connect',range:'library'})
+  assert.equal((await a.sync('{"private":true}')).summary.uploaded,2)
+  assert.ok([...remote.values()].every(v=>!v.toString().includes('private')))
+  const link=join(a.config,'talk-lab','project-links',x.id+'.txt')
+  await writeFile(link,a.config)
+  await assert.rejects(x.call('sync'),/当前同步目录/)
+  await writeFile(link,x.dir)
+  await x.edit('覆盖前检查');conflict()
+  await assert.rejects(x.call('sync'),/双方内容/)
+  assert.equal((await x.call('status')).failure.http,412)
+  assert.equal((await x.call('check')).state,'local')
+  rate()
+  await assert.rejects(x.call('sync'),/繁忙/)
+  assert.equal((await x.call('status')).failure.http,429)
+  assert.equal((await y.call('status')).failure,undefined)
+  assert.equal((await a.run({action:'status'})).failure,undefined)
+  calls.length=0
+  await assert.rejects(y.call('check'),/频繁/)
+  assert.deepEqual(calls,[])
+})
 test('DAV test never saves a password or sends files, disconnect forgets credentials',async t=>{
   const {device,calls,rate}=await setup(t)
   const {run,connect}=await device('a')
