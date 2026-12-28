@@ -91,7 +91,7 @@ function AgentPreferences({agent,project}:{agent:NonNullable<SettingsProps['agen
             project.onReadOnly?.(mode==='view')
           }}/><span>{label}<small>{hint}</small></span></label>)}
     </fieldset>
-    <SessionToggle label="允许反馈" hint="仅记录到本机" checked={agent.feedback} change={agent.onFeedback}/>
+    <SessionToggle label="允许反馈" hint="允许 AI 在本机记录插件问题" checked={agent.feedback} change={agent.onFeedback}/>
     <small>仅对当前会话生效</small>
   </section>
 }
@@ -136,7 +136,7 @@ export function CoachSettings(props: SettingsProps) {
           {props.sample && props.canPlay && <Button aria-label="播放样音" title="播放样音" icon={<IconPlayOutlineRegular/>}
             disabled={!props.canPlay} onClick={props.onPlay}/>}
         </FileRow>
-        <small>追问和研读使用 DSH 默认模型，语音识别使用千问。</small>
+        <small>追问和研读使用 DSH 默认模型。</small>
       </section>}
     </div>
   </Modal>

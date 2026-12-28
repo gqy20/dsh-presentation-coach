@@ -5,7 +5,7 @@
   .coach-settings-modal .coach-common-rules button {grid-column:span 2;padding-inline:4px}
 }
 .coach-settings-modal .coach-secret-actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
-.coach-settings-modal .coach-ai-mode {border-bottom:1px solid #e4ebe7;padding-bottom:8px;margin-bottom:8px}
+.coach-settings-modal .coach-ai-mode {margin-bottom:16px}
 .coach-ai-mode legend {font-weight:600;margin-bottom:6px}
 .coach-ai-mode label {display:flex;align-items:center;gap:10px;cursor:pointer;padding:7px;border-radius:8px}
 .coach-ai-mode label:hover {background:#f3f6f5}
@@ -13,7 +13,14 @@
 .coach-ai-mode label:has(:disabled) {cursor:default;color:#617069}
 .coach-ai-mode small {display:block;color:#50635a;font-size:12px}
 .coach-settings-modal .coach-ai-mode input {margin:0;accent-color:#217357;width:16px;height:16px}
-.coach-storage .coach-sync-group,.coach-storage .storage-head:not(:first-child) {margin-top:16px;padding-top:12px;border-top:1px solid #e4ebe7}
+.coach-storage .coach-sync-group,.coach-storage .storage-head:not(:first-child) {margin-top:20px}
+.coach-settings-modal :is(.coach-storage,.coach-key-line) {overflow-wrap:anywhere}
+.coach-settings-modal .coach-about .coach-setting-row {row-gap:2px;min-height:32px}
+.coach-settings-modal .coach-log-tools {container:log-menu / inline-size}
+@container log-menu (width < 420px) {
+  .coach-settings-modal .coach-log-tools .coach-rule-tabs {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));flex:1;border-radius:12px}
+  .coach-settings-modal .coach-log-tools .coach-rule-tabs button {min-height:32px;padding:4px 0;border-radius:9px}
+}
 .coach-settings-modal .coach-settings-close {width:32px;height:32px}
 .coach-settings-modal .coach-rule-tabs button:focus-visible,.project-browser :is(button,input):focus-visible {outline:2px solid #287355;outline-offset:2px}
 .project-browser input.coach-project-query {box-sizing:border-box;width:100%;min-width:0;height:36px;padding:6px 10px;margin:0 0 16px;color:#24312c;background:#f2f5f4;font:inherit;border:0;border-radius:8px}

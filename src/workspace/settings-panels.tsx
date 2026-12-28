@@ -22,6 +22,7 @@ import {promptMeta} from './definitions'
 import {CallPanel,ms,type TraceRow} from './CallPanel'
 
 export type ProjectControls={
+  project?:string
   readOnly?:boolean
   onReadOnly?:(value:boolean)=>void
   draft?:Deck
@@ -126,7 +127,7 @@ export function ProjectSettings({draft,edit,openEditor,disabled,folder,branch,re
   </section>
 }
 
-export function StorageSettings({clearCache,disabled}:ProjectControls){
+export function StorageSettings({project,draft,clearCache,disabled}:ProjectControls){
   const [root,setRoot]=useState('')
   const [unlinked,count]=useState(0)
   const [hasRecords,setHasRecords]=useState(false)
@@ -204,7 +205,7 @@ export function StorageSettings({clearCache,disabled}:ProjectControls){
   const locked=busy||disabled
   const changed=root!==original
   const unavailable=locked||!original||changed
-  const sizes=[['项目素材',usage?.bytes??0],['试讲材料',recordings?.files??0],['录音',recordings?.audio??0],['未合并',recordings?.partial??0]] as const
+  const sizes=[['项目素材',usage?.bytes??0],['试讲材料',recordings?.files??0],['录音',recordings?.audio??0],['录音片段',recordings?.partial??0]] as const
   const total=sizes.reduce((sum,[,bytes])=>sum+bytes,0)
   const size=(bytes:number)=>bytes<104858?Math.ceil(bytes/1024)+' KiB':(bytes/1048576).toFixed(1)+' MiB'
   return <section className="coach-def-body coach-storage">
@@ -221,7 +222,9 @@ export function StorageSettings({clearCache,disabled}:ProjectControls){
       <button type="button" disabled={locked} aria-label="选择文件夹" title="选择文件夹" onClick={()=>void browse()}><Icon name="file" size={19}/></button>
       {changed&&<button type="button" disabled={locked||!root.trim()} aria-label="保存项目目录" title="保存项目目录" onClick={()=>void manage(false)}><Icon name="save" size={18}/></button>}
     </div>
-    {unlinked>0&&<div className="storage-line"><span>未关联项目 · {unlinked}</span>
+    {changed&&<div className="storage-line" role="status"><small>保存或取消后可同步。已有项目位置不变。</small>
+      <button type="button" disabled={locked} onClick={()=>setRoot(original)}>取消更改</button></div>}
+    {unlinked>0&&<div className="storage-line"><span>未关联目录的项目 · {unlinked}</span>
       <button type="button" disabled={unavailable} title="复制到项目目录并保留原稿" onClick={()=>void manage(true)}>复制到此目录</button></div>}
     {moved.map(item=><div key={item.id} className="storage-line"><span>原目录 {item.previous}<br/>新目录 {item.path}</span>
       <button disabled={unavailable} onClick={async()=>{
@@ -229,14 +232,13 @@ export function StorageSettings({clearCache,disabled}:ProjectControls){
         try{await rebindProject(item);setMoved(list=>list.filter(row=>row.id!==item.id));confirm({text:'请重新打开项目核对源稿'})}
         catch(e){setError(e instanceof Error?e.message:'关联失败')}finally{setBusy(false)}
       }}>确认换目录</button></div>)}
-    <label className="draft-preference" title={output||'仅影响新生成的文件，已有文件保留原位'}>历史与导出仅存本机
+    <label className="draft-preference"><span>历史版本和导出文件仅存本机<small>{output||'仅影响新生成的文件'}</small></span>
       <input type="checkbox" role="switch" disabled={unavailable} checked={!!output} onChange={async event=>{
         setBusy(true)
         try{const result=await api('project-disk',{action:'artifacts',localOnly:event.target.checked});setOutput(result.output??'')}
         catch{setError('无法保存存储设置')}finally{setBusy(false)}
       }}/></label>
-    {output&&<small>{output}</small>}
-    <CloudPanel root={original} disabled={unavailable} scope={scope}/>
+    <CloudPanel root={original} disabled={unavailable} scope={scope} project={project} projectName={draft?.name}/>
     <div className="storage-line coach-sync-group">
       <strong>试讲同步</strong>
       <div role="group" aria-label="试讲同步" className="storage-modes">
@@ -245,8 +247,9 @@ export function StorageSettings({clearCache,disabled}:ProjectControls){
             onClick={()=>void records(id)}>{label}</button>)}
       </div>
     </div>
+    {scope!=='off'&&<small>写入项目目录的内容包括课件、讲稿、发言和追问{scope==='audio'?'，以及录音':'，不含录音'}。</small>}
     {hasRecords&&<div className="storage-line"><span>历史试讲</span>
-      <button type="button" disabled={unavailable} title="保留本机原记录" onClick={()=>void records('migrate')}>{scope==='off'?'全部归档':'归档并共享全部'}</button></div>}
+      <button type="button" disabled={unavailable} title="保留本机原记录" onClick={()=>void records('migrate')}>{scope==='off'?'全部归档到本机':'全部归档到项目目录'}</button></div>}
     <div className="storage-head"><strong>{total?'本机占用约 '+size(total):'本机存储'}</strong>
       <button type="button" disabled={locked} title="保留原稿、历史版本与试讲材料" onClick={()=>void clean()}>{clearCache?'清理缓存和闲置素材':'清理闲置素材'}</button></div>
     {usage&&recordings&&total>0&&<div className="storage-usage">
@@ -317,15 +320,15 @@ export function Diagnostics({about,sessionId}:{about:boolean;sessionId?:string})
       setCopyState('已复制')
     }catch{setCopyState('复制失败')}
   }
-  return <section className="coach-def-body">
+  return <section className={about?'coach-def-body coach-about':'coach-def-body'}>
     {about?<>
       <div className="coach-setting-row">PPT 演讲搭子<strong>v{renderer.version}</strong></div>
       {snapshot&&<div className="coach-setting-row">课件转换<small>{capabilities(snapshot.platform).office?'优先尝试 Windows PowerPoint，失败后用内置预览':'内置 PPTX 预览，导出图片版 PDF。旧版 PPT 请先另存为 PPTX 或 PDF。'}</small></div>}
       <div className="coach-setting-row">本机字体<small>{fonts}</small></div>
       <div className="coach-setting-row">项目地址<a href={homepage} target="_blank" rel="noreferrer">GitHub</a></div>
-      <div className="coach-setting-row">构建<small>{renderer.build}</small></div>
-      <div className="coach-setting-row">提示词<small title={promptMeta.hash}>v{promptMeta.version} · {promptMeta.hash.slice(0,12)}</small></div>
-      {snapshot&&<div className="coach-setting-row">宿主环境<small>{platforms[snapshot.platform]??snapshot.platform} {snapshot.arch} · Node {snapshot.node}</small></div>}
+      <div className="coach-setting-row">构建版本<small>{renderer.build}</small></div>
+      <div className="coach-setting-row">提示词版本<small title={promptMeta.hash}>v{promptMeta.version} · {promptMeta.hash.slice(0,12)}</small></div>
+      {snapshot&&<div className="coach-setting-row">运行环境<small>{platforms[snapshot.platform]??snapshot.platform} {snapshot.arch} · Node {snapshot.node}</small></div>}
     </>:<>
       <div className="coach-log-tools">
         <div className="coach-rule-tabs" role="group" aria-label="诊断类型">
@@ -355,7 +358,7 @@ export function Diagnostics({about,sessionId}:{about:boolean;sessionId?:string})
               <span data-status={result?status:undefined}>{result}</span>
             </li>
           })}</ul>
-        </>:<div className="coach-log-empty" role="status"><IconClockOutlineRegular/>{loading?'正在读取…':views[filter][1]}</div>}
+        </>:<div className="coach-log-empty" role="status"><IconClockOutlineRegular/>{loading?'正在读取…':filter==='sync'&&trace.trim()?'没有匹配的同步 ID':views[filter][1]}</div>}
       </div>}
     </>}
     {failed&&<p role="alert">无法读取宿主诊断信息。{about&&<Button onClick={()=>reload(value=>value+1)}>重试</Button>}</p>}
