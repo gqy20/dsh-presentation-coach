@@ -11,13 +11,13 @@ async function setup(t,missingParent=false){
   const home=await mkdtemp(join(tmpdir(),'coach-dav-'))
   t.after(()=>rm(home,{force:true,recursive:true}))
   const remote=new Map(),calls=[]
-  let rev=0,rejectPut=false,rate=false,offline=false
+  let rev=0,rejectPut=false,rate=false,offline=false,password='secret'
   const request=async(url,{method,headers,body,redirect})=>{
     assert.ok(url.startsWith('https://dav.jianguoyun.com/dav/'))
     assert.equal(redirect,'error')
     calls.push(method)
     if(rate)return new Response('',{status:429})
-    if(headers.Authorization!=='Basic '+Buffer.from('a@test.com:secret').toString('base64'))return new Response('',{status:401})
+    if(headers.Authorization!=='Basic '+Buffer.from('a@test.com:'+password).toString('base64'))return new Response('',{status:401})
     if(missingParent&&!rev&&method==='GET')return new Response('',{status:409})
     if(missingParent&&!rev&&method==='PROPFIND'&&!url.endsWith('/dav/'))return new Response('',{status:404})
     if(method==='PROPFIND')return new Response('',{status:207})
@@ -42,8 +42,21 @@ async function setup(t,missingParent=false){
     const connect={root,account:'a@test.com',password:'secret',folder:'课件',personal:true}
     return {root,config,run,connect,sync:(preferences)=>run({root,action:'sync',preferences}),legacy:()=>{const c=JSON.parse(saved);delete c.range;saved=JSON.stringify(c)}}
   }
-  return {device,remote,calls,offline:value=>{offline=value},conflict:()=>{rejectPut=true},rate:()=>{rate=true}}
+  return {device,remote,calls,rotate:value=>{password=value},offline:value=>{offline=value},conflict:()=>{rejectPut=true},rate:()=>{rate=true}}
 }
+test('更换密码只验证账号，失败保留旧密码，成功保留范围和自动设置',async t=>{
+  const {device,calls,rotate}=await setup(t),d=await device('test')
+  await d.run({...d.connect,action:'connect',auto:true,selective:true,range:'personal'})
+  const replace={...d.connect,action:'replace-password',password:'new',auto:false,range:'project'}
+  await assert.rejects(d.run({...replace,account:'changed@test.com'}),/连接已变化/)
+  await assert.rejects(d.run(replace))
+  await d.sync('{}')
+  rotate('new');calls.length=0
+  const result=await d.run(replace)
+  assert.deepEqual(calls,['PROPFIND'])
+  assert.deepEqual([result.auto,result.selective,result.range],[true,true,'personal'])
+  await d.sync('{}')
+})
 async function linked(device,id=randomUUID()){
   const {root,config,run}=device,links=join(config,'talk-lab','project-links'),dir=join(root,'演示-'+id.slice(0,8))
   await mkdir(dir)

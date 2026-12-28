@@ -4,7 +4,6 @@
 @container rule-menu (width < 470px) {
   .coach-settings-modal .coach-common-rules button {grid-column:span 2;padding-inline:4px}
 }
-.coach-settings-modal .coach-secret-actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
 .coach-settings-modal .coach-ai-mode {margin-bottom:16px}
 .coach-ai-mode legend {font-weight:600;margin-bottom:6px}
 .coach-ai-mode label {display:flex;align-items:center;gap:10px;cursor:pointer;padding:7px;border-radius:8px}

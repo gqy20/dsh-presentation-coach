@@ -150,6 +150,11 @@ export function cloudSync(credentials:Credentials,location:()=>Promise<string>,s
     const config:Config=connecting
       ?{root,range,selective:input.selective===true,account:input.account?.trim()??'',password:input.password??'',folder:input.folder?.trim()??'',personal:range==='personal',auto:input.auto===true}
       :old??{root,range:'project',account:'',password:'',folder:'',auto:false,personal:false}
+    const replacing=input.action==='replace-password'
+    if(replacing){
+      if(!old||old.account!==input.account||old.folder!==input.folder||typeof input.password!=='string')throw Error('坚果云连接已变化，请重新打开设置')
+      config.password=input.password
+    }
     const {account,password,folder}=config
     const path=join(storage,sha(JSON.stringify([root,account,folder]))+'.json')
     let state=empty()
@@ -170,7 +175,7 @@ export function cloudSync(credentials:Credentials,location:()=>Promise<string>,s
       try{await credentials.set(ref,JSON.stringify(next))}catch{throw Error('无法保存同步设置')}
       return {...status(),range,selective:!!next.selective,auto:next.auto,personal:next.personal}
     }
-    if(!['sync','check','test','connect'].includes(input.action)||config.root!==root||input.root!==root)throw Error('本机目录已改变，请重新连接')
+    if(!['sync','check','test','connect','replace-password'].includes(input.action)||config.root!==root||input.root!==root)throw Error('本机目录已改变，请重新连接')
     if(input.action==='sync'&&!target&&config.range==='project')throw Error('请选择要同步的项目')
     if(input.automatic===true&&!config.auto)throw Error('自动同步已关闭')
     if(!/^[^\s:@]+@[^\s:@]+$/.test(account)||!password||password.length>512)throw Error('请填写坚果云邮箱和应用密码')
@@ -233,7 +238,7 @@ export function cloudSync(credentials:Credentials,location:()=>Promise<string>,s
     try{
       stage=input.action==='sync'||check?'sync':'auth'
       log('started',{operation:input.action})
-      if(connecting){
+      if(connecting||replacing){
         const result=await dav('PROPFIND',base,undefined,{Depth:'0'})
         if(result.status!==207)throw Error('坚果云未返回有效的 WebDAV 响应')
         if(input.action==='test'){log('completed',{success:true});return {tested:true}}

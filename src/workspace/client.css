@@ -406,7 +406,7 @@
 .coach-def-body p { margin:10px 0 14px; }
 .coach-settings-modal .coach-def-body > .muted {text-wrap:pretty;font-size:13px;line-height:1.7;color:#59645f;padding-bottom:16px;margin:10px 0 0;}
 .coach-settings-modal .coach-file-info > span {font-weight:500;font-size:15px}
-.coach-settings-modal .coach-file-actions button,.coach-speech-actions button {height:34px;min-width:64px;border-radius:var(--coach-control)}
+.coach-settings-modal .coach-file-actions button {height:34px;min-width:64px;border-radius:var(--coach-control)}
 .coach-settings-modal :is(.coach-def-select,.coach-settings-nav button,.coach-speech input,.coach-settings-close) {border-radius:var(--coach-control)}
 .coach-settings-modal .coach-def-body pre {border-radius:var(--coach-group,11px)}
 .coach-settings-modal .coach-def-body dl {grid-template-columns:5em minmax(0,1fr);gap:0 12px}
@@ -480,14 +480,6 @@ dialog.coach-text-detail pre {max-height:55vh;overflow:auto;white-space:pre-wrap
   -webkit-user-drag: none;
 }
 }
-
-.coach-settings-modal .coach-speech p { font-size: 13px; }
-.coach-settings-modal .coach-speech input { box-sizing: border-box; width: 100%; font:inherit; padding: 9px 12px; border:0; border-radius:11px; background:#f2f5f4; color: #24312c; }
-.coach-key-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
-.coach-settings-modal .coach-key-line label { font-size: 15px; font-weight: 600; }
-.coach-settings-modal .coach-key-line p { margin: 0; font-size: 12px; color: #555e58; }
-.coach-speech-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:8px 0 }
-.coach-settings-modal .coach-speech-actions input { flex:1 1 180px; min-width:0; height:34px }
 
 /* Shared icon-only actions and document surfaces. */
 .coach-tool-hint {position:fixed;z-index:2147483647;pointer-events:none;max-width:240px;padding:5px 9px;border-radius:7px;
@@ -675,12 +667,6 @@ dialog.coach-text-detail pre {max-height:55vh;overflow:auto;white-space:pre-wrap
 .coach-cloud button.cloud-primary:hover {background:#226655}
 .coach-cloud .cloud-linked {display:grid;gap:6px;overflow-wrap:anywhere}
 .coach-cloud .cloud-account {user-select:text}
-.coach-saved-secret {display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:13px;margin:4px 0}
-.coach-saved-secret span {margin-right:4px}
-.coach-settings-modal .coach-saved-secret button {min-height:30px;padding:4px 10px;border:0;border-radius:8px;background:#e7f1ed;color:#185742;cursor:pointer}
-.coach-settings-modal .coach-saved-secret button:hover {background:#d9ebe3}
-.coach-saved-secret small {color:var(--subtle)}
-.coach-settings-modal .coach-saved-secret input {flex:1 0 100%;min-width:0;box-sizing:border-box;border:0;border-radius:8px;background:#f2f5f4;color:#24312c;padding:8px 10px;font:13px/1.5 Consolas,monospace}
 .coach-cloud [role=alert] {font-size:13px;color:#984410;margin:0}
 .coach-cloud [role=status] {color:#126247}
 .coach-storage .storage-modes {display:flex;flex-wrap:wrap;gap:2px;border-radius:18px;background:var(--field);padding:3px}

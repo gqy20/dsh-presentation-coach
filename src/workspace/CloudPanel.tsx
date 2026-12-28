@@ -1,7 +1,7 @@
 import {Icon} from '../studio/Tools'
 import {useEffect,useState} from 'react'
 import {api} from './transport'
-import {SavedCredential} from './SavedCredential'
+import {SavedCredential,SecretInput} from './SavedCredential'
 import {read,save} from './storage'
 import {readPersonal,parsePersonal,storePersonal} from '../studio/templates'
 import {discoverProjects} from '../studio/managed'
@@ -92,7 +92,8 @@ function CloudSettings({root,disabled,scope,project,projectName}:CloudProps){
     }catch(e){showReview(undefined);fail(e instanceof Error?e.message:'无法对比')}
     finally{wait(false)}
   }
-  const [visible,reveal]=useState(false)
+  const [mode,chooseMode]=useState<'view'|'replace'|'disconnect'>('view')
+  function switchMode(next:typeof mode){chooseMode(next);secret('');fail('');notice('')}
   const [account,user]=useState(''),[password,secret]=useState(''),[folder,dir]=useState('PresentationCoach')
   const [draft,edit]=useState({auto:false,selective:false,range:'project' as Range})
   const {range,auto,selective}=state?.connected?{range:rangeOf(state),auto:state.auto,selective:!!state.selective}:draft
@@ -100,11 +101,6 @@ function CloudSettings({root,disabled,scope,project,projectName}:CloudProps){
   const options={range,auto,selective,personal:range==='personal'}
   const [busy,wait]=useState(false),[error,fail]=useState(''),[message,notice]=useState('')
   const [refresh,reload]=useState(0)
-  useEffect(()=>{
-    if(!visible)return
-    const timer=window.setTimeout(()=>reveal(false),30000)
-    return ()=>clearTimeout(timer)
-  },[visible])
   async function scoped(s:Status){return rangeOf(s)==='project'&&s.connected&&project?status(project):s}
   useEffect(()=>{
     let live=true,sequence=0
@@ -121,7 +117,7 @@ function CloudSettings({root,disabled,scope,project,projectName}:CloudProps){
     }
     if(!state)void readStatus()
     else if(state.busy)timer=window.setTimeout(readStatus,1500)
-    const update=()=>{clearTimeout(timer);showReview(undefined);void readStatus()}
+    const update=()=>{clearTimeout(timer);showReview(undefined);switchMode('view');void readStatus()}
     window.addEventListener('coach-cloud-update',update)
     return ()=>{live=false;clearTimeout(timer);window.removeEventListener('coach-cloud-update',update)}
   },[refresh,busy,state?.busy])
@@ -147,12 +143,12 @@ function CloudSettings({root,disabled,scope,project,projectName}:CloudProps){
       }else if(action==='disconnect'){
         await api('cloud',{action})
         window.dispatchEvent(new CustomEvent('coach-cloud-update'))
-        set(undefined);secret('');user('');dir('PresentationCoach');edit({range:'project',auto:false,selective:false})
+        set(undefined);switchMode('view');user('');dir('PresentationCoach');edit({range:'project',auto:false,selective:false})
         notice('已断开，保留本机和云端文件')
       }else{
-        const result=await api('cloud',{action,root,account,password,folder,...options})
+        const result=await api('cloud',action==='replace-password'?{action,root,account:state.account,folder:state.folder,password}:{action,root,account,password,folder,...options})
         if(result.tested)notice('账号验证成功，未上传文件')
-        else{secret('');reveal(false);window.dispatchEvent(new CustomEvent('coach-cloud-update'));set(undefined);set(await scoped(result))}
+        else{switchMode('view');window.dispatchEvent(new CustomEvent('coach-cloud-update'));set(undefined);set(await scoped(result));if(action==='replace-password')notice('应用密码已更新')}
       }
     }catch(e){
       if(action==='sync')await status().then(scoped).then(set).catch(()=>{})
@@ -161,7 +157,8 @@ function CloudSettings({root,disabled,scope,project,projectName}:CloudProps){
     finally{wait(false)}
   }
   const ready=account.trim()&&password&&folder.trim()
-  const locked=disabled||busy||!!state?.busy||!state
+  const inactive=disabled||busy||!!state?.busy||!state
+  const locked=inactive||mode!=='view'
   const history=state?.connected&&!missing?state:undefined
   const failure=history?.failure,summary=history?.summary
   const retry=state?.retryAt&&state.retryAt>Date.now()?new Date(state.retryAt).toLocaleTimeString():undefined
@@ -173,18 +170,23 @@ function CloudSettings({root,disabled,scope,project,projectName}:CloudProps){
     <div className="cloud-head"><Icon name="cloud" size={20}/><strong>坚果云</strong>
       <span className="cloud-state" aria-live="polite" data-tone={busy||state?.busy?'busy':error||failure?'error':conflicts.length?'warn':state?.connected?'ok':'idle'}>
         {busy?'处理中':state?.busy?stages[state.stage??'']??'同步中':error||failure?'需要检查':conflicts.length?'有冲突':state?.connected?'已连接':state?'未连接':'读取中'}</span>
-      {state?.connected?<button disabled={locked} title="移除凭据，保留本机和云端文件" onClick={()=>void run('disconnect')}>断开</button>:
+      {state?.connected?mode==='view'&&<button disabled={locked} title="移除凭据，保留本机和云端文件" onClick={()=>switchMode('disconnect')}>断开</button>:
         <a href="https://help.jianguoyun.com/?p=2064" target="_blank" rel="noreferrer">获取应用密码</a>}
     </div>
     {!state?error&&<button onClick={()=>{fail('');reload(refresh+1)}}>重新读取</button>:<>
     {state.connected?<div className="cloud-linked">
       <span className="cloud-account">{state.account} · /{state.folder}</span>
-      {!busy&&<SavedCredential key={root+state.account} kind="cloud"/>}
+      {mode==='view'?<SavedCredential key={root+state.account} kind="cloud" disabled={locked} edit={()=>switchMode('replace')}/>:<>
+        {mode==='replace'?<SecretInput label="新应用密码" placeholder="输入新应用密码" value={password} change={v=>{secret(v);fail('')}} disabled={inactive}/>:<small>断开将移除凭据，保留本机和云端文件。</small>}
+        {error&&<small role="alert">{error}</small>}
+        <div className="coach-secret-controls"><button type="button" disabled={inactive} onClick={()=>switchMode('view')}>取消</button>
+          {mode==='replace'?<button type="button" disabled={inactive||!password.trim()} onClick={()=>void run('replace-password')}>测试并保存</button>:
+            <button type="button" data-danger disabled={inactive} onClick={()=>void run('disconnect')}>确认断开</button>}</div>
+      </>}
     </div>:<>
       <div className="cloud-fields">
         <label><Icon name="mail"/><input placeholder="坚果云邮箱" aria-label="坚果云邮箱" type="email" autoComplete="off" value={account} disabled={locked} onChange={e=>user(e.target.value)}/></label>
-        <label><Icon name="key"/><input type={visible?'text':'password'} aria-label="应用密码" autoComplete="new-password" placeholder="应用密码" value={password} disabled={locked} onChange={e=>secret(e.target.value)}/>
-          <button type="button" aria-label={visible?'隐藏密码':'显示密码'} aria-pressed={visible} disabled={locked} onClick={()=>reveal(!visible)}><Icon name={visible?'hidden':'shown'}/></button></label>
+        <SecretInput label="应用密码" placeholder="应用密码" value={password} change={secret} disabled={locked} focus={false}/>
         <label title="云端文件夹"><Icon name="file"/><input aria-label="云端文件夹" placeholder="云端文件夹" value={folder} disabled={locked} onChange={e=>dir(e.target.value)}/></label>
       </div>
     </>}
@@ -226,6 +228,6 @@ function CloudSettings({root,disabled,scope,project,projectName}:CloudProps){
         </div>
       </div>}
     </>}
-    {error?<p role="alert">{error}</p>:message&&<small role="status">{message}</small>}
+    {error?mode==='view'&&<p role="alert">{error}</p>:message&&<small role="status">{message}</small>}
   </section>
 }
