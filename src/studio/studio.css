@@ -39,15 +39,14 @@
   .draft-toolbar:has(.draft-state[data-applied=true]) .draft-name {background:#e0efe7}
   .draft-actions {gap:4px}
   .draft-toolbar>.draft-actions {gap:6px}
-  .draft-scope select {font-size:13px;font-weight:500;padding:0 8px;max-width:104px;text-align:center;field-sizing:content}
+  .draft-scope select {font-size:13px;font-weight:500;padding:0 8px;width:112px;margin:0}
   select:not(.draft-jump select,.draft-theme select) {appearance:none;background:var(--wash);border-color:transparent}
   select:enabled:hover:not(.draft-jump select,.draft-theme select) {background:#e6ece9}
-  .draft-range {display:flex;flex-wrap:wrap;gap:5px;position:absolute;right:8px;top:calc(100% + 4px);
-    max-width:calc(100% - 16px);padding:9px;background:white;border:1px solid var(--stroke);border-radius:var(--coach-group);box-shadow:0 5px 16px #182d2618}
+  .draft-range {display:flex;flex-wrap:wrap;gap:5px}
   .draft-range input {width:125px;flex:1}
   .draft-range small {flex-basis:100%;color:#a33d31}
   .draft-toolbar .draft-actions button,.draft-decision button {height:var(--control);font-size:13px;border-radius:var(--coach-control)}
-  .draft-toolbar .draft-export {border:1px solid var(--stroke)}
+  .draft-toolbar .draft-export {border:0;background:transparent;color:var(--subtle)}
   .draft-toolbar .draft-export:enabled:hover {background:var(--wash)}
   .draft-toolbar .draft-primary,.draft-decision .draft-primary,.draft-welcome[data-empty=true] .draft-new {
     color:white;background:var(--ink);border:1px solid var(--ink);padding-inline:13px
@@ -177,26 +176,27 @@
   }
   .draft-tools .draft-actions:last-child {justify-content:flex-end}
   .draft-binding,.draft-expand {padding-inline:7px;gap:5px}
-  .draft-association {display:flex;align-items:center;background:var(--wash);border-radius:var(--coach-control)}
-  .draft-association:has([aria-pressed=true]) {background:#e6f3ec;color:#185840}
-  .draft-association .draft-binding {color:inherit}
-  .draft-association .draft-scope select:not(.draft-jump select,.draft-theme select) {background:transparent;padding-left:2px}
-  .draft-association .draft-scope select:enabled:hover {background:#dceae3}
-  .draft-mode {display:inline-grid;vertical-align:middle;place-items:center}
-  .draft-mode svg,.draft-mode select {grid-area:1/1}
-  .draft-mode svg {pointer-events:none;display:none}
-  .draft-mode[data-auto=true] svg {display:block;z-index:1}
-  .draft-mode[data-auto=true] select {width:var(--control);appearance:none;color:transparent}
-  .draft-mode option {color:var(--ink)}
-  .draft-association:has(.draft-binding:only-child) {color:#185840;background:#e6f3ec}
-  .draft-turn {gap:0;justify-content:center;border-radius:var(--coach-pill);background:var(--wash);padding:2px}
+  .draft-association {display:flex;align-items:center}
+  .draft-toolbar .draft-association .draft-binding {font-size:12px;border:0;border-radius:var(--coach-control,8px)}
+  .draft-binding[data-link-state=active] {color:#185840;background:#e6f3ec}
+  .draft-binding i {width:6px;height:6px;border-radius:50%;background:#208361}
+  .draft-scope {position:fixed;inset:auto;margin:0;padding:12px;width:min(258px,calc(100vw - 16px));max-height:calc(100dvh - 16px);color:var(--ink);background:white;border:1px solid var(--stroke);border-radius:12px;box-shadow:0 5px 20px #182d261c}
+  .draft-scope:popover-open {display:grid;gap:10px}
+  .draft-scope label,.draft-link-actions {display:flex;align-items:center;justify-content:space-between;font-weight:500}
+  .draft-scope label select:not(.draft-jump select,.draft-theme select) {appearance:auto;border-radius:7px}
+  .draft-toolbar .draft-link-actions button {border:0;color:var(--focus);background:var(--wash);border-radius:7px}
+  .draft-link-actions button[aria-pressed=false] {color:white;background:var(--ink)}
+  .draft-link-actions button[aria-pressed=true] {color:var(--subtle);background:transparent}
+  .draft-turn {gap:0;justify-content:center;border-radius:var(--coach-pill,16px);background:var(--wash);padding:2px}
   .draft-turn .draft-icon,.draft-turn .draft-jump {height:28px;border-radius:var(--coach-pill)}
   .draft-turn .draft-jump:is(:hover,:focus-within) {background:white}
-  .draft-jump,.draft-theme,.draft-file>button,.draft-expand {background:var(--wash)}
+  .draft-theme,.draft-file>button,.draft-expand {background:var(--wash)}
   .draft-theme {min-width:var(--control);justify-content:center}
   .draft-jump,.draft-theme {height:var(--control);border-radius:var(--coach-control);position:relative;color:#3e5048;font-weight:500;padding:0 6px}
-  .draft-jump {font-variant-numeric:tabular-nums;gap:5px}
-  .draft-jump b {color:var(--ink);font-weight:600}
+  .draft-jump {font-variant-numeric:tabular-nums;gap:2px;font-size:13px;line-height:24px;font-weight:500}
+  .draft-number,.draft-total {width:3.3ch;text-align:center}
+  .draft-number {position:relative;z-index:1}
+  .draft-number:focus-within span {visibility:hidden}
   .draft-theme i {height:12px;width:12px;border-radius:50%;background:#006a70}
   .draft-theme i[data-theme=academic] {background:#204a77}
   .draft-figure {display:grid;gap:8px;margin:0;padding:10px;background:#f8fbf9;border-radius:var(--coach-group);grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -439,7 +439,6 @@
     .draft-pair:not([data-compare]) {grid-template-columns:minmax(0,1fr)}
   }
   @container (max-width: 540px) {
-    .draft-native .draft-scope select {font-size:12px;max-width:82px;padding-inline:5px}
     .draft-native .draft-theme span {display:none}
     .draft-export {width:var(--control);padding:0}
     .draft-toolbar .draft-actions {gap:4px}
@@ -450,14 +449,16 @@
     .draft-native:not(.expanded) .draft-grid {grid-template-columns:clamp(130px,var(--outline-width,clamp(130px,38cqw,158px)),40cqw) minmax(0,1fr)}
     .draft-native .draft-nav {padding-inline:7px}
     .draft-outline-content>small {padding-inline:4px}
-    .draft-native .draft-toolbar {flex-wrap:wrap}
-    .draft-native .draft-toolbar .draft-actions {margin-left:auto}
-    .draft-native .draft-toolbar .draft-name {min-width:56px}
+    .draft-native .draft-toolbar {flex-wrap:wrap;padding:6px;gap:3px}
+    .draft-native .draft-toolbar>.draft-actions {margin-left:auto;gap:1px}
+    .draft-native .draft-toolbar .draft-name {min-width:40px;font-size:14px;padding-inline:1px}
+    .draft-native .draft-toolbar .draft-state:empty {display:none}
+    .draft-native .draft-toolbar .draft-binding {padding-inline:4px}
+    .draft-native .draft-toolbar :is(.draft-file>button,button.draft-export,button.draft-settings) {width:28px}
     .draft-actions .draft-icon,.draft-turn .draft-icon {width:26px}
     .draft-theme {padding-inline:4px}
     .draft-tools {gap:2px}
     .draft-native .draft-tools .draft-actions {gap:0}
-    .draft-tools .draft-binding {padding:0 4px}
     .draft-decision button {padding-inline:8px}
     .draft-pair[data-compare=both] {grid-template-columns:minmax(0,1fr)}
   }
@@ -471,7 +472,6 @@
   .draft-entry-actions>span {margin-right:auto;padding-left:10px;color:var(--subtle);font-size:12px}
   .draft-pop .draft-entry-actions button {width:30px;height:30px;padding:0;justify-content:center;color:#435c53}
   .draft-toolbar button.draft-export,.draft-toolbar .draft-file>button {width:34px;padding:0;justify-content:center}
-  .draft-binding {max-width:105px}
   .draft-native {container:studio / inline-size}
   .draft-native .draft-expand {flex:0 0 32px;min-width:32px;height:32px}
   @container studio (max-width: 880px) {
@@ -637,7 +637,8 @@
   @container studio (max-width:540px) {.draft-native:not(.expanded) .draft-stage {min-width:100%}.draft-notes-resize {display:none}}
   .draft-outline-resize {position:absolute;inset:0 0 0 auto;width:7px;cursor:col-resize;touch-action:none;z-index:2}
   .draft-outline-resize:is(:hover,:focus-visible,:active) {box-shadow:inset -2px 0 var(--focus)}
-  .draft-turn .draft-jump input {position:relative;z-index:1;width:3.5ch;text-align:center;font-weight:600;background:transparent;border:0;padding:0;height:24px}
+  .draft-turn .draft-jump input {position:absolute;inset:0;width:100%;height:100%;margin:0;text-align:center;font:inherit;font-variant-numeric:tabular-nums;background:transparent;border:0;padding:0;opacity:0;cursor:text}
+  .draft-turn .draft-jump input:focus {opacity:1;outline:none}
   .draft-duration input {width:6.5ch;font-variant-numeric:tabular-nums}
   .draft-duration input[aria-invalid=true] {border-color:#aa3722}
   .draft-notes-head small {cursor:text;white-space:nowrap}

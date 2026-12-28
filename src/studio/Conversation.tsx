@@ -223,13 +223,14 @@ export function useConversation(session:Session|undefined, target:Selection,disa
   useLayoutEffect(()=>push.current?.(identity,disabled),[id,token,activated,disabled,identity])
   const linked=enabled&&activated&&!disabled&&state==='active'
   const hint=disabled?'关联暂停':state==='other'?'其他窗口已关联，点击切换到此处':!enabled?'按所选范围和方式关联当前对话':state==='failed'?'正在重连，点击解除关联':linked?'已关联，点击解除':'关联中'
-  return {anchor,linked,enabled,allowed,button:id?<button className="draft-binding" aria-pressed={linked}
+  const linkState=!disabled&&(enabled||state==='other')?state:'idle'
+  return {anchor,linked,enabled,allowed,linkState,button:id?<button className="draft-link-action" aria-pressed={linked}
     aria-label={enabled?'解除页面关联':'关联对话'}
-    data-tip={hint} aria-description={hint} data-link-state={!disabled&&(enabled||state==='other')?state:'idle'}
+    title={hint} aria-description={hint}
     onClick={()=>{
       if(enabled&&disconnect.current){disconnect.current();return}
       status('linking');control.toggle(!enabled)
     }} disabled={disabled&&!enabled}>
-    <Icon name={enabled&&!disabled&&state==='failed'?'warning':'link'} size={16}/>{!enabled?(state==='other'?'切换到此处':'关联对话'):state==='failed'?'重连中':null}
+    {enabled?'解除关联':state==='other'?'切换到此处':'关联对话'}
   </button>:null}
 }

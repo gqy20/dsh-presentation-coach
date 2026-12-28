@@ -915,15 +915,17 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
           </div>
           <div className="draft-turn">
             <Tool label="上一张" icon="left" disabled={!idx} onClick={()=>go(draft.pages[idx-1].id)}/>
-            <label className="draft-jump" title="跳转到幻灯片">
+            <div className="draft-jump" title="跳转到幻灯片">
+              <span className="draft-number"><span aria-hidden="true">{idx+1}</span>
               <input key={page.id} aria-label="跳到页码" inputMode="numeric" defaultValue={idx+1} maxLength={3} onFocus={e=>e.target.select()}
                 onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.value=String(idx+1);e.currentTarget.blur()}
                   if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur()}}}
-                onBlur={e=>{const n=Number(e.currentTarget.value);e.currentTarget.value=String(idx+1);if(Number.isInteger(n)&&draft.pages[n-1])go(draft.pages[n-1].id)}}/> / {draft.pages.length}
+                onBlur={e=>{const n=Number(e.currentTarget.value);e.currentTarget.value=String(idx+1);if(Number.isInteger(n)&&draft.pages[n-1])go(draft.pages[n-1].id)}}/></span>
+              <span aria-hidden="true">/</span><span className="draft-total">{draft.pages.length}</span>
               <select aria-label="选择幻灯片" value={page.id} onChange={e=>go(e.target.value)}>
                 {draft.pages.map((s,i)=><option key={s.id} value={s.id}>{i+1}　{sections[i]} {s.title||'未命名页'}</option>)}
               </select>
-            </label>
+            </div>
             <Tool label="下一张" icon="right" disabled={idx===draft.pages.length-1} onClick={()=>go(draft.pages[idx+1].id)}/>
           </div>
           <div className="draft-actions">
@@ -932,11 +934,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
           </div>
         </fieldset>
       <div className="draft-actions">
-        {session&&<div className="draft-association">
-          {binding.button}
-          <ScopePicker draft={draft} grant={grant} change={value=>{setSelection({deck:draft,refs:[]});setGrant(value)}} autoApply={autoApply} onAuto={onAuto}/>
-        </div>}
-        <SettingsButton disabled={busy} open={settingsOpen} onClick={()=>openSettings()}/>
+        {session&&<ScopePicker binding={binding} draft={draft} grant={grant} change={value=>{setSelection({deck:draft,refs:[]});setGrant(value)}} autoApply={autoApply} onAuto={onAuto}/>}
         <ExportMenu disabled={busy||!!exporting} onExport={format=>output(format)} inspect={inspect} batch={<MultiExport list={list} current={p}/>}>
           <button onClick={()=>void run(()=>downloadSource(draft),'打包源稿与素材')}>源稿与素材 <small>ZIP</small></button>
           <button onClick={()=>download(draft,JSON.stringify(draft),'.json')}>项目备份 <small>JSON · 含配图</small></button>
@@ -944,6 +942,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
         </ExportMenu>
         <Button size="sm" className="draft-primary" aria-label="进入试讲" title="进入试讲" variant="primary" disabled={busy}
           icon={<Icon name="play" size={18}/>} onClick={()=>void run(play,'准备试讲')}/>
+        <SettingsButton disabled={busy} open={settingsOpen} onClick={()=>openSettings()}/>
       </div>
     </header>}
     {!!state.recovery.length&&!proposal&&!conflict&&<section className="draft-conflict" aria-label="恢复草稿">

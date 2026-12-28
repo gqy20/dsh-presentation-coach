@@ -8,7 +8,7 @@ import {createRoot} from 'react-dom/client'
 import {Editor} from './src/studio/Studio'
 import {Hint} from './src/studio/Conversation'
 import {blank,project} from './src/studio/model'
-const initial=project({name:'关联测试',theme:'jade',pages:[blank('一'),blank('二'),blank('三')]})
+const initial=project({name:'项目演练',theme:'jade',pages:Array.from({length:27},(_,i)=>({...blank('研究进展 '+(i+1)),body:'访谈记录'}))})
 initial.id='project-a'
 initial.draft.pages.forEach((p,i)=>p.id='slide-'+i)
 const root=createRoot(document.querySelector('.draft-studio'))
@@ -19,7 +19,9 @@ window.draw=(busy=false,autoApply)=>root.render(<Editor p={initial} session={ses
 window.draw()
 `,loader:'tsx',resolveDir:process.cwd()},plugins:[{name:'editor-entry',setup(b){
   b.onResolve({filter:/dsh-client-ui-primitives/},()=>({path:'ui',namespace:'host'}))
-  b.onLoad({filter:/.*/,namespace:'host'},()=>({contents:"export const Button='button',IconSettingsOutlineRegular=()=>null"}))
+  b.onLoad({filter:/.*/,namespace:'host'},()=>({loader:'tsx',resolveDir:process.cwd(),contents:`
+    export const Button=({icon,children,...props})=><button {...props}>{icon}{children}</button>
+    export const IconSettingsOutlineRegular=()=> <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><circle cx="12" cy="12" r="3"/><path d="M10 2h4l.7 2.6 2.2 1.2 2.6-.6 2 3.5-1.9 2v2.6l1.9 2-2 3.5-2.6-.6-2.2 1.2L14 22h-4l-.7-2.6-2.2-1.2-2.6.6-2-3.5 1.9-2v-2.6l-1.9-2 2-3.5 2.6.6 2.2-1.2Z"/></svg>`}))
   b.onLoad({filter:/[\\/]Studio\.tsx$/},({path})=>({contents:readFileSync(path,'utf8')+'\nexport {Editor}',loader:'tsx'}))
 }}],define:{coachBuild:'"test"'},jsx:'automatic',bundle:true,write:false,format:'iife'})
 const browser=await chromium.launch({channel:'chrome',headless:true}).catch(()=>chromium.launch({channel:'msedge',headless:true}))
@@ -39,6 +41,7 @@ try{
     return route.fulfill({json:reason==='ok'?{linked:true}:{linked:false,reason}})
   })
   const link=page.locator('.draft-binding')
+  const action=page.locator('.draft-link-action')
   const scope=page.getByLabel('关联范围'),mode=page.getByLabel('AI 修改方式')
   const active=()=>page.locator('.draft-binding[data-link-state=active]').waitFor()
   async function load(p=page){
@@ -49,22 +52,28 @@ try{
   }
   const last=()=>commands.filter(c=>c.target).at(-1)
   await load()
+  await link.click()
+  await page.keyboard.press('Escape')
+  await action.waitFor({state:'hidden'})
+  await link.click()
   await mode.selectOption('view')
   await scope.selectOption('selected')
   await page.getByLabel('授权页码').fill('2,3')
   await page.getByLabel('授权页码').press('Enter')
   assert.equal(commands.length,0)
-  await link.click();await active()
+  await action.click();await active()
   const token=last().token
   assert.equal(last().resume,false)
   assert.equal(last().target.readOnly,true)
   assert.deepEqual(last().target.snapshots.map(s=>s.number),[2,3])
   await page.getByText('PPT · 选定 2 页 · 仅查看',{exact:true}).waitFor()
+  await link.click()
   await mode.selectOption('confirm')
   await page.getByText('PPT · 选定 2 页 · 先确认',{exact:true}).waitFor()
   await page.evaluate(()=>window.draw(false,'auto'))
   await page.getByText('PPT · 选定 2 页',{exact:true}).waitFor()
-  assert.ok(await page.locator('.draft-mode svg').isVisible())
+  assert.match(await link.innerText(),/选定 2 页 · 直接保存/)
+  if(process.env.COACH_SCREENSHOTS)await page.locator('.draft-scope').screenshot({path:'.build-tmp/link-panel.png'})
   await mode.selectOption('view')
   await page.getByText('PPT · 选定 2 页 · 仅查看',{exact:true}).waitFor()
   await page.evaluate(()=>window.draw());await active()
@@ -81,7 +90,7 @@ try{
   await duplicate.locator('.draft-binding[data-link-state=other]').waitFor({timeout:3000})
   await duplicate.close()
   assert.deepEqual(otherPosts,[])
-  assert.equal(await link.getAttribute('aria-pressed'),'true')
+  assert.equal(await link.getAttribute('data-link-state'),'active')
   await page.evaluate(()=>window.draw(true))
   await page.locator('.draft-binding[data-link-state=idle]').waitFor()
   await page.evaluate(()=>window.draw(false));await active()
@@ -93,7 +102,8 @@ try{
   assert.equal(await mode.inputValue(),'view')
   assert.equal(await scope.inputValue(),'selected')
   assert.deepEqual(last().target.snapshots.map(s=>s.number),[2,3])
-  await scope.selectOption('page')
+  await link.click();await scope.selectOption('page')
+  await page.getByRole('button',{name:'完成',exact:true}).click()
   const navigated=page.waitForRequest(r=>r.url().endsWith('/studio-focus')&&r.postDataJSON()?.target?.pageId==='slide-1')
   await page.locator('.draft-pages button[data-index]').nth(1).click()
   await navigated
@@ -102,12 +112,33 @@ try{
   assert.equal(last().target.pageId,'slide-1')
   assert.equal(last().token,token)
   const clear=page.waitForRequest(r=>r.url().endsWith('/studio-focus')&&r.postDataJSON()?.clear)
-  await link.click();await clear
+  await link.click();await action.click();await clear
   const count=commands.filter(c=>c.target).length
   await load()
-  assert.equal(await link.getAttribute('aria-pressed'),'false')
+  assert.equal(await link.getAttribute('data-link-state'),'idle')
   assert.equal(commands.filter(c=>c.target).length,count)
-  await link.click();await active();assert.notEqual(last().token,token)
+  await link.click();await action.click();await active();assert.notEqual(last().token,token)
+  await link.click();await scope.selectOption('all');await mode.selectOption('confirm')
+  await page.getByRole('button',{name:'完成',exact:true}).click()
+  await page.evaluate(()=>window.draw(false,'auto'));await active()
+  await page.getByLabel('跳到页码').fill('1');await page.getByLabel('跳到页码').press('Enter')
+  await page.mouse.move(0,300)
+  for(const width of [750,576,360,320]){
+    await page.setViewportSize({width,height:780})
+    const bar=page.locator('.draft-toolbar')
+    assert.ok((await bar.boundingBox()).height<90,'窄栏顶部不超过两行')
+    assert.equal(await bar.evaluate(el=>el.scrollWidth-el.clientWidth),0)
+    assert.ok(await bar.locator('.draft-settings').evaluate(el=>!el.nextElementSibling))
+    assert.equal(await bar.locator('.draft-export').evaluate(el=>getComputedStyle(el).borderWidth),'0px')
+    const textLines=await bar.locator('.draft-number span,.draft-total').evaluateAll(nodes=>nodes.map(n=>{
+      const range=document.createRange();range.selectNodeContents(n);const r=range.getBoundingClientRect()
+      return [r.top,r.bottom,getComputedStyle(n).font]
+    }))
+    assert.deepEqual(textLines[0],textLines[1])
+    assert.equal(await bar.locator('.draft-number span').innerText(),'1')
+    assert.equal(await bar.locator('.draft-total').innerText(),'27')
+    if(process.env.COACH_SCREENSHOTS)await bar.screenshot({path:`.build-tmp/toolbar-${width}.png`})
+  }
   const current=last().token
   const resumed=page.waitForRequest(r=>r.url().endsWith('/studio-focus')&&r.postDataJSON()?.target&&r.postDataJSON()?.resume)
   response='missing'
@@ -115,7 +146,7 @@ try{
   assert.equal(last().token,current)
   response='other'
   await page.locator('.draft-binding[data-link-state=other]').waitFor()
-  assert.equal(await link.getAttribute('aria-pressed'),'false')
+  assert.equal(await link.getAttribute('data-link-state'),'other')
   assert.deepEqual(errors,[])
   console.log('Link scope, read-only, suspend, reload, current page, revoke and other-tab protection passed.')
 }finally{await browser.close()}
