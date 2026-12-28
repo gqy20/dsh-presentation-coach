@@ -33,11 +33,14 @@ try{
   p.on('pageerror',error=>errors.push(error.message))
   await p.route('**/*',route=>route.request().isNavigationRequest()?route.fulfill({contentType:'text/html',body:'<div data-presentation-coach><div class="draft-studio"></div></div>'}):route.abort())
   await p.goto('http://localhost/')
+  await p.evaluate(()=>localStorage.setItem('coach.canvas.position','closed'))
   await p.addStyleTag({content:readFileSync('src/studio/studio.css','utf8')})
   await p.addStyleTag({content:readFileSync('src/studio/fields.css','utf8')})
   await p.addScriptTag({content:bundle.outputFiles[0].text})
   const editor=p.locator('.canvas-fields')
   const title=editor.getByLabel('画布文字')
+  await editor.getByRole('group',{name:'位置与尺寸'}).waitFor()
+  assert.equal(await editor.locator('details,summary').count(),0)
   const axisRows=width=>editor.evaluate((node,width)=>{
     node.style.width=width+'px'
     const rows=new Set([...node.querySelectorAll('.canvas-axis')].map(n=>n.offsetTop)).size

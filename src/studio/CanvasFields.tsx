@@ -68,20 +68,14 @@ function AxisInput({axis,value,commit}:{axis:Axis;value:number;commit:(value:num
 }
 function Position({box,free,patch}:{box:Box;free:boolean;patch:(change:ElementPatch)=>boolean}){
   const [ratio,setRatio]=useState<number>()
-  const [open,setOpen]=useState(()=>{try{return localStorage.getItem('coach.canvas.position')!=='closed'}catch{return true}})
-  return <details className="canvas-position" open={open} onToggle={e=>{
-    const shown=e.currentTarget.open;setOpen(shown)
-    try{localStorage.setItem('coach.canvas.position',shown?'open':'closed')}catch{}
-  }}><summary>位置与尺寸</summary>
-    <div className="canvas-axes">
+  return <div className="canvas-axes" role="group" aria-label="位置与尺寸">
       {axes.map(axis=>{
         if(!free&&(axis==='w'||axis==='h'))return null
         const value=round(box[axis])
         return <AxisInput key={axis+value} axis={axis} value={value} commit={next=>patch({[axis]:next,...(ratio&&axis==='w'?{h:round(next/ratio)}:ratio&&axis==='h'?{w:round(next*ratio)}:{})})}/>
       })}
       {free&&<button type="button" aria-label="保持宽高比" aria-pressed={!!ratio} title="保持宽高比" onClick={()=>setRatio(ratio?undefined:box.w/box.h)}><Icon name="link"/></button>}
-    </div>
-  </details>
+  </div>
 }
 function Properties({item,change}:{item:CanvasItem;change:(change:LayerChange)=>void}){
   const id=canvasId(item)

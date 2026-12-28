@@ -88,5 +88,5 @@ export function VersionHistory({versions,draft,compare}:{versions:Version[];draf
       <small>{same?'与当前稿一致':diff.summary}</small>{!same&&<span>对比 <Icon name="right" size={12}/></span>}
     </button>
   }
-  return <div className="draft-revisions">{groups.map(([first,...rest])=><div key={versions[first].id}>{row(first)}{!!rest.length&&<details><summary>同一任务的 {rest.length} 个早期版本</summary>{rest.map(row)}</details>}</div>)}</div>
+  return <div className="draft-revisions">{groups.map(group=><div key={versions[group[0]].id}>{group.map(row)}</div>)}</div>
 }

@@ -817,7 +817,6 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
     if(!pages.length)throw Error('请至少显示一页再试讲')
     await onRehearse(next.draft,{...bind(next),pages:next.draft.pages.map(page=>page.id)})
   }
-  const [syncDetails,showSync]=useState(false)
   const [copied,markCopied]=useState(false)
   useEffect(()=>{if(copied){const timer=setTimeout(()=>markCopied(false),1600);return ()=>clearTimeout(timer)}},[copied])
   const estimate=page.notes.trim()?noteSeconds(page):0
@@ -1084,7 +1083,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
             }} apply={adjust}/>}
         <div className="draft-pagebar">
           {session?!expanded&&<button className="draft-expand" aria-label="编辑与版本" title="编辑、试讲反馈与版本"
-            aria-expanded={false} onClick={()=>expand(true)}><Icon name="edit"/></button>:
+            onClick={()=>expand(true)}><Icon name="edit"/></button>:
             <span className="draft-layout"><Icon name="slide"/>{free?'自由画布':page.layout==='course'&&page.course?courseKinds[page.course.kind]:layouts[page.layout]}</span>}
           {(!session||!expanded)&&notesHeading}
           <div className="draft-actions" role="group" aria-label="页面操作">
@@ -1113,7 +1112,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
           <button aria-pressed={tab==='edit'} onClick={()=>setTab('edit')}>编辑</button>
           <button aria-label="试讲反馈" aria-pressed={tab==='review'} onClick={()=>setTab('review')}>反馈{speech.length?' · '+speech.length:''}</button>
           <button aria-pressed={tab==='versions'} onClick={()=>setTab('versions')}>版本</button>
-          {session&&expanded&&<button className="draft-expand" aria-label="收起编辑" title="收起编辑" aria-expanded={true} onClick={()=>expand(false)}>×</button>}
+          {session&&expanded&&<button className="draft-expand" aria-label="关闭编辑面板" title="关闭编辑面板" onClick={()=>expand(false)}><Icon name="close"/></button>}
         </div>
         {tab==='edit'?<>
           {page.canvas&&<CanvasFields changeLayer={changeLayer} items={page.canvas.items} drawing={audit.items} disabled={lockedTools}
@@ -1153,7 +1152,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
             <PivotFields key={page.id+JSON.stringify(page.pivot)} page={page} update={update} fail={fail}/>}
           {!free&&page.layout==='course'&&page.course?.kind==='chart'&&
             <ChartFields key={page.id+JSON.stringify(page.chart)} page={page} update={update} fail={fail}/>}
-          <AnimationPanel page={page} items={audit.items} update={update} playing={!!playback&&!playback.done}
+          <AnimationPanel key={page.id} page={page} items={audit.items} update={update} playing={!!playback&&!playback.done}
             manual={!!playback?.manual&&!playback.done}
             step={()=>playback?.manual&&!playback.done?advance.current?.():setPlayback({animations:page.animations??[],token:Date.now(),done:false,manual:advance})}
             play={()=>setPlayback(playback&&!playback.done?null:{animations:page.animations??[],token:Date.now(),done:false})}/>
@@ -1319,15 +1318,13 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
     </div>
     {folderName&&<div className="draft-source" aria-label="源稿目录" data-attention={!!(incoming||syncError)}>
       <span role="status" title={sourceDiff?.details.join('；')||[folderName,branch].filter(Boolean).join(' · ')}><Icon name={incoming||syncError?'warning':'reflow'} size={14}/>{incoming?(!directory.current?'源稿有更新':directory.current.deck!==draft?'存在同步冲突':'源稿已删除页面'):syncError?'本机保存失败 · '+syncError:pendingSave?'同步中':managed?'已同步':'双向同步'}{sourceDiff&&' · '+sourceDiff.summary}</span>
-      {!incoming&&!syncError&&<button title="同步详情" aria-label="同步详情" aria-expanded={syncDetails} onClick={()=>showSync(!syncDetails)}>{syncDetails?'⌃':'···'}</button>}
-      {syncDetails&&!incoming&&<small>{folderName}{branch&&' · '+branch}</small>}
-      {managed&&!incoming&&(syncDetails||syncError)&&<button title={copied?'已复制':'复制路径'} aria-label={copied?'已复制':'复制路径'} onClick={()=>void run(async()=>{await navigator.clipboard.writeText(folderName);markCopied(true)})}><Icon name={copied?'check':'copy'}/></button>}
+      {managed&&!incoming&&<button title={copied?'已复制':'复制路径'} aria-label={copied?'已复制':'复制路径'} onClick={()=>void run(async()=>{await navigator.clipboard.writeText(folderName);markCopied(true)})}><Icon name={copied?'check':'copy'}/></button>}
       {incoming?<button disabled={busy||pendingSave||!!proposal} onClick={()=>void run(async()=>{
         const latest=await openDirectory(incoming.root,incoming,true)
         if(latest!==incoming||current.current!==p){reviewDirectory(latest);throw Error('内容再次变化，请核对后确认')}
         adopt(latest)
       })} title="将本地稿存为版本，再采用源稿内容">采用源稿</button>:syncError&&<button disabled={busy||pendingSave} onClick={()=>void run(retry)}>重试</button>}
-      {(syncDetails||incoming||syncError)&&<button disabled={busy||pendingSave} onClick={disconnect} title="保留本地稿，停止源稿同步">{incoming?'保留本地并断开':'断开同步'}</button>}
+      <button className="draft-disconnect" disabled={busy||pendingSave} onClick={disconnect} title="保留本地稿，停止源稿同步">{incoming?'保留本地并断开':'断开同步'}</button>
     </div>}
     {exportReview&&<ExportReview {...exportReview} copy={()=>{closeReport();void output('impress').catch(()=>{})}} close={closeReport} jump={n=>{closeReport();go(draft.pages[n-1].id)}}/>}
     {source&&<LinkedSource source={source} remember={value=>void save(markdownKey(p.id),value).catch(()=>state.fail('无法更新 Markdown 关联'))} draft={draft} blocked={busy||!!proposal||pendingSave||current.current!==p}

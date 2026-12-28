@@ -24,7 +24,28 @@ try{
   await p.setContent('<div data-presentation-coach><div class="draft-studio"><div class="draft-side" id="root"></div></div></div>')
   for(const file of ['src/workspace/client.css','src/studio/studio.css'])await p.addStyleTag({content:readFileSync(file,'utf8')})
   await p.addScriptTag({content:bundle.outputFiles[0].text})
-  await p.locator('.draft-motion-options summary').click({timeout:4000})
+  const panel=p.locator('.draft-animations')
+  await panel.getByText('＋强调').waitFor({timeout:4000})
+  assert.equal(await panel.locator('details,summary').count(),0)
+  await panel.getByText('＋强调').click()
+  await panel.getByRole('group',{name:'动画 2 参数'}).waitFor({timeout:4000})
+  assert.equal(await panel.locator('.draft-motion-options').count(),1)
+  await panel.getByLabel('重复次数').fill('3')
+  await panel.getByLabel('重复次数').press('Enter')
+  await panel.locator('.draft-timeline button').first().click()
+  assert.equal(await panel.getByLabel('重复次数').inputValue(),'1')
+  await panel.locator('.draft-timeline button').last().press('Enter')
+  assert.equal(await panel.getByLabel('重复次数').inputValue(),'3')
+  await panel.getByLabel('移除第 2 个动画').click()
+  assert.equal(await panel.locator('.draft-timeline button').count(),1)
+  await panel.locator('.draft-timeline button').press('ArrowRight')
+  assert.equal(await panel.locator('.draft-motion-times input').nth(1).inputValue(),'0.1')
+  await panel.locator('.draft-timeline button').press('ArrowLeft')
+  assert.equal(await panel.locator('.draft-motion-times input').nth(1).inputValue(),'0')
+  const handle=await panel.locator('.draft-track b').boundingBox()
+  await p.mouse.move(handle.x+3,handle.y+4);await p.mouse.down()
+  await p.mouse.move(handle.x+73,handle.y+4);await p.mouse.up()
+  assert.ok(Number(await panel.getByLabel('第 1 个动画的时长（秒）').inputValue())>.5)
   for(const width of [320,360,420,480,600,800]){
     const metrics=await p.evaluate(width=>{
       const root=document.querySelector('#root')
@@ -34,6 +55,7 @@ try{
         remove:box('.draft-remove-motion').right-box('#root').right}
     },width)
     console.log(metrics)
+    if(process.env.COACH_SCREENSHOTS)await panel.screenshot({path:`.build-tmp/animation-flat-${width}.png`})
     assert.ok(metrics.track>140&&metrics.overflow<=1&&metrics.remove<=0)
   }
   assert.deepEqual(await p.evaluate(()=>{
