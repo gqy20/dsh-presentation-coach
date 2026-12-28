@@ -52,6 +52,7 @@ try{
   await open.click()
   await dialog.locator('svg.draft-canvas').nth(1).waitFor()
   assert.match(await dialog.locator('ul').innerText(),/626/)
+  assert.equal(await dialog.locator('details').count(),0)
   assert.equal(await dialog.locator('svg.draft-canvas').count(),2)
   const prior=await stored()
   await dialog.getByLabel('结论位置与对齐').uncheck()

@@ -48,7 +48,7 @@ export function ConsistencyReview({deck,number,disabled,close,apply,openView}:Pr
     <DeckViews active="consistency" label="统一排版" openView={openView} close={close}/>
     {clean?<section className="consistency-clean">
       <strong role="status">已检查 {base.pages.length} 页，未发现位置或字体差异</strong>
-      <details><summary>查看检查规则</summary><p>{Object.values(labels).join('、')}</p>{rules}</details>
+      {rules}
       <button onClick={()=>openView('gallery')}>查看颜色、构图与图片提示</button>
     </section>:<>
     {affected.length>0&&<strong aria-live="polite">位置与字体 · {affected.length} 页有差异</strong>}

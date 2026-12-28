@@ -1,9 +1,5 @@
 @scope ([data-presentation-coach] .draft-studio) {
-  .draft-export-more {border-top:1px solid var(--stroke);padding-top:4px}
-  .draft-export-more button {width:100%}
-  .draft-export-more summary {display:flex;align-items:center;justify-content:space-between;min-height:32px;padding:0 10px;font-size:13px;font-weight:500;cursor:pointer;border-radius:var(--coach-control)}
-  .draft-export-more summary:hover {background:var(--wash)}
-  .draft-export-more[open] summary svg {transform:rotate(90deg)}
+  .draft-export-menu .draft-pop-group {border:0;padding-top:6px;display:grid;gap:2px}
   .draft-export-review {width:min(520px,94vw);max-height:84vh;border:1px solid var(--stroke);border-radius:var(--coach-surface,14px);color:inherit;padding:16px 20px;line-height:1.6}
   .draft-export-review[open] {display:flex;flex-direction:column;gap:12px}
   .draft-export-review::backdrop {background:#10242044}
@@ -13,9 +9,10 @@
   .draft-export-review [aria-pressed=true] {background:white;color:var(--ink);border-color:var(--stroke);font-weight:600}
   .draft-export-review [role=status] {color:var(--subtle);font-size:13px}
   .draft-export-review section {min-height:0;overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain}
-  .draft-export-review section>* {border-top:1px solid var(--stroke)}
-  .draft-export-review summary {cursor:pointer;color:var(--ink);font-weight:600;padding:10px 2px}
-  .draft-export-review summary:focus-visible {outline-offset:-2px}
+  .draft-export-review .draft-export-categories[role=group] {background:none;gap:6px;padding:0;flex-wrap:wrap}
+  .draft-export-review .draft-export-categories [aria-pressed=true] {background:#e3f3e9;border-color:transparent}
+  .draft-export-review section>strong {display:block;margin:4px 3px 0;font-size:13px;color:var(--subtle)}
+  .draft-export-review section p {margin:0}
   .draft-export-issue {display:grid;justify-items:start;gap:6px;padding:10px 3px}
   .draft-export-issue b {margin-right:8px;font-size:13px}
   .draft-export-issue b,.draft-export-review [data-warning=true] {color:#91500d}

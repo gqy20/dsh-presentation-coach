@@ -10,7 +10,7 @@
   .draft-batch button.page-delete:hover {background:#fff0eb}
   .draft-batch.draft-consistency[data-clean=true] {width:min(540px,calc(100vw - 24px))}
   .consistency-clean {display:grid;justify-items:start;gap:12px;padding:8px 4px}
-  .consistency-clean summary {cursor:pointer;min-height:32px;line-height:32px;color:var(--focus)}
+  .consistency-clean small {color:var(--subtle);line-height:1.6}
   .draft-gallery .gallery-grid {grid-template-columns:repeat(var(--gallery-columns),minmax(0,1fr));min-height:110px}
   .gallery-columns {margin-left:auto;font-variant-numeric:tabular-nums}
   .gallery-columns input[type=range] {width:110px;accent-color:var(--focus);cursor:pointer}

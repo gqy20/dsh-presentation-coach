@@ -81,7 +81,7 @@ export function ExportMenu({disabled,onExport,inspect,batch,children}:MenuProps&
       <small>{recent===format?'上次使用':format==='both'?'':'.'+format}</small>
     </button>)}
     <div className="draft-pop-group"><button type="button" onClick={()=>inspect(recent??'pptx')}>导出前检查</button>{batch}</div>
-    <details className="draft-export-more"><summary>更多格式<Icon name="right"/></summary>{children}</details>
+    <div className="draft-pop-group">{children}</div>
   </ToolbarMenu>
 }
 export function ToolbarMenu({disabled,children,label,tip,exporting,importing,showLabel}:MenuProps&{label:string;tip:string;exporting?:boolean;importing?:'icon'|'text';showLabel?:boolean}){
@@ -107,7 +107,7 @@ export function ToolbarMenu({disabled,children,label,tip,exporting,importing,sho
     if(open&&e.key==='Escape'){e.stopPropagation();setOpen(false);trigger.current?.focus()}
     if(open&&(exporting||importing)&&(e.key==='ArrowDown'||e.key==='ArrowUp')){
       e.preventDefault()
-      const choices=Array.from(e.currentTarget.querySelectorAll<HTMLElement>('.draft-pop button:not(dialog button,details:not([open]) button):enabled,.draft-export-more summary')).filter(item=>item.getClientRects().length)
+      const choices=Array.from(e.currentTarget.querySelectorAll<HTMLElement>('.draft-pop button:not(dialog button):enabled')).filter(item=>item.getClientRects().length)
       const index=choices.indexOf(e.target as HTMLElement)
       const step=e.key==='ArrowDown'?1:-1
       choices[index<0?(step>0?0:choices.length-1):(index+step+choices.length)%choices.length]?.focus()

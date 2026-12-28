@@ -84,10 +84,10 @@ export function EditorTools({deck,id,mode,close,go,commit,openView}:Props&ViewPr
         <button className="page-delete" onClick={()=>confirm(true)}>删除 {selected.length||''}</button>
       </fieldset>
       {ask&&<div className="batch-row">删除选中的 {selected.length} 页？<button className="page-delete" onClick={()=>apply('delete')}>确认删除</button><button onClick={()=>confirm(false)}>取消</button></div>}
-    </>:tab==='search'?<SearchPanel deck={deck} id={id} expanded={mode==='replace'} close={close} go={go} commit={commit} original={original}/>:<div className="batch-help">
+    </>:tab==='search'?<SearchPanel deck={deck} id={id} close={close} go={go} commit={commit} original={original}/>:<div className="batch-help">
       <p>Ctrl / ⌘ + S　保存</p><p>Ctrl / ⌘ + Z　撤销　·　加 Shift 重做</p>
       <p>Ctrl / ⌘ + D　复制当前页</p><p>Ctrl / ⌘ + Enter　新增页面</p>
-      <p>Ctrl / ⌘ + F　查找　·　加 Shift 展开替换</p><p>F5　开始试讲　·　?　快捷键</p>
+      <p>Ctrl / ⌘ + F　查找　·　加 Shift 替换</p><p>F5　开始试讲　·　?　快捷键</p>
       <p>列表中按 Shift 连选，Ctrl / ⌘ 多选。拖动排序，双击标题跳转。</p>
       <p>在预览区粘贴截图或拖入图片。科研配图页追加图片，其他页面已有内容时新建图文页。</p>
       <p>输入框保留系统撤销及粘贴。Esc 关闭。</p>

@@ -41,6 +41,7 @@ export function ExportReview({draft,sheets,initial,close,jump,copy}:{
 }
 
 function Report({report,jump,copy}:{report:ReturnType<typeof preflight>;jump:(page:number)=>void;copy:()=>void}){
+  const [view,setView]=useState<'report'|'fonts'>('report')
   const fonts=report.fonts.filter(f=>f.status!=='available')
   const groups=groupIssues(report.issues)
   const suggestions=report.issues.filter(row=>row.level==='suggestion').length
@@ -52,18 +53,26 @@ function Report({report,jump,copy}:{report:ReturnType<typeof preflight>;jump:(pa
       <p>{!suggest&&<b data-level={g.level}>{g.level==='error'?'错误':'提醒'}</b>}{g.fix}</p>{links(g.pages)}
     </div>)
   }
-  return <section>
-      {!!report.fonts.length&&<details><summary data-warning={!!fonts.length}>{fonts.length?`${fonts.length} 种字体需核对`:`${report.fonts.length} 种字体均可用`}</summary>
+  return <>
+    {!!report.fonts.length&&<div role="group" aria-label="检查内容" className="draft-export-categories">
+      <button aria-pressed={view==='report'} onClick={()=>setView('report')}>检查结果</button>
+      <button aria-pressed={view==='fonts'} data-warning={!!fonts.length} onClick={()=>setView('fonts')}>字体 {fonts.length?`· ${fonts.length} 种需核对`:`· ${report.fonts.length} 种可用`}</button>
+    </div>}
+    <section key={view}>
+      {view==='fonts'?<>
         <small>按浏览器测量估计。请在播放设备上复核字体和换行。</small>
         {[...fonts,...report.fonts.filter(f=>f.status==='available')].map(f=><div key={f.name} className="draft-export-issue">
           {f.name} · {{available:'可用',missing:'可能缺失',unknown:'无法判断'}[f.status]} · {f.pages.length} 页{links(f.pages)}
         </div>)}
-      </details>}
+      </>:<>
+      {!groups.length&&<p>{fonts.length?'请核对播放设备上的字体。':'排版与播放检查通过'}</p>}
       {rows(false)}
       {!!report.cuts.length&&<div className="draft-export-issue">
         <small>仅副本更改转场，保留对象动画。</small>
         <button onClick={copy}>下载 LibreOffice 兼容副本</button>
       </div>}
-      {!!suggestions&&<details><summary>{suggestions} 项建议</summary>{rows(true)}</details>}
-  </section>
+      {!!suggestions&&<><strong>{suggestions} 项建议</strong>{rows(true)}</>}
+      </>}
+    </section>
+  </>
 }

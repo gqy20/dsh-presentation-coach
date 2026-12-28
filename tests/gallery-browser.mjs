@@ -95,7 +95,7 @@ try{
   const review=p.getByRole('dialog',{name:'统一排版'})
   await review.getByText(/已检查 100 页/).waitFor()
   assert.equal(await review.locator('.consistency-apply').count(),0)
-  await review.getByText('查看检查规则').click()
+  assert.equal(await review.locator('details').count(),0)
   await review.getByText(/左右边距/).waitFor()
   await review.getByText('缩略图',{exact:true}).click()
   await dialog.getByRole('button',{name:/有提示/}).click()
