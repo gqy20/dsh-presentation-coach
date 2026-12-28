@@ -143,11 +143,12 @@
   .draft-nav,.draft-side,.draft-main {display:flex;flex-direction:column}
   .draft-side>*,.draft-main>* {flex-shrink:0}
   .draft-nav {border-right:0;padding:12px;gap:10px;background:#f7faf8}
-  .draft-nav>.draft-row {padding-inline:4px}
-  .draft-nav>.draft-row button {border:0;background:var(--wash);padding-inline:8px}
-  .draft-outline-head {justify-content:space-between}
-  .draft-deck-tools {display:grid;grid-template-columns:repeat(4,minmax(0,32px));justify-content:space-between;flex:none;min-width:100px}
-  .draft-deck-tools .draft-icon {width:100%}
+  .draft-tool-strip {container:outline-tools / inline-size;flex:none;min-width:100px}
+  .draft-deck-tools {display:grid;grid-template-columns:repeat(6,minmax(0,36px));justify-content:space-between}
+  .draft-deck-tools button {width:100%;min-width:0;height:32px;padding:0;border:0;background:transparent;justify-content:center}
+  @container outline-tools (width < 144px) {
+    .draft-deck-tools {grid-template-columns:repeat(3,minmax(0,1fr))}
+  }
   .draft-outline-content {display:flex;flex-direction:column;min-height:0;flex:1;overflow:hidden}
   .draft-outline-content>small {display:flex;align-items:center;gap:5px;min-height:42px;padding:10px 12px;border-top:1px solid var(--stroke);font-variant-numeric:tabular-nums;color:var(--subtle)}
   .draft-pages {display:flex;flex-direction:column;gap:4px;min-height:0;flex:1;overflow:auto;scrollbar-width:thin;padding:2px}
@@ -576,7 +577,6 @@
   .draft-batch::backdrop {background:#112a243d}
   .draft-batch[open] {display:flex;flex-direction:column;gap:12px}
   .draft-batch header,.batch-row,.batch-list>div {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-  .draft-batch header {border-bottom:1px solid var(--stroke);padding-bottom:10px}
   .draft-batch header button:last-child {margin-left:auto;font-size:18px}
   .draft-batch fieldset {margin:0;padding:0;min-width:0;border:0}
   .draft-batch button,.draft-batch select {font-size:13px;min-height:32px;height:auto;padding:4px 9px;border-radius:7px;border:1px solid var(--stroke);background:white;color:var(--ink);cursor:pointer}

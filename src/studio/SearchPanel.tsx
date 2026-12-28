@@ -43,7 +43,7 @@ export function SearchPanel({deck,id,expanded,original,close,go,commit}:Props){
   }}>
     <div className="find-line">
       <button type="button" aria-label={label} title={label} aria-expanded={open} onClick={()=>toggle(!open)}><Icon name="right"/></button>
-      <div className="find-input"><Icon name="search"/>
+      <div className="find-input">
         <input ref={input} type="search" aria-label="查找文字" placeholder="查找" value={query} onChange={e=>{find(e.target.value);step()}}
           onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();step(e.shiftKey?-1:1)}}}/>
         <span role="status">{hit?`${at+1} / ${hits.length}`:query.trim()&&!result.error?'无匹配':''}</span>

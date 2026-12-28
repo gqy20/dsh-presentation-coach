@@ -249,6 +249,9 @@ try{
   await divider.press('ArrowLeft');assert.equal(await width(),originalWidth-10)
   await divider.press('Home');assert.equal(await width(),originalWidth)
   await p.setViewportSize({width:750,height:800})
+  assert.equal(await p.locator('.draft-nav').getByText('大纲',{exact:true}).count(),0)
+  assert.equal(await tools.locator('button').count(),6)
+  assert.equal((await tools.boundingBox()).height,32)
   const notesBar=p.getByRole('separator',{name:'调整讲稿高度'})
   const notesHeight=async()=>(await p.locator('.draft-main textarea').boundingBox()).height
   const originalHeight=await notesHeight()
@@ -272,6 +275,7 @@ try{
   assert.ok((await p.locator('.draft-native .draft-main').boundingBox()).width>320)
   await p.getByRole('button',{name:'收起编辑',exact:true}).click()
   await p.setViewportSize({width:360,height:700})
+  assert.equal((await tools.boundingBox()).height,64)
   if(process.env.COACH_SCREENSHOTS)await p.screenshot({path:'.build-tmp/editor-narrow.png'})
   for(const selector of ['.draft-pagebar','.draft-deck-tools']){
     assert.ok(await p.locator(selector).evaluate(el=>el.scrollWidth<=el.clientWidth+1),selector+' 在窄栏不应横向溢出')

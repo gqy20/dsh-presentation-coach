@@ -20,8 +20,7 @@
   .draft-section em {font-style:normal;font-size:12px;font-weight:400;color:var(--subtle);font-variant-numeric:tabular-nums}
   .draft-section[data-active] button:first-child {color:var(--focus)}
   .draft-section input {width:100%;min-width:0;height:32px;padding:0 5px;font-size:13px}
-  .draft-outline-options {display:flex;flex:none}
-  .draft-nav .draft-outline-options button {min-width:32px;min-height:32px}
+  .draft-outline-options {display:flex;min-width:0}
   .draft-outline-menu {position:fixed;inset:auto;margin:0;padding:5px;width:min(210px,95vw);max-height:calc(100dvh - 12px);border:none;border-radius:10px;color:var(--ink);background:white;box-shadow:0 6px 24px #15382b33}
   .draft-outline-menu:popover-open {display:grid;gap:2px}
   .draft-outline-menu>div {display:flex;gap:3px}

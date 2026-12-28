@@ -5,8 +5,7 @@
   .draft-find .find-line button {display:grid;place-items:center;flex:0 0 32px;padding:0;border:0}
   .draft-find button[aria-expanded=true] svg {transform:rotate(90deg)}
   .draft-find .find-input,.draft-find .find-replace input {flex:1;min-width:0;border:1px solid var(--stroke);border-radius:7px;padding:0 8px;min-height:36px;color:var(--ink);background:white}
-  .draft-find .find-input svg {flex:none;color:var(--subtle)}
-  .draft-find .find-input input {flex:1;min-width:0;width:0;padding:0;border:0;outline:none;background:transparent;color:inherit}
+  .draft-find .find-input input {flex:1;min-width:0;width:0;padding:0;border:0;outline:none;box-shadow:none;background:transparent;color:inherit}
   .draft-find .find-input:focus-within,.draft-find :is(button,select,.find-replace input):focus-visible {outline:2px solid var(--focus);outline-offset:1px}
   .draft-find [role=status] {white-space:nowrap;color:var(--subtle);font-size:12px;font-variant-numeric:tabular-nums}
   .draft-find .find-options {flex-wrap:wrap;gap:6px 12px}
@@ -15,9 +14,11 @@
   .draft-find .find-hit {display:block;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;background:var(--wash);border:0;padding:8px 10px}
   .draft-find .find-hit span {display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;font-size:12px;color:var(--subtle)}
   .draft-find mark {background:#ffe497;color:var(--ink)}
+  @container find (width >= 420px) {
+    .draft-find .find-replace,.draft-find .find-options,.draft-find .find-hit {margin-inline-start:34px}
+  }
   @container find (width < 380px) {
     .draft-find .find-replace {flex-wrap:wrap}
     .draft-find .find-replace input {flex-basis:100%}
-    .draft-find .find-input svg {display:none}
   }
 }

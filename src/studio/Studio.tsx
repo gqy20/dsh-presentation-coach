@@ -1011,16 +1011,14 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
       </div>:
     <fieldset className="draft-grid" disabled={busy}>
       <nav className="draft-nav" aria-label="页面大纲">
-        <div className="draft-row draft-outline-head"><strong>大纲</strong>
-          <button className="draft-outline-add" aria-label="加页" disabled={draft.pages.length>=maxPages} onClick={()=>{insert(false);if(session)expand(true)}}><Icon name="add"/></button>
-          <span className="draft-outline-options"/>
-        </div>
-        <div className="draft-deck-tools" role="group" aria-label="全稿工具">
+        <div className="draft-tool-strip"><div className="draft-deck-tools" role="group" aria-label="全稿工具">
+          <Tool label="加页" icon="add" disabled={draft.pages.length>=maxPages} onClick={()=>{insert(false);if(session)expand(true)}}/>
           <Tool label="全稿对照" icon="gallery" disabled={lockedTools} onClick={()=>openTools('gallery')}/>
           <Tool label="页面管理" icon="pages" disabled={lockedTools} onClick={()=>openTools('pages')}/>
           <Tool label="统一排版" icon="align" disabled={lockedTools||pendingSave||!!syncError} onClick={()=>openTools('consistency')}/>
           <Tool label="查找替换" icon="search" disabled={lockedTools} onClick={()=>openTools('search')}/>
-        </div>
+          <span className="draft-outline-options"/>
+        </div></div>
         <div id="draft-outline-pages" className="draft-outline-content">
         <PageOutline key={p.id} visible={visiblePages} onCommit={lockedTools?undefined:(pages,text,followId=page.id)=>{
           try{commitPages(pages,followId,text)}catch(error){fail((error as Error).message)}
