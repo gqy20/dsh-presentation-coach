@@ -144,7 +144,15 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
           answer.batch!.delete?.length&&'删除原第 '+answer.batch!.delete.join('、')+' 页',answer.batch!.order&&'调整顺序',
           standardized&&'统一排版 · 第 '+standardized.join('、')+' 页',answer.batch!.updates?.length&&'改写原第 '+answer.batch!.updates.map(item=>item.number).join('、')+' 页'].filter(Boolean).join('　')
         if(!canWrite())throw new CoachError('SCOPE_CHANGED','当前项目不可修改',{next:'stop'})
-        const result:Proposal={deck,index:0,count:deck.pages.length,reason:'批量改稿 · '+deck.pages.length+' 页',native:true,batch,detail,followId,traceId:answer.traceId,taskId:answer.taskId,canWrite}
+        const op=answer.batch!
+        const labels=[op.restyle?.palette?'调整配色':op.restyle&&'调整文字样式',op.transform&&'调整元素位置与大小',standardized&&'统一排版',
+          op.renumber&&'重排节号',op.order&&'调整页序',op.insert?.length&&'新增页面',op.delete?.length&&'删除页面',
+          op.updates?.some(u=>u.section!==undefined||u.sectionName!==undefined)&&'调整分节',
+          op.updates?.some(u=>u.images||u.imageFrom||u.clip!==undefined)&&'更新素材',
+          op.updates?.some(u=>u.elements||u.canvas)&&'编辑画布',op.updates?.some(u=>u.notes!==undefined)&&'修改讲稿',
+          op.theme&&'更换主题',op.template&&'切换模板',op.design&&'调整全稿设计'].filter(Boolean)
+        const reason=labels.length?labels.slice(0,2).join('、')+' · '+batch.length+' 页':'批量改稿 · '+batch.length+' 页'
+        const result:Proposal={deck,index:0,count:deck.pages.length,reason,native:true,batch,detail,followId,traceId:answer.traceId,taskId:answer.taskId,canWrite}
         if(autoApply&&answer.autoApply===autoApply){
           const undoSteps=await saveNative(result,true)
           if(directory.current&&directory.current.deck!==result.deck)return JSON.stringify({state:'saved',name:deck.name,total:deck.pages.length,sync:'paused',message:'仅已保存到本机，源稿目录同步暂停，请在右栏处理。'})

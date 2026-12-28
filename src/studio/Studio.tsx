@@ -1,5 +1,6 @@
 import {visibleExamples,exampleDeck} from '../workspace/Examples'
 import {ProjectBrowser} from '../workspace/ProjectBrowser'
+import {DurationInput,NotesResize,OutlineResize,VersionHistory,clock} from './EditorControls'
 import {ExportReview} from './ExportReview'
 import {EditorTools,type EditorTool} from './EditorTools'
 import {ConsistencyReview} from './ConsistencyReview'
@@ -816,9 +817,15 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
     if(!pages.length)throw Error('请至少显示一页再试讲')
     await onRehearse(next.draft,{...bind(next),pages:next.draft.pages.map(page=>page.id)})
   }
+  const [syncDetails,showSync]=useState(false)
+  const [copied,markCopied]=useState(false)
+  useEffect(()=>{if(copied){const timer=setTimeout(()=>markCopied(false),1600);return ()=>clearTimeout(timer)}},[copied])
+  const estimate=page.notes.trim()?noteSeconds(page):0
   const notesHeading=<span className="draft-notes-head">讲稿
-    <small title="预计时长 / 计划时长" data-over={noteSeconds(page)>page.seconds}>
-      {page.notes.trim()&&<>{stamp(noteSeconds(page)*1000)} / </>}{stamp(page.seconds*1000)}
+    <small title={'计划 '+clock(page.seconds)+' · 双击编辑时长'} data-over={estimate>page.seconds} onDoubleClick={()=>{
+      expand(true);setTab('edit');requestAnimationFrame(()=>fields.current?.querySelector<HTMLInputElement>('.draft-duration input')?.focus())
+    }}>
+      {estimate?'预计 '+(estimate<60?estimate+' 秒':clock(estimate)):'计划 '+clock(page.seconds)}{estimate>page.seconds&&' · 超 '+(estimate-page.seconds)+' 秒'}
     </small>
   </span>
   const notesField=<label className="draft-notes">
@@ -908,7 +915,10 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
           <div className="draft-turn">
             <Tool label="上一张" icon="left" disabled={!idx} onClick={()=>go(draft.pages[idx-1].id)}/>
             <label className="draft-jump" title="跳转到幻灯片">
-              <b>{idx+1}</b> / {draft.pages.length}
+              <input key={page.id} aria-label="跳到页码" inputMode="numeric" defaultValue={idx+1} maxLength={3} onFocus={e=>e.target.select()}
+                onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.value=String(idx+1);e.currentTarget.blur()}
+                  if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur()}}}
+                onBlur={e=>{const n=Number(e.currentTarget.value);e.currentTarget.value=String(idx+1);if(Number.isInteger(n)&&draft.pages[n-1])go(draft.pages[n-1].id)}}/> / {draft.pages.length}
               <select aria-label="选择幻灯片" value={page.id} onChange={e=>go(e.target.value)}>
                 {draft.pages.map((s,i)=><option key={s.id} value={s.id}>{i+1}　{sections[i]} {s.title||'未命名页'}</option>)}
               </select>
@@ -1023,6 +1033,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
           active={page.id} onSelect={go} report={report} projectId={p.id}/>
         <small title="全稿预计时长"><Icon name="clock" size={14}/>{duration(total)}</small>
         </div>
+        {session&&<OutlineResize/>}
       </nav>
 
       <div className="draft-main">
@@ -1089,6 +1100,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
           </div>
         </div>
         </div>
+        {session&&!expanded&&<NotesResize/>}
         {notesField}
         {shownErrors.length>0&&<p role="alert">{shownErrors.join(' · ')}</p>}
         {audit.warnings.length>0&&<small className="draft-warning">{audit.warnings.join(' · ')}</small>}
@@ -1101,9 +1113,8 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
       <div ref={fields} className="draft-side">
         <div className="draft-tabs">
           <button aria-pressed={tab==='edit'} onClick={()=>setTab('edit')}>编辑</button>
-          <button aria-pressed={tab==='review'} onClick={()=>setTab('review')}>试讲反馈{speech.length?' · '+speech.length:''}</button>
+          <button aria-label="试讲反馈" aria-pressed={tab==='review'} onClick={()=>setTab('review')}>反馈{speech.length?' · '+speech.length:''}</button>
           <button aria-pressed={tab==='versions'} onClick={()=>setTab('versions')}>版本</button>
-
           {session&&expanded&&<button className="draft-expand" aria-label="收起编辑" title="收起编辑" aria-expanded={true} onClick={()=>expand(false)}>×</button>}
         </div>
         {tab==='edit'?<>
@@ -1125,9 +1136,8 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
                 <optgroup label="课程">{Object.entries(courseKinds).filter(([key])=>!Object.hasOwn(paperKinds,key)).map(([key,label])=><option key={key} value={key}>{label}</option>)}</optgroup>
               </select>
             </label>}
-            <label>时长<input aria-label="预计秒数" type="number" min="1" max="3600" value={page.seconds||''}
-              onChange={e=>update({seconds:Number(e.currentTarget.value)})}/><small>秒</small></label>
-            <label>编号<select aria-label="编号方式" value={page.section!==undefined?'manual':page.chapter?'chapter':page.group?'group':'auto'} onChange={e=>{
+            <DurationInput key={page.id+':'+page.seconds} seconds={page.seconds} save={seconds=>update({seconds})}/>
+            <label><select aria-label="编号方式" value={page.section!==undefined?'manual':page.chapter?'chapter':page.group?'group':'auto'} onChange={e=>{
               const mode=e.currentTarget.value
               const prior=draft.pages[idx-1]
               update({chapter:mode==='chapter'?true:undefined,group:mode==='group'&&prior&&!prior.section?prior.group||prior.id:undefined,
@@ -1136,7 +1146,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
               <option value="auto">自动递增</option>
               <option value="chapter" disabled={idx===0}>开启新章</option>
               <option value="group" disabled={idx===0}>沿用上一节</option>
-              <option value="manual">指定节号</option>
+              <option value="manual">固定编号</option>
             </select></label>
             <label>节号<input aria-label="标题节号" readOnly={page.section===undefined} value={page.section??sections[idx]}
               maxLength={7} placeholder="2.3" onChange={e=>update({section:e.target.value})}/></label>
@@ -1278,8 +1288,8 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
         </>:tab==='review'?<>
           {original&&<small title={new Date(original.date).toLocaleString()}>试讲于 {compactDate(original.date)}</small>}
           {!speech.length&&<div className="draft-empty-state" role="status">
-            <strong>{report?.studio?.project===p.id?'本页暂无发言':'暂无试讲反馈'}</strong>
-            <p>{report?.studio?.project===p.id?'翻到这一页并开始讲解后，反馈会出现在这里。':'关联当前会话并开始试讲后，这里会显示逐页反馈。'}</p>
+            <strong>{report?.studio?.project===p.id?'本页暂无发言':session&&!binding.linked?'关联对话后可记录试讲反馈':'尚未试讲'}</strong>
+            {(!session||binding.linked)&&<button disabled={lockedTools} onClick={()=>void run(play,'准备试讲')}><Icon name="play"/>开始试讲</button>}
           </div>}
           {speech.map(l=><div className="draft-feedback" key={l.id}>
             <small>{stamp(l.begin)}{l.page!==idx+1&&' · 原第 '+l.page+' 页'}</small>
@@ -1287,7 +1297,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
             {l.question&&<strong>{l.question}</strong>}
             {l.checks?.filter(c=>c.status!=='supports').map(c=>
               <p key={c.index}>待核查 · {c.reason}</p>)}
-            <button disabled={page.notes.length+l.text.length+1>16000} onClick={()=>propose([{...page,notes:[page.notes,l.text].filter(Boolean).join('\n')}],'补入讲稿')}>补入讲稿</button>
+            <button disabled={page.notes.length+l.text.length+1>16000} onClick={()=>propose([{...page,notes:[page.notes,l.text].filter(Boolean).join('\n')}],'加入讲稿')}>加入讲稿</button>
           </div>)}
           {checks.map((c,i)=><div className="draft-feedback" key={i}>
             <strong>引文支持</strong><p>{c.text}</p><small>{c.evidence}</small>
@@ -1295,20 +1305,11 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
           </div>)}
         </>:<>
           <div className="draft-row draft-history"><strong>版本 · {p.versions.length}</strong><Tool label="存为版本" icon="add" onClick={()=>change(checkpoint(p,'手动保存'),false)}/></div>
-          {p.versions.map((v,i)=>{
+          <VersionHistory versions={p.versions} draft={draft} compare={(v,number)=>{
             const n=Math.max(0,v.deck.pages.findIndex(s=>s.id===page.id))
-            const diff=changes(v.deck,draft)
-            return <div className="draft-version" key={v.id}>
-              <div>
-              <strong title={v.reason}>V{p.versions.length-i} · {v.reason}</strong>
-              {v.task&&<small>任务第 {v.task.step} 次保存 · 从 V{p.versions.length-p.versions.findIndex(row=>row.id===v.task?.base)} 开始</small>}
-              <small title={new Date(v.date).toLocaleString()+' · '+v.deck.pages.length+' 页'}>{compactDate(v.date)}</small>
-              <small data-same={!diff.details.length}>{diff.summary}</small>
-              </div>
-              <button onClick={()=>preview({deck:v.deck,reason:'恢复版本 V'+(p.versions.length-i),index:n,count:1,
-                detail:'恢复整份草稿，当前版本会保留。'+(v.deck.pages[n].id!==page.id?'此版本没有当前页，以首页对照。':'')+'\n相对当前稿：'+changes(draft,v.deck).details.join('；')})} disabled={!diff.details.length}>对比</button>
-            </div>
-          })}
+            preview({deck:v.deck,reason:'恢复版本 V'+number,index:n,count:1,
+              detail:'恢复整份草稿，当前版本会保留。'+(v.deck.pages[n].id!==page.id?'此版本没有当前页，以首页对照。':'')+'\n相对当前稿：'+changes(draft,v.deck).details.join('；')})
+          }}/>
         </>}
       </div>
     </fieldset>}
@@ -1320,13 +1321,15 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
     </div>
     {folderName&&<div className="draft-source" aria-label="源稿目录" data-attention={!!(incoming||syncError)}>
       <span role="status" title={sourceDiff?.details.join('；')||[folderName,branch].filter(Boolean).join(' · ')}><Icon name={incoming||syncError?'warning':'reflow'} size={14}/>{incoming?(!directory.current?'源稿有更新':directory.current.deck!==draft?'存在同步冲突':'源稿已删除页面'):syncError?'本机保存失败 · '+syncError:pendingSave?'同步中':managed?'已同步':'双向同步'}{sourceDiff&&' · '+sourceDiff.summary}</span>
-      {managed&&!incoming&&<button title={folderName} onClick={()=>void run(async()=>{await navigator.clipboard.writeText(folderName)},'复制项目路径')}>复制路径</button>}
+      {!incoming&&!syncError&&<button title="同步详情" aria-label="同步详情" aria-expanded={syncDetails} onClick={()=>showSync(!syncDetails)}>{syncDetails?'⌃':'···'}</button>}
+      {syncDetails&&!incoming&&<small>{folderName}{branch&&' · '+branch}</small>}
+      {managed&&!incoming&&(syncDetails||syncError)&&<button title={copied?'已复制':'复制路径'} aria-label={copied?'已复制':'复制路径'} onClick={()=>void run(async()=>{await navigator.clipboard.writeText(folderName);markCopied(true)})}><Icon name={copied?'check':'copy'}/></button>}
       {incoming?<button disabled={busy||pendingSave||!!proposal} onClick={()=>void run(async()=>{
         const latest=await openDirectory(incoming.root,incoming,true)
         if(latest!==incoming||current.current!==p){reviewDirectory(latest);throw Error('内容再次变化，请核对后确认')}
         adopt(latest)
       })} title="将本地稿存为版本，再采用源稿内容">采用源稿</button>:syncError&&<button disabled={busy||pendingSave} onClick={()=>void run(retry)}>重试</button>}
-      <button disabled={busy||pendingSave} onClick={disconnect} title="保留本地稿，停止源稿同步">{incoming?'保留本地并断开':'断开'}</button>
+      {(syncDetails||incoming||syncError)&&<button disabled={busy||pendingSave} onClick={disconnect} title="保留本地稿，停止源稿同步">{incoming?'保留本地并断开':'断开同步'}</button>}
     </div>}
     {exportReview&&<ExportReview {...exportReview} copy={()=>{closeReport();void output('impress').catch(()=>{})}} close={closeReport} jump={n=>{closeReport();go(draft.pages[n-1].id)}}/>}
     {source&&<LinkedSource source={source} remember={value=>void save(markdownKey(p.id),value).catch(()=>state.fail('无法更新 Markdown 关联'))} draft={draft} blocked={busy||!!proposal||pendingSave||current.current!==p}
