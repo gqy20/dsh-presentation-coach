@@ -14,7 +14,7 @@ function App(){
   const [feedback,onFeedback]=useState(false)
   const [draft,setDraft]=useState({name:'项目设置测试',pages:[blank('测试')],theme:'jade',design:{template:location.search.slice(1)}})
   window.state={readOnly,autoApply,feedback,draft}
-  return <CoachSettings open definition={definition} onDefinition={onDefinition} project={{project:'12345678-1234-4234-8234-123456789abc',draft,edit:diff=>setDraft({...draft,...diff}),readOnly,onReadOnly}}
+  return <CoachSettings open sessionId="demo" definition={definition} onDefinition={onDefinition} project={{project:'12345678-1234-4234-8234-123456789abc',draft,edit:diff=>setDraft({...draft,...diff}),readOnly,onReadOnly}}
     agent={{autoApply,onApply,feedback,onFeedback}} rules=""/>
 }
 createRoot(document.querySelector('main')).render(<App/>)
@@ -41,14 +41,20 @@ try{
     if(window.denyCopy)throw Error('denied')
     window.copied=text
   }}}))
-  const mock={diagnostics:{level:'info',platform:'darwin',arch:'arm64',node:'22',metrics:[],events:[
+  const mock={diagnostics:{level:'info',platform:'darwin',arch:'arm64',node:'22',metrics:[
+    {operation:'save',success:true,durationMs:35,at:'2025-01-01T11:58:00Z'},
+    {operation:'batch.update',success:true,durationMs:121000,at:'2025-01-01T11:57:40Z'}],events:[
     {category:'sync',stage:'scan',level:'info',traceId:'abc12345-1234-1234-1234-123456789abc',at:'2025-01-01T12:00:00Z'},
-    {category:'route',level:'error',requestId:'def12345-1234-1234-1234-123456789abc',durationMs:1200,at:'2025-01-01T12:00:01Z'}]},
+    {category:'route',level:'error',requestId:'def12345-1234-1234-1234-123456789abc',durationMs:1200,at:'2025-01-01T12:00:01Z'},
+    {category:'sync',stage:'scan',level:'info',traceId:'abc12346-1234-1234-1234-123456789abc',success:true,durationMs:454,uploaded:1,downloaded:3,reused:8,at:'2025-01-01T11:59:04Z'},
+    {category:'sync',stage:'scan',level:'warn',traceId:'abc12347-1234-1234-1234-123456789abc',success:false,durationMs:95433,code:'RATE_LIMIT',at:'2025-01-01T11:55:24Z'},
+    {category:'feedback',level:'info',action:'recorded',durationMs:9,at:'2025-01-01T11:54:12Z'}]},
+    'call-analysis':{usage:{available:true,input:231204,output:14205,cacheRead:12092,toolCalls:41},history:[],analysis:{ppt:0,slowGeneration:[],slowExecution:[],failures:[],tools:[],repeatedPreviews:[]}},
     'speech-status':{source:'none'},'project-disk':{path:root,output:root+'/'+'longpath'.repeat(12)},archive:{enabled:true,audio:false}}
   await p.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({contentType:'text/html',body:'<!doctype html><body style="margin:0"><main style="height:100vh"></main>'}):r.fulfill({json:mock[new URL(r.request().url()).pathname.split('/').at(-1)]??{}}))
   const open=async template=>{
     await p.goto('http://localhost/?'+template)
-    for(const path of ['client','preferences','compact-actions','credentials'])await p.addStyleTag({path:`src/workspace/${path}.css`})
+    for(const path of ['client','preferences','usage','compact-actions','credentials'])await p.addStyleTag({path:`src/workspace/${path}.css`})
     await p.addScriptTag({content:bundle.outputFiles[0].text})
     await p.getByLabel('切换模板').waitFor()
   }
@@ -128,15 +134,32 @@ try{
         assert.ok(await p.getByLabel('扫描目录').isEnabled())
       }
       if(id==='diagnostics'){
+        await p.getByText('当前会话暂无 PPT 调用。').waitFor()
+        const tabs=p.getByRole('group',{name:'诊断类型'}).locator('button')
+        assert.equal(await tabs.evaluateAll(nodes=>new Set(nodes.map(n=>n.offsetTop)).size),1)
+        for(const title of ['AI 调用','性能记录','反馈记录']){
+          await p.getByRole('button',{name:title,exact:true}).click();await narrow();await shot('diagnostics-'+title+'-'+width)
+        }
         await p.getByRole('button',{name:'运行日志'}).click()
         await copy('请求 ID def12345',mock.diagnostics.events[1].requestId)
+        for(const selector of ['.coach-log-op','.coach-log-duration','.coach-log-content [data-status]','.coach-log-content .coach-copy-action']){
+          const columns=await p.locator(selector).evaluateAll(nodes=>nodes.map(n=>Math.round(n.getBoundingClientRect().x)))
+          assert.ok(columns.length>1&&new Set(columns).size===1,`${selector} ${columns}`)
+        }
+        await shot('diagnostics-host-'+width)
         await narrow()
         await p.getByRole('button',{name:'云端同步'}).click()
         await p.getByText(/abc12345/).waitFor()
         await copy('同步 ID abc12345',mock.diagnostics.events[0].traceId)
         await p.getByLabel('同步 ID',{exact:true}).fill('xyz')
         await p.getByText('没有匹配的同步 ID').waitFor()
-        await p.getByLabel('同步 ID',{exact:true}).fill('abc')
+        await p.getByLabel('同步 ID',{exact:true}).fill('ABC')
+        assert.equal(await p.locator('.coach-log-content li').count(),3)
+        await p.getByRole('button',{name:'复制诊断'}).click()
+        await p.getByRole('button',{name:'已复制'}).waitFor()
+        assert.equal(JSON.parse(await p.evaluate(()=>window.copied)).events.length,3)
+        await p.getByRole('button',{name:'刷新'}).click()
+        await p.mouse.move(0,0)
       }
       if(id==='speech'){
         await p.getByText('获取密钥').waitFor()

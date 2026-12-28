@@ -1,28 +1,38 @@
 .coach-calls {line-height:1.7;overflow-wrap:anywhere;container-type:inline-size;--generate:#207557;--execute:#546ea9}
 .coach-calls small,.coach-session-usage dt {color:#586960;font-size:12px}
-.coach-session-usage {padding:8px 0 14px}
-.coach-calls .coach-session-usage dl,.coach-call-totals {display:flex;flex-wrap:wrap;gap:6px 20px;align-items:baseline;margin:6px 0 0}
+.coach-session-usage {padding:4px 0 10px}
+.coach-calls .coach-session-usage dl,.coach-call-totals {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 12px;align-items:baseline;margin:6px 0 0}
+.coach-calls .coach-session-usage dl:has(>div:nth-child(4):last-child) {grid-template-columns:repeat(4,minmax(0,1fr))}
 .coach-calls .coach-session-usage dl :is(dt,dd) {padding:0}
 .coach-calls .coach-session-usage dd {margin:0;font-weight:600;color:inherit}
-@container (max-width:365px) {
-  .coach-calls .coach-session-usage dl {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+@container (max-width:435px) {
+  .coach-calls .coach-session-usage dl,.coach-calls .coach-session-usage dl:has(>div:nth-child(4):last-child),.coach-call-totals {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .coach-call-totals strong {grid-column:1/-1}
+  .coach-call-totals b {display:block}
 }
 .coach-call-totals {margin:15px 0 8px}
 .coach-call-totals span::before {content:'';display:inline-block;background:var(--generate);width:10px;height:8px;margin-right:5px;border-radius:2px}
 .coach-call-totals span+span::before,.coach-call-bar i+i {background:var(--execute)}
-.coach-call-nav {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0 12px}
+.coach-call-nav {display:flex;align-items:center;justify-content:space-between;gap:6px;margin:6px 0 12px}
 .coach-calls :is(button,select) {border:none;font:inherit;color:inherit;cursor:pointer;border-radius:7px;min-height:32px;max-width:100%;background:transparent}
 .coach-calls select {background:#eef4f1;padding:5px 8px;min-width:0;text-overflow:ellipsis}
-.coach-call-nav button {color:var(--generate);padding:4px 8px}
+.coach-call-nav button {color:var(--generate);padding:4px;flex:none;font-size:12px}
 .coach-calls button:hover {background:#f2f6f4}
-.coach-call-tool {display:grid;width:100%;grid-template-columns:8em minmax(0,1fr) 8em;align-items:center;gap:8px;padding:5px 4px;text-align:left}
+.coach-call-tool {display:grid;width:100%;grid-template-columns:8em minmax(0,1fr) 8em;align-items:center;gap:8px;padding:5px 0;text-align:left}
 .coach-call-tool b {font-weight:500;text-align:right}
-.coach-call-detail {display:grid;grid-template-columns:minmax(0,1fr);gap:8px;justify-items:start}
+.coach-call-detail,.coach-call-record {display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+.coach-call-record {gap:2px;margin:12px 0}
+.coach-call-detail table {width:100%;border-collapse:collapse;table-layout:fixed;text-align:right;font:inherit}
+.coach-call-detail :is(td,th) {padding:3px 0;font-weight:400;vertical-align:top}
+.coach-call-detail th {color:#586960}
+.coach-call-detail th:first-child {width:3em;text-align:left}
+.coach-call-stage {display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.coach-call-stage span+span {white-space:nowrap}
 .coach-call-detail div {color:#45554e}
 .coach-call-bar {display:flex;height:8px;background:#edf2ef;border-radius:2px;overflow:hidden}
 .coach-call-bar i {background:var(--generate)}
-@container (max-width:340px) {
+@container (max-width:360px) {
   .coach-call-tool {grid-template-columns:1fr auto;row-gap:3px}
   .coach-call-bar {grid-column:1/-1;grid-row:2}
-  .coach-call-totals strong {width:100%}
+  .coach-call-detail table {font-size:12px}
 }

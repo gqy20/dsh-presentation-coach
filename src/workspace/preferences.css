@@ -15,10 +15,31 @@
 .coach-storage .coach-sync-group,.coach-storage .storage-head:not(:first-child) {margin-top:20px}
 .coach-settings-modal :is(.coach-storage,.coach-key-line) {overflow-wrap:anywhere}
 .coach-settings-modal .coach-about .coach-setting-row {row-gap:2px;min-height:32px}
-.coach-settings-modal .coach-log-tools {container:log-menu / inline-size}
-@container log-menu (width < 420px) {
-  .coach-settings-modal .coach-log-tools .coach-rule-tabs {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));flex:1;border-radius:12px}
-  .coach-settings-modal .coach-log-tools .coach-rule-tabs button {min-height:32px;padding:4px 0;border-radius:9px}
+.coach-diagnostics {container:diagnostics / inline-size}
+.coach-settings-modal .coach-log-tools {z-index:1;padding:0 0 10px;gap:4px}
+.coach-settings-modal .coach-log-tools .coach-rule-tabs {display:grid;grid-template-columns:1.35fr repeat(4,1fr);flex:1;min-width:0;border-radius:10px}
+.coach-settings-modal .coach-log-tools .coach-rule-tabs button {min-width:0;min-height:30px;padding:4px 0;border-radius:7px;white-space:nowrap}
+.coach-diagnostics .coach-log-meta {display:flex;gap:8px;padding:4px 0 6px;min-height:32px;white-space:nowrap}
+.coach-log-meta input {background:#f2f5f4;border:0;border-radius:7px;font:inherit;color:#263e32;min-width:0;padding:5px 8px;flex:1;max-width:205px;height:30px}
+.coach-log-meta input+span {margin-left:auto}
+.coach-diagnostics .coach-log-meta button {display:inline-flex;min-height:30px;align-items:center;gap:5px;border-radius:7px;padding:2px 4px}
+.coach-diagnostics .coach-log-content ul {display:grid;grid-template-columns:max-content minmax(0,1fr) auto auto auto;column-gap:12px}
+.coach-diagnostics .coach-log-content li {grid-column:1/-1;grid-template-columns:subgrid;column-gap:inherit;row-gap:0;align-items:baseline;line-height:22px;min-height:28px;padding:4px 0}
+.coach-diagnostics .coach-log-content li>*,.coach-diagnostics .coach-log-content .coach-copy-action {grid-row:1}
+.coach-diagnostics .coach-log-extra {display:contents}
+.coach-diagnostics .coach-log-content time {grid-column:1;white-space:nowrap;padding-block:3px}
+.coach-diagnostics .coach-log-op {grid-column:2}
+.coach-diagnostics .coach-log-content .coach-copy-action {grid-column:3;justify-self:start;font-variant-numeric:tabular-nums}
+.coach-diagnostics .coach-log-duration {grid-column:4;text-align:right;white-space:nowrap}
+.coach-diagnostics .coach-log-content [data-status] {grid-column:5;justify-self:end;background:none;padding:0;white-space:nowrap}
+.coach-diagnostics .coach-log-content .coach-log-detail {grid-column:2/-1;grid-row:2;font-size:12px;color:#596b63;line-height:1.5}
+@container diagnostics (width < 450px) {
+  .coach-settings-modal .coach-log-tools .coach-rule-tabs button {font-size:12px}
+  .coach-diagnostics .coach-log-content ul {column-gap:6px;grid-template-columns:max-content minmax(0,1fr) auto auto}
+  .coach-diagnostics .coach-log-content .coach-log-extra {display:flex;grid-column:2/-1;grid-row:2;align-items:center;flex-wrap:wrap;column-gap:4px}
+  .coach-diagnostics .coach-log-content .coach-copy-action {margin-left:-5px}
+  .coach-diagnostics .coach-log-duration {grid-column:3}
+  .coach-diagnostics .coach-log-content [data-status] {grid-column:4}
 }
 .coach-settings-modal .coach-settings-close {width:32px;height:32px}
 .coach-settings-modal .coach-rule-tabs button:focus-visible,.project-browser :is(button,input):focus-visible {outline:2px solid #287355;outline-offset:2px}

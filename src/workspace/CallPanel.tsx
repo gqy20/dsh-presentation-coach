@@ -5,7 +5,7 @@ import {api} from './transport'
 import {UsageSummary} from '../studio/UsageSummary'
 import type {UsageResponse} from './usage'
 
-const hostStages={validateMs:'解析校验',mediaMs:'读取媒体',queueMs:'等待右栏',ackMs:'右栏接收到回执（含处理）'}
+const hostStages={validateMs:'解析校验',mediaMs:'读取媒体',queueMs:'等待右栏',ackMs:'右栏处理及回执'}
 export type TraceRow={at:string;tool?:string;action?:string;operation?:string;durationMs?:number;traceId?:string;success?:boolean}&Partial<Record<keyof typeof hostStages,number>>
 type Props={sessionId?:string;events:TraceRow[];metrics:TraceRow[];names:Record<string,string>}
 type Result={analysis?:Analysis;usage?:UsageResponse;history:Awaited<ReturnType<typeof performanceHistory>>}
@@ -17,13 +17,13 @@ export function ms(n?:number|null){
   return `${Math.floor(sec/60)} 分 ${sec%60} 秒`
 }
 const actions:Record<string,string>={batch:'批量修改',preview:'页面预览',audit:'全稿检查',open:'打开右栏',openProject:'打开项目',projects:'项目列表',examples:'演示案例',duplicate:'复制项目',capabilities:'工具能力',elements:'页面元素',styles:'样式检查',rules:'设计规则',templates:'设计模板',create:'新建演示',help:'工具帮助',status:'关联状态',read:'读取页面',context:'当前选区',outline:'读取大纲',edit:'编辑页面',propose:'修改建议',export:'导出演示',other:'其他操作'}
-const label=(name:string)=>actions[name.replace(/^ppt\./,'')]??name
+const label=(name:string)=>name==='ppt.cloud'?'坚果云':actions[name.replace(/^ppt\./,'')]??name
 type Tool=Analysis['tools'][number]
 const elapsed=(t:Tool)=>(t.generation.totalMs??0)+(t.execution.totalMs??0)
 const sample=(s:Analysis['execution'],n:number)=>ms(s.totalMs)+(s.count&&s.count!==n?`（${s.count}/${n}）`:'')
 function CallList({rows}:{rows:Analysis['failures']}){
   if(!rows.length)return null
-  return <>{rows.map((row,i)=><div key={i} className="coach-setting-row">
+  return <>{rows.map((row,i)=><div key={i} className="coach-call-record">
     <span>第 {row.turn} 轮{row.step!=null&&` · 步骤 ${row.step}`} · {label(row.name)}{row.retry&&' · 重试'}</span>
     <small>{row.error&&`${row.error} · `}{row.chars} 字符 · 生成 {ms(row.generationMs)} · 调度 {ms(row.dispatchMs)} · 执行 {ms(row.executionMs)} · 整步至返回 {ms(row.stepMs)}</small>
   </div>)}</>
@@ -44,11 +44,13 @@ function SessionCalls({data,view,choose}:{data:Analysis;view:string;choose:(name
   </>
   const t=tools.find(tool=>tool.name===view)
   if(t)return <section className="coach-call-detail" aria-label={label(t.name)+'明细'}>
-    <strong>{label(t.name)} · {t.calls} 次</strong>
-      <div>生成 {sample(t.generation,t.calls)} · 执行 {sample(t.execution,t.calls)} · {t.name}</div>
-      <div>参数 {t.chars} 字符 · 重复参数 {t.repeated} 次 · 重试 {t.retries} 次 · 失败 {t.errors} 次</div>
-      <div>执行中位 {ms(t.execution.medianMs)} · {t.execution.p95Ms==null?'P95 —':`95% 的调用在 ${ms(t.execution.p95Ms)} 内完成（P95）`} · 最长 {ms(t.execution.maxMs)}</div>
-      <div>生成中位 {ms(t.generation.medianMs)} · 最长 {ms(t.generation.maxMs)} · 累计调度 {ms(t.dispatch.totalMs)}</div>
+    <strong>{t.name} · {t.calls} 次</strong>
+    <table aria-label="调用耗时"><thead><tr><th>耗时</th><th>累计</th><th>中位</th><th>最长</th></tr></thead>
+      <tbody>{([['生成',t.generation],['执行',t.execution]] as const).map(([name,s])=><tr key={name}><th>{name}</th><td>{sample(s,t.calls)}</td><td>{ms(s.medianMs)}</td><td>{ms(s.maxMs)}</td></tr>)}</tbody>
+    </table>
+    <div className="coach-call-stage"><span title="95% 的调用在此时间内完成">执行 P95</span><span>{ms(t.execution.p95Ms)}</span></div>
+    <div className="coach-call-stage"><span>累计调度</span><span>{ms(t.dispatch.totalMs)}</span></div>
+    <small>参数 {t.chars} 字符{t.repeated>0&&` · 重复参数 ${t.repeated} 次`}{t.retries>0&&` · 重试 ${t.retries} 次`}{t.errors>0&&` · 失败 ${t.errors} 次`}</small>
   </section>
   return <>
     <div className="coach-call-totals"><strong>PPT 调用 {data.ppt} 次</strong>
@@ -74,8 +76,8 @@ function TraceList({traces,metrics,names,result}:{traces:TraceRow[];result?:Resu
       {traces.map(t=><option key={t.traceId} value={t.traceId}>{new Date(t.at).toLocaleTimeString('zh-CN',{hour12:false})} · {label(t.tool!)} · {ms(t.durationMs)} · {t.traceId?.slice(0,8)}{t.action==='tool failed'&&' · 失败'}</option>)}
     </select>
     {match&&<div>按时间匹配当前会话第 {match.turn} 轮 · 参数生成 {ms(match.generationMs)} · 调度 {ms(match.dispatchMs)} · 工具执行 {ms(match.executionMs)} · 整步至返回 {ms(match.stepMs)}</div>}
-    {(Object.keys(hostStages) as (keyof typeof hostStages)[]).map(k=>row[k]!=null&&<div key={k}>{hostStages[k]}　{ms(row[k])}</div>)}
-    {parts.map((p,i)=><div key={i}>{names[p.operation!]??p.operation}　{ms(p.durationMs)}{p.success===false&&' · 失败'}</div>)}
+    {(Object.keys(hostStages) as (keyof typeof hostStages)[]).map(k=>row[k]!=null&&<div className="coach-call-stage" key={k}><span>{hostStages[k]}</span><span>{ms(row[k])}</span></div>)}
+    {parts.map((p,i)=><div className="coach-call-stage" key={i}><span>{names[p.operation!]??p.operation}{p.success===false&&' · 失败'}</span><span>{ms(p.durationMs)}</span></div>)}
     <small>分段可能重叠，异步上报的记录需刷新查看。</small>
   </section>
 }
@@ -111,7 +113,7 @@ export function CallPanel({sessionId,events,metrics,names}:Props){
     </div>
     {view==='traces'?<TraceList traces={traces} metrics={metrics} names={names} result={result}/>:view==='history'&&result?<>
       {result.history.length?<><small>同项目、同页数和同模式下最近两个构建的成功耗时中位数，新构建记录在前。</small>
-        {result.history.map((row,i)=><div className="coach-setting-row" key={i}><span>{names[row.operation]} · {row.pages} 页 · {row.mode}</span>
+        {result.history.map((row,i)=><div className="coach-call-record" key={i}><span>{names[row.operation]??row.operation} · {row.pages} 页 · {row.mode}</span>
           <small>{row.versions.map(v=>`${v.build}　${ms(v.medianMs)}（${v.count} 次）`).join(' / ')}</small></div>)}</>:<p>暂无同项目、同页数的跨版本样本。</p>}
     </>:data?.ppt?<SessionCalls data={data} view={view} choose={navigate}/>:data&&<p>当前会话暂无 PPT 调用。</p>}
   </div>

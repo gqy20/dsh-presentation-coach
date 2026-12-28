@@ -14,6 +14,5 @@
 .coach-settings-modal .coach-copy-action:not([data-result='复制失败']) span {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 .coach-settings-modal .coach-def-body .coach-copy-action[data-result='已复制'] {color:#167456}
 .coach-settings-modal .coach-def-body .coach-copy-action[data-result='复制失败'] {color:#a33328}
-.coach-settings-modal .coach-log-content li:has(.coach-copy-action) {padding-block:4px}
 .coach-settings-modal .coach-about .coach-setting-row a {color:#175845;text-decoration:none;font-size:13px}
 .coach-settings-modal .coach-about .coach-setting-row a:hover {text-decoration:underline;text-underline-offset:3px}

@@ -285,11 +285,11 @@ type Snapshot={level:string;events:EventRow[];metrics:EventRow[];platform:string
 const platforms:Record<string,string>={win32:'Windows',darwin:'macOS',linux:'Linux'}
 const levels:Record<string,string>={info:'信息',warn:'警告',error:'错误',debug:'调试'}
 const views={
-  calls:['AI 调用','暂无调用'],
-  perf:['性能记录','暂无性能记录'],
-  host:['运行日志','暂无运行日志'],
-  sync:['云端同步','本次运行暂无同步记录'],
-  feedback:['反馈记录','近期暂无反馈'],
+  calls:['AI 调用','暂无调用','AI 调用'],
+  perf:['性能记录','暂无性能记录','性能'],
+  host:['运行日志','暂无运行日志','运行'],
+  sync:['云端同步','本次运行暂无同步记录','同步'],
+  feedback:['反馈记录','近期暂无反馈','反馈'],
 } as const
 const names:Record<string,string>={recorded:'已记录',rejected:'已拒绝','rate limited':'已限流',started:'启动',stopped:'停止',completed:'完成',failed:'失败',ready:'就绪',finished:'结束',forbidden:'禁止访问',import:'导入',preview:'预览',save:'保存',batch:'批量修改',layout:'排版',formula:'公式',
   media:'媒体解码','batch.layout':'布局检查','batch.snapshot':'版本快照','batch.formula':'公式校验','batch.persist':'保存状态更新','batch.sync':'目录同步','batch.update':'撤销记录与页面跟随',
@@ -332,7 +332,8 @@ export function Diagnostics({about,sessionId}:{about:boolean;sessionId?:string})
     api('diagnostics').then(data=>{if(active)setSnapshot(data)}).catch(()=>{if(active)setFailed(true)}).finally(()=>{if(active)setLoading(false)})
     return ()=>{active=false}
   },[refresh])
-  const rows=metrics?snapshot?.metrics:filter==='sync'?snapshot?.events.filter(r=>r.category==='sync'&&(!trace||r.traceId?.startsWith(trace.trim().toLowerCase()))):filter==='feedback'?snapshot?.events.filter(row=>row.category==='feedback'):snapshot?.events
+  const prefix=trace.trim().toLowerCase()
+  const rows=metrics?snapshot?.metrics:filter==='sync'?snapshot?.events.filter(r=>r.category==='sync'&&(!prefix||(r.traceId||r.requestId)?.toLowerCase().startsWith(prefix))):filter==='feedback'?snapshot?.events.filter(row=>row.category==='feedback'):snapshot?.events
   async function copyDiagnostics(){
     try{
       await navigator.clipboard.writeText(JSON.stringify({pluginVersion:renderer.version,build:renderer.build,promptVersion:promptMeta.version,
@@ -340,7 +341,7 @@ export function Diagnostics({about,sessionId}:{about:boolean;sessionId?:string})
       setCopyState('已复制')
     }catch{setCopyState('复制失败')}
   }
-  return <section className={about?'coach-def-body coach-about':'coach-def-body'}>
+  return <section className={about?'coach-def-body coach-about':'coach-def-body coach-diagnostics'}>
     {about?<>
       <div className="coach-setting-row">PPT 演讲搭子<div className="coach-copy-value"><strong>v{renderer.version}</strong><CopyAction label="插件版本" value={renderer.version}/></div></div>
       {snapshot&&<div className="coach-setting-row">课件转换<small>{capabilities(snapshot.platform).office?'优先尝试 Windows PowerPoint，失败后用内置预览':'内置 PPTX 预览，导出图片版 PDF。旧版 PPT 请先另存为 PPTX 或 PDF。'}</small></div>}
@@ -352,18 +353,23 @@ export function Diagnostics({about,sessionId}:{about:boolean;sessionId?:string})
     </>:<>
       <div className="coach-log-tools">
         <div className="coach-rule-tabs" role="group" aria-label="诊断类型">
-          {(Object.keys(views) as (keyof typeof views)[]).map(key=><button key={key} type="button" aria-pressed={filter===key} onClick={()=>setFilter(key)}>{views[key][0]}</button>)}
+          {(Object.keys(views) as (keyof typeof views)[]).map(key=><button key={key} type="button" title={views[key][0]} aria-label={views[key][0]} aria-pressed={filter===key} onClick={e=>{
+            setFilter(key);setCopyState('');e.currentTarget.closest('.coach-settings-scroll')?.scrollTo(0,0)
+          }}>{views[key][2]}</button>)}
         </div>
         <button type="button" aria-label="刷新" title="刷新" disabled={loading} onClick={()=>reload(value=>value+1)}>
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 5v6h-6M20 11a8 8 0 1 0-1.6 6"/></svg>
         </button>
       </div>
-      {filter==='sync'&&<label className="coach-setting-row">同步 ID<input placeholder="输入开头几位" value={trace} onChange={e=>findTrace(e.target.value)}/></label>}
       {filter==='calls'&&<CallPanel key={`${sessionId}-${refresh}`} sessionId={sessionId} names={names} events={snapshot?.events??[]} metrics={snapshot?.metrics??[]}/>}
       {!failed&&filter!=='calls'&&<div className="coach-log-content" aria-busy={loading}>
-        {rows?.length?<>
-          <div className="coach-log-meta" role="status" title={snapshot&&`日志级别：${levels[snapshot.level]??snapshot.level}`}>本次运行 · 最近 {rows.length} 条<button type="button" disabled={loading} onClick={copyDiagnostics}>{copyState||'复制诊断'}</button></div>
-          <ul>{rows.map((row,index)=>{
+        {(filter==='sync'||!!rows?.length)&&<div className="coach-log-meta" title={snapshot&&`日志级别：${levels[snapshot.level]??snapshot.level}`}>
+          {filter==='sync'&&<input type="search" aria-label="同步 ID" placeholder="筛选同步 ID" value={trace} onChange={e=>{findTrace(e.target.value);setCopyState('')}}/>}
+          {!!rows?.length&&<><span role="status">{filter==='sync'?'':'本次运行 · '}{rows.length} 条</span>
+            <button type="button" title={copyState||'复制诊断'} aria-label={copyState||'复制诊断'} disabled={loading} onClick={copyDiagnostics}>
+              <Icon name={copyState==='已复制'?'check':'copy'} size={15}/>{copyState||'复制诊断'}</button></>}
+        </div>}
+        {rows?.length?<ul>{rows.map((row,index)=>{
             const operation=row.stage?stages[row.stage]??row.stage:row.operation??row.category
             const id=row.traceId||row.requestId
             const idLabel=row.category==='sync'?'同步 ID':row.traceId?'追踪 ID':'请求 ID'
@@ -371,17 +377,18 @@ export function Diagnostics({about,sessionId}:{about:boolean;sessionId?:string})
             const action=row.action&&names[row.action]
             const result=row.success===undefined?(row.level==='info'?'':levels[row.level]??row.level):row.success?'成功':'失败'
             const showAction=row.action!=='finished'&&action&&action!==result&&!(row.success===true&&row.action==='completed')
+            const detail=[row.stage&&row.uploaded!==undefined&&`上传 ${row.uploaded} · 下载 ${row.downloaded??'—'} · 复用 ${row.reused??'—'}`,row.conflicts?`冲突 ${row.conflicts}`:'',row.page?`第 ${row.page} 页`:'',row.code].filter(Boolean).join(' · ')
             return <li key={index} title={[row.traceId,row.requestId!==row.traceId&&row.requestId].filter(Boolean).join(' · ')}>
               <time dateTime={row.at}>{new Date(row.at).toLocaleTimeString('zh-CN',{hour12:false})}</time>
-              <span>{showAction&&operation==='studio'?action:<>{names[operation]??operation}{showAction&&' · '+action}</>}{row.http&&!row.code&&' · '+row.http}
-                {row.stage&&<small>{row.uploaded!==undefined&&' · 上传 '+row.uploaded+' 下载 '+row.downloaded+' 复用 '+row.reused}{!!row.conflicts&&' · 冲突 '+row.conflicts}</small>}
+              <span className="coach-log-op">{showAction&&operation==='studio'?action:<>{names[operation]??operation}{showAction&&' · '+action}</>}{row.http&&!row.code&&' · '+row.http}</span>
+              {(id||detail)&&<div className="coach-log-extra">
                 {id&&<CopyAction key={id} label={idLabel+' '+id.slice(0,8)} value={id} preview={id.slice(0,8)}/>}
-                {row.code&&<small> · {row.page&&`第 ${row.page} 页 · `}{row.code}</small>}</span>
+                {detail&&<small className="coach-log-detail">{detail}</small>}
+              </div>}
               <span className="coach-log-duration">{row.durationMs!==undefined&&ms(row.durationMs)}</span>
-              <span data-status={result?status:undefined}>{result}</span>
+              {result&&<span data-status={status}>{result}</span>}
             </li>
-          })}</ul>
-        </>:<div className="coach-log-empty" role="status"><IconClockOutlineRegular/>{loading?'正在读取…':filter==='sync'&&trace.trim()?'没有匹配的同步 ID':views[filter][1]}</div>}
+          })}</ul>:<div className="coach-log-empty" role="status"><IconClockOutlineRegular/>{loading?'正在读取…':filter==='sync'&&prefix?'没有匹配的同步 ID':views[filter][1]}</div>}
       </div>}
     </>}
     {failed&&<p role="alert">无法读取宿主诊断信息。{about&&<Button onClick={()=>reload(value=>value+1)}>重试</Button>}</p>}

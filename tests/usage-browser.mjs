@@ -34,14 +34,17 @@ try{
   for(const width of [280,360,580]){
     await p.setViewportSize({width,height:650})
     await check()
-    if(process.env.COACH_USAGE_SCREENSHOT)await p.locator('.coach-calls').screenshot({path:`.build-tmp/usage-${width}.png`})
+    const shot=async prefix=>{if(process.env.COACH_USAGE_SCREENSHOT||process.env.COACH_SCREENSHOTS)await p.locator('.coach-calls').screenshot({path:`.build-tmp/${prefix}-${width}.png`})}
+    assert.equal(await p.locator('.coach-session-usage dt').evaluateAll(nodes=>new Set(nodes.map(el=>el.offsetLeft)).size),width<435?2:4)
+    await shot('usage')
     await row.press('Enter')
     await p.getByRole('region',{name:'批量修改明细'}).waitFor()
-    assert.equal(await picker.inputValue(),'ppt.batch');await check()
+    assert.equal(await picker.inputValue(),'ppt.batch');await check();await shot('usage-detail')
     for(const [view,text] of [['generation','第 8 轮'],['execution','123 字符'],['failures','引用过期'],['repeats','第 12 页'],['history','暂无同项目'],['traces','解析校验']]){
       await picker.selectOption(view);await p.getByText(text,{exact:false}).first().waitFor();await check()
     }
-    await p.getByLabel('调用记录').selectOption('second');await p.getByText('保存',{exact:false}).waitFor();await check()
+    await p.getByLabel('调用记录').selectOption('second');await p.getByText('保存',{exact:false}).waitFor();await check();await shot('usage-traces')
+    assert.equal(await p.locator('.coach-call-stage span:last-child').evaluateAll(nodes=>new Set(nodes.map(el=>el.getBoundingClientRect().right)).size),1)
     await p.getByRole('button',{name:'返回排行'}).press('Enter')
     await row.waitFor()
   }
