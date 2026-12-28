@@ -1,4 +1,4 @@
-@scope ([data-presentation-coach] .coach-storage) {
+@scope (.coach-settings-modal .coach-storage) {
   .coach-cloud {grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
   .coach-cloud .cloud-range {width:fit-content;max-width:100%;box-sizing:border-box}
   .coach-cloud .cloud-range+small {margin-top:-5px}

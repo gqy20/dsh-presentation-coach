@@ -138,7 +138,11 @@ try{
         await p.getByText('没有匹配的同步 ID').waitFor()
         await p.getByLabel('同步 ID',{exact:true}).fill('abc')
       }
-      if(id==='speech')await p.getByText('获取密钥').waitFor()
+      if(id==='speech'){
+        await p.getByText('获取密钥').waitFor()
+        assert.equal(await p.locator('.coach-secret-field').evaluate(el=>getComputedStyle(el).display),'flex')
+        assert.equal(await p.locator('.coach-key-line').evaluate(el=>getComputedStyle(el).display),'flex')
+      }
       if(id==='about'){
         await p.getByText(/macOS/).waitFor()
         await p.evaluate(()=>window.denyCopy=true)
