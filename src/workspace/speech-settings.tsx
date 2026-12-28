@@ -43,9 +43,9 @@ export function SpeechSettings({locked}: {locked: boolean}) {
     </div>
     {source === 'none' && <a href="https://help.aliyun.com/zh/model-studio/get-api-key/" target="_blank" rel="noreferrer">如何获取 API Key</a>}
     <Feedback progress="" result={notice?.text} error={error} dismiss={()=>setError('')}/>
-    {source&&source!=='none'&&<details className="coach-pref-group"><summary>管理已保存的密钥</summary>
+    {source&&source!=='none'&&<div className="coach-secret-actions">
       {!busy&&!key&&<SavedCredential kind="speech"/>}
       {source==='plugin'&&<Button type="button" disabled={locked||busy} onClick={()=>void submit(true)}>移除密钥</Button>}
-    </details>}
+    </div>}
   </form>
 }

@@ -6,7 +6,7 @@ import {headerModes,defenseFields,type Defense} from './design'
 import {assetId} from './assets'
 import {picture} from './actions'
 import {Preview} from './Preview'
-import {templates,usePreset,courseBrand,changeBrand,isCourse,personalTemplate,readPersonal,storePersonal,type Template} from './templates'
+import {templates,usePreset,courseBrand,changeBrand,personalTemplate,readPersonal,storePersonal,type Template} from './templates'
 
 export function TemplatePicker({draft,close,apply}:{draft?:Deck;close:()=>void;apply:(deck:Deck)=>void}){
   const dialog=useRef<HTMLDialogElement>(null)
@@ -48,7 +48,7 @@ export function TemplatePicker({draft,close,apply}:{draft?:Deck;close:()=>void;a
   </dialog>
 }
 
-export function TemplateSettings({draft,edit,children}:{draft:Deck;edit?:(diff:Partial<Deck>)=>void;children?:ReactNode}){
+export function TemplateSettings({draft,edit,children,category}:{draft:Deck;edit?:(diff:Partial<Deck>)=>void;children?:ReactNode;category:string}){
   const [open,show]=useState(false)
   const [name,setName]=useState('')
   const [message,status]=useState('')
@@ -59,12 +59,13 @@ export function TemplateSettings({draft,edit,children}:{draft:Deck;edit?:(diff:P
   const defense=design.defense
   const updateDefense=(patch:Defense)=>edit?.({design:{...design,defense:{...defense,...patch}}})
   const label=templates.find(t=>t.id===design.template)?.name??(design.template?'个人模板':'未选择')
-  return <>
+  if(category!=='封面'&&category!=='常规')return null
+  return <>{category==='常规'&&<>
     <div className="coach-setting-row"><span>设计模板</span><button type="button" aria-label="切换模板" title="切换模板" onClick={()=>show(true)}>{label} <Icon name="edit" size={15}/></button></div>
     {open&&<TemplatePicker draft={draft} close={()=>show(false)} apply={deck=>{edit?.(deck);show(false);status('')}}/>}
     {children}
-    {(defense||isCourse(draft)||design.brand)&&<details className="coach-pref-group" open={!!defense}>
-    <summary>{defense?'答辩信息与封面':'封面与章节背景'}</summary>
+    </>}
+    {category==='封面'&&<>
     {defense&&<>
       {Object.entries(defenseFields).map(([key,label])=>{
         const current=defense[key as keyof Defense]??''
@@ -97,8 +98,8 @@ export function TemplateSettings({draft,edit,children}:{draft:Deck;edit?:(diff:P
           </div>
         </div>
       })}
-    </details>}
-    <details className="coach-pref-group"><summary>设计规则与个人模板</summary>
+    </>}
+    {category==='常规'&&<>
     <label className="coach-design-rules">设计规则<textarea aria-label="项目设计规则" rows={2} maxLength={1800} value={rules}
       placeholder="例如：标题左对齐，结论加粗" onChange={e=>write(e.target.value)} onBlur={()=>{if(rules!==(design.designRules??''))edit?.({design:{...design,designRules:rules}})}}/></label>
     <div className="coach-setting-row coach-save-template"><input aria-label="个人模板名称" placeholder="个人模板名称" maxLength={36} value={name} onChange={e=>{setName(e.target.value);status('')}}/>
@@ -109,7 +110,7 @@ export function TemplateSettings({draft,edit,children}:{draft:Deck;edit?:(diff:P
           storePersonal([...list,saved]);setName('');status('已保存到本机')
         }catch(e){status((e as Error).message)}
       }}><Icon name="save" size={15}/>另存为模板</button></div>
+    </>}
     {message&&<small role="status">{message}</small>}
-    </details>
   </>
 }

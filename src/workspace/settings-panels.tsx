@@ -8,6 +8,7 @@ import {Button,IconClockOutlineRegular} from '@deepseek-ai/dsh-client-ui-primiti
 import {footerOf,footers,pageFonts,paragraphGaps,themes,type Deck} from '../studio/model'
 import {citationFormats,defaultTemplate,validateCitations} from '../studio/citations'
 import {TemplateSettings} from '../studio/TemplatePicker'
+import {isCourse} from '../studio/templates'
 import {westernFonts,codeFonts} from '../studio/mixed-fonts'
 import {bulletShapes,directions,type Design} from '../studio/design'
 import {renderer} from '../studio/renderer'
@@ -45,30 +46,23 @@ function CitationTemplate({design,change}:{design:Design;change:(patch:Design)=>
     <small>{error||'{author} · {journal} · {short} · {year} · {figure}'}</small>
   </>
 }
-function ResearchSettings({template,children}:{template:string;children:React.ReactNode}){
-  const key='coach:research-settings:'+template
-  const [open,setOpen]=useState(()=>{
-    const initial=['literature','progress','defense'].includes(template)
-    try{return JSON.parse(localStorage.getItem(key)??'null')??initial}catch{return initial}
-  })
-  return <details className="coach-pref-group" open={open} onToggle={event=>{
-    const next=event.currentTarget.open
-    if(next===open)return
-    setOpen(next)
-    try{localStorage.setItem(key,JSON.stringify(next))}catch{/* Keep the in-memory preference. */}
-  }}><summary>高级设置 · 科研排版与表格</summary>{children}</details>
-}
 export function ProjectSettings({draft,edit,openEditor,disabled,folder,branch,readBranch}:ProjectControls){
   const [failed,setFailed]=useState(false)
+  const [category,select]=useState('常规')
   if(!draft)return <p>请先打开制作项目。外部课件只读。</p>
   const design=draft.design??{}
-  const template=design.template??'general'
+  const hasCover=!!(design.defense||isCourse(draft)||design.brand)
+  const categories=hasCover?['常规','封面','排版','表格']:['常规','排版','表格']
+  const active=categories.includes(category)?category:'常规'
   const shape=design.bullets===false?'none':design.bulletShape??'circle'
   const change=(diff:Design)=>edit?.({design:{...design,...diff}})
   return <section className="coach-def-body">
     <div className="coach-setting-row"><strong>{draft.name}</strong><small>{draft.pages.length} 页</small></div>
+    <div className="coach-rule-tabs coach-deck-categories" role="group" aria-label="文稿设置分类">
+      {categories.map(name=><button type="button" key={name} aria-pressed={active===name} onClick={()=>select(name)}>{name}</button>)}
+    </div>
     <fieldset disabled={!edit||disabled}>
-      <TemplateSettings draft={draft} edit={edit}>
+      <TemplateSettings draft={draft} edit={edit} category={active}>
       <label className="coach-setting-row">主题<select value={draft.theme} onChange={event=>edit?.({theme:event.target.value as Deck['theme']})}>
         {Object.entries(themes).map(([id,name])=><option key={id} value={id}>{name}</option>)}
       </select></label>
@@ -82,7 +76,7 @@ export function ProjectSettings({draft,edit,openEditor,disabled,folder,branch,re
         <option value="">跟随版式</option>{paragraphGaps.map(gap=><option key={gap} value={gap}>{gap} 磅</option>)}
       </select></label>
       </TemplateSettings>
-      <ResearchSettings key={template} template={template}>
+      {active==='排版'&&<>
       <label className="coach-setting-row">西文字体<select aria-label="科研西文字体" value={design.latinFont??westernFonts[0]} onChange={e=>change({latinFont:e.target.value})}>
         {westernFonts.map(font=><option key={font}>{font}</option>)}
       </select></label>
@@ -110,7 +104,8 @@ export function ProjectSettings({draft,edit,openEditor,disabled,folder,branch,re
         <label className="coach-setting-row">符号间距 · {design.bulletGap??18} px<input type="range" min="4" max="40" value={design.bulletGap??18} onChange={e=>change({bulletGap:Number(e.target.value)})}/></label>
       </>}
       <label className="coach-setting-row">图下间距 · {design.figureGap??36} px<input type="range" min="0" max="96" value={design.figureGap??36} onChange={e=>change({figureGap:Number(e.target.value)})}/></label>
-      <h4>科研表格</h4>
+      </>}
+      {active==='表格'&&<>
       <label className="coach-setting-row">表宽<select value={design.table?.width??'auto'} onChange={e=>change({table:{...design.table,width:e.target.value==='auto'?'auto':Number(e.target.value)}})}>
         <option value="auto">随内容调整</option>{Array.from(new Set([65,75,85,90,design.table?.width])).map(w=>typeof w==='number'?<option key={w} value={w}>{w}%</option>:null)}
       </select></label>
@@ -123,7 +118,7 @@ export function ProjectSettings({draft,edit,openEditor,disabled,folder,branch,re
       </select></label>)}
       {(['firstBold','headerBold','emphasis'] as const).map(key=><label key={key} className="coach-setting-row">{({firstBold:'首列加粗',headerBold:'表头加粗',emphasis:'智能体强调关键数据'})[key]}<select value={(design[key]??key!=='firstBold')?'on':'off'} onChange={e=>change({[key]:e.target.value==='on'})}><option value="on">开启</option><option value="off">关闭</option></select></label>)}
       <label className="coach-setting-row">表后间距 · {design.tableGap??48} px<input type="range" min="0" max="96" value={design.tableGap??48} onChange={e=>change({tableGap:Number(e.target.value)})}/></label>
-      </ResearchSettings>
+      </>}
     </fieldset>
     {!edit&&<div className="coach-setting-row">试讲版本只读{openEditor&&<Button disabled={disabled} onClick={openEditor}>返回制作</Button>}</div>}
     {folder&&<div className="coach-setting-row"><span>{folder}<small>{failed?'未找到可读的 Git 分支':branch}</small></span>
@@ -328,11 +323,9 @@ export function Diagnostics({about,sessionId}:{about:boolean;sessionId?:string})
       {snapshot&&<div className="coach-setting-row">课件转换<small>{capabilities(snapshot.platform).office?'优先尝试 Windows PowerPoint，失败后用内置预览':'内置 PPTX 预览，导出图片版 PDF。旧版 PPT 请先另存为 PPTX 或 PDF。'}</small></div>}
       <div className="coach-setting-row">本机字体<small>{fonts}</small></div>
       <div className="coach-setting-row">项目地址<a href={homepage} target="_blank" rel="noreferrer">GitHub</a></div>
-      <details className="coach-build-info"><summary>技术信息</summary>
-        <div className="coach-setting-row">构建<small>{renderer.build}</small></div>
-        <div className="coach-setting-row">提示词<small title={promptMeta.hash}>v{promptMeta.version} · {promptMeta.hash.slice(0,12)}</small></div>
-        {snapshot&&<div className="coach-setting-row">宿主环境<small>{platforms[snapshot.platform]??snapshot.platform} {snapshot.arch} · Node {snapshot.node}</small></div>}
-      </details>
+      <div className="coach-setting-row">构建<small>{renderer.build}</small></div>
+      <div className="coach-setting-row">提示词<small title={promptMeta.hash}>v{promptMeta.version} · {promptMeta.hash.slice(0,12)}</small></div>
+      {snapshot&&<div className="coach-setting-row">宿主环境<small>{platforms[snapshot.platform]??snapshot.platform} {snapshot.arch} · Node {snapshot.node}</small></div>}
     </>:<>
       <div className="coach-log-tools">
         <div className="coach-rule-tabs" role="group" aria-label="诊断类型">

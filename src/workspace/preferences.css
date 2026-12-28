@@ -1,11 +1,10 @@
-.coach-settings-modal .coach-pref-group {
-  margin-top:8px;border-top:1px solid #e4ebe7;font-size:13px;
+.coach-settings-modal :is(.coach-deck-categories,.coach-common-rules) {margin:6px 0 12px;gap:4px}
+.coach-settings-modal :is(.coach-deck-categories,.coach-common-rules) button {padding:6px 10px;min-height:32px}
+.coach-settings-modal .coach-common-rules {display:grid;container:rule-menu / inline-size;grid-template-columns:repeat(6,minmax(0,1fr))}
+@container rule-menu (width < 470px) {
+  .coach-settings-modal .coach-common-rules button {grid-column:span 2;padding-inline:4px}
 }
-.coach-pref-group>summary {
-  cursor:pointer;line-height:1.5;padding:10px 2px;font-weight:600;color:#285944;
-}
-.coach-pref-group>summary:hover {color:#143e30;text-decoration:underline;text-underline-offset:3px}
-.coach-settings-modal .coach-rule-tabs.coach-common-rules {margin-bottom:6px}
+.coach-settings-modal .coach-secret-actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
 .coach-settings-modal .coach-ai-mode {border-bottom:1px solid #e4ebe7;padding-bottom:8px;margin-bottom:8px}
 .coach-ai-mode legend {font-weight:600;margin-bottom:6px}
 .coach-ai-mode label {display:flex;align-items:center;gap:10px;cursor:pointer;padding:7px;border-radius:8px}
@@ -16,7 +15,7 @@
 .coach-settings-modal .coach-ai-mode input {margin:0;accent-color:#217357;width:16px;height:16px}
 .coach-storage .coach-sync-group,.coach-storage .storage-head:not(:first-child) {margin-top:16px;padding-top:12px;border-top:1px solid #e4ebe7}
 .coach-settings-modal .coach-settings-close {width:32px;height:32px}
-.coach-settings-modal summary:focus-visible,.project-browser :is(button,input):focus-visible {outline:2px solid #287355;outline-offset:2px}
+.coach-settings-modal .coach-rule-tabs button:focus-visible,.project-browser :is(button,input):focus-visible {outline:2px solid #287355;outline-offset:2px}
 .project-browser input.coach-project-query {box-sizing:border-box;width:100%;min-width:0;height:36px;padding:6px 10px;margin:0 0 16px;color:#24312c;background:#f2f5f4;font:inherit;border:0;border-radius:8px}
 .project-browser input.coach-project-query::placeholder {color:#546960}
 .project-browser .home-projects .example-actions .project-action {width:32px;height:32px;position:relative}

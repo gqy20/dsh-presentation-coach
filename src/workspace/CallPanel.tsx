@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
 import type {Analysis} from './call-analysis'
 import type {performanceHistory} from './performance-history'
 import {api} from './transport'
@@ -21,42 +21,63 @@ const label=(name:string)=>actions[name.replace(/^ppt\./,'')]??name
 type Tool=Analysis['tools'][number]
 const elapsed=(t:Tool)=>(t.generation.totalMs??0)+(t.execution.totalMs??0)
 const sample=(s:Analysis['execution'],n:number)=>ms(s.totalMs)+(s.count&&s.count!==n?`（${s.count}/${n}）`:'')
-function CallList({rows,title}:{rows:Analysis['failures'];title:string}){
+function CallList({rows}:{rows:Analysis['failures']}){
   if(!rows.length)return null
-  return <details><summary>{title}</summary>{rows.map((row,i)=><div key={i} className="coach-setting-row">
+  return <>{rows.map((row,i)=><div key={i} className="coach-setting-row">
     <span>第 {row.turn} 轮{row.step!=null&&` · 步骤 ${row.step}`} · {label(row.name)}{row.retry&&' · 重试'}</span>
     <small>{row.error&&`${row.error} · `}{row.chars} 字符 · 生成 {ms(row.generationMs)} · 调度 {ms(row.dispatchMs)} · 执行 {ms(row.executionMs)} · 整步至返回 {ms(row.stepMs)}</small>
-  </div>)}</details>
+  </div>)}</>
 }
-function SessionCalls({data}:{data:Analysis}){
+function SessionCalls({data,view,choose}:{data:Analysis;view:string;choose:(name:string)=>void}){
   const tools=data.tools.slice().sort((a,b)=>elapsed(b)-elapsed(a))
   const max=tools.length&&elapsed(tools[0])||1
   const reasons:Record<string,string>={REF_MISSING:'未绑定',REF_REVOKED:'关联已解除',REF_SUPERSEDED:'引用已替换',REF_EXPIRED:'引用过期',SCOPE_CHANGED:'权限变化',REVISION_CONFLICT:'版本冲突',BATCH_VALIDATION_FAILED:'批改校验失败',INVALID_FIELDS:'字段错误',UNKNOWN:'其他失败'}
+  if(view==='failures')return <>
+    <p>本会话 · {Object.entries(data.errorCounts).map(([reason,n])=>`${reasons[reason]??reason} × ${n}`).join('、')}</p>
+    <CallList rows={data.failures}/>
+  </>
+  if(view==='generation'||view==='execution')return <CallList rows={view==='generation'?data.slowGeneration:data.slowExecution}/>
+  if(view==='repeats')return <>
+    {data.previewReplays>0&&<p>{data.previewReplays} 次批改重复输出了先前预览的修改参数。</p>}
+    {data.repeatedPreviews.length>0&&<><p>{data.repeatedPreviews.map(([n,count])=>`第 ${n} 页 × ${count}`).join('、')}</p>
+      <small>按请求中的明确页码统计，跨版本合计。</small></>}
+  </>
+  const t=tools.find(tool=>tool.name===view)
+  if(t)return <section className="coach-call-detail" aria-label={label(t.name)+'明细'}>
+    <strong>{label(t.name)} · {t.calls} 次</strong>
+      <div>生成 {sample(t.generation,t.calls)} · 执行 {sample(t.execution,t.calls)} · {t.name}</div>
+      <div>参数 {t.chars} 字符 · 重复参数 {t.repeated} 次 · 重试 {t.retries} 次 · 失败 {t.errors} 次</div>
+      <div>执行中位 {ms(t.execution.medianMs)} · {t.execution.p95Ms==null?'P95 —':`95% 的调用在 ${ms(t.execution.p95Ms)} 内完成（P95）`} · 最长 {ms(t.execution.maxMs)}</div>
+      <div>生成中位 {ms(t.generation.medianMs)} · 最长 {ms(t.generation.maxMs)} · 累计调度 {ms(t.dispatch.totalMs)}</div>
+  </section>
   return <>
     <div className="coach-call-totals"><strong>PPT 调用 {data.ppt} 次</strong>
       <span>参数生成 <b>{sample(data.generation,data.ppt)}</b></span><span>工具执行 <b>{sample(data.execution,data.ppt)}</b></span></div>
-    {tools.map(t=><details key={t.name} className="coach-call-tool">
-      <summary>
+    {tools.map(t=><button type="button" key={t.name} className="coach-call-tool" title={'查看'+label(t.name)+'明细'} onClick={()=>choose(t.name)}>
         <span>{label(t.name)} <small>× {t.calls}</small></span>
         <span className="coach-call-bar" role="img" aria-label={`生成 ${sample(t.generation,t.calls)}，执行 ${sample(t.execution,t.calls)}`}>
           <i style={{width:`${100*(t.generation.totalMs??0)/max}%`}}/><i style={{width:`${100*(t.execution.totalMs??0)/max}%`}}/>
         </span>
         <b>{!t.generation.count&&!t.execution.count?'—':`${t.generation.count<t.calls||t.execution.count<t.calls?'≥ ':''}${ms(elapsed(t))}`}</b>
-      </summary>
-      <div>生成 {sample(t.generation,t.calls)} · 执行 {sample(t.execution,t.calls)} · {t.name}</div>
-      <div>参数 {t.chars} 字符 · 重复参数 {t.repeated} 次 · 重试 {t.retries} 次 · 失败 {t.errors} 次</div>
-      <div>执行中位 {ms(t.execution.medianMs)} · {t.execution.p95Ms==null?'P95 —':`95% 的调用在 ${ms(t.execution.p95Ms)} 内完成（P95）`} · 最长 {ms(t.execution.maxMs)}</div>
-      <div>生成中位 {ms(t.generation.medianMs)} · 最长 {ms(t.generation.maxMs)} · 累计调度 {ms(t.dispatch.totalMs)}</div>
-    </details>)}
-    <small>按生成与执行的累计耗时排序，并发调用可能重叠。≥ 表示记录不全，— 表示缺少计时。</small>
-    {data.previewReplays>0&&<p>{data.previewReplays} 次批改重复输出了先前预览的修改参数。</p>}
-    {data.repeatedPreviews.length>0&&<details><summary>重复预览 · {data.repeatedPreviews.length} 个页码</summary>
-      {data.repeatedPreviews.map(([n,count])=>`第 ${n} 页 × ${count}`).join('、')}<div>按请求中的明确页码统计，跨版本合计。</div></details>}
-    <CallList title="生成最慢的调用" rows={data.slowGeneration}/>
-    <CallList title="执行最慢的调用" rows={data.slowExecution}/>
-    {data.failures.length>0&&<p>{Object.entries(data.errorCounts).map(([reason,n])=>`${reasons[reason]??reason} × ${n}`).join('、')}</p>}
-    <CallList title="近期失败" rows={data.failures}/>
+    </button>)}
+    <small>并发调用的耗时可能重叠。{tools.some(t=>t.generation.count<t.calls||t.execution.count<t.calls)&&'≥ 表示记录不全，— 表示缺少计时。'}</small>
   </>
+}
+function TraceList({traces,metrics,names,result}:{traces:TraceRow[];result?:Result}&Pick<Props,'metrics'|'names'>){
+  const [id,select]=useState('')
+  const row=traces.find(t=>t.traceId===id)??traces[0]
+  if(!row)return <p>暂无分段记录。</p>
+  const parts=metrics.filter(m=>m.traceId===row.traceId&&m.operation).reverse()
+  const match=result?.analysis?.matched[row.traceId!]
+  return <section className="coach-call-detail" aria-label="调用分段">
+    <select aria-label="调用记录" value={row.traceId} onChange={e=>select(e.target.value)}>
+      {traces.map(t=><option key={t.traceId} value={t.traceId}>{new Date(t.at).toLocaleTimeString('zh-CN',{hour12:false})} · {label(t.tool!)} · {ms(t.durationMs)} · {t.traceId?.slice(0,8)}{t.action==='tool failed'&&' · 失败'}</option>)}
+    </select>
+    {match&&<div>按时间匹配当前会话第 {match.turn} 轮 · 参数生成 {ms(match.generationMs)} · 调度 {ms(match.dispatchMs)} · 工具执行 {ms(match.executionMs)} · 整步至返回 {ms(match.stepMs)}</div>}
+    {(Object.keys(hostStages) as (keyof typeof hostStages)[]).map(k=>row[k]!=null&&<div key={k}>{hostStages[k]}　{ms(row[k])}</div>)}
+    {parts.map((p,i)=><div key={i}>{names[p.operation!]??p.operation}　{ms(p.durationMs)}{p.success===false&&' · 失败'}</div>)}
+    <small>分段可能重叠，异步上报的记录需刷新查看。</small>
+  </section>
 }
 export function CallPanel({sessionId,events,metrics,names}:Props){
   const [result,setResult]=useState<Result>()
@@ -67,28 +88,31 @@ export function CallPanel({sessionId,events,metrics,names}:Props){
     return ()=>{live=false}
   },[sessionId])
   const traces=events.filter(row=>row.traceId&&row.tool&&row.durationMs!=null&&['batch','preview','create','export','audit'].includes(row.tool))
+  const [selected,choose]=useState('overview')
+  const picker=useRef<HTMLSelectElement>(null)
+  const data=sessionId?result?.analysis:undefined
+  const views:Record<string,string>={overview:'耗时排行'}
+  if(data?.slowGeneration.length)views.generation='生成最慢'
+  if(data?.slowExecution.length)views.execution='执行最慢'
+  if(data?.previewReplays||data?.repeatedPreviews.length)views.repeats='重复预览'
+  if(data?.failures.length)views.failures=`近期失败 · ${data.failures.length}`
+  views.traces='本次运行 · 调用分段'
+  if(result)views.history='本机版本对比'
+  const view=Object.hasOwn(views,selected)||data?.tools.some(t=>t.name===selected)?selected:'overview'
+  function navigate(name:string){choose(name);picker.current?.focus()}
   return <div className="coach-log-content coach-calls">
-    {failed?<p role="alert">统计请求失败，请刷新重试。</p>:!result?<p role="status">正在获取会话统计…</p>:!sessionId?<p>请在 DSH 会话中查看调用和用量。</p>:<>
-      <UsageSummary data={result.usage}/>
-      {result.analysis?.ppt?<SessionCalls data={result.analysis}/>:result.analysis&&<p>当前会话暂无 PPT 调用。</p>}
-    </>}
-    <details><summary>本次运行 · 调用分段</summary>
-      {!traces.length&&<p>暂无分段记录。</p>}
-      {traces.map(row=>{
-        const parts=metrics.filter(m=>m.traceId===row.traceId&&m.operation).reverse()
-        const match=result?.analysis?.matched[row.traceId!]
-        return <details key={row.traceId}><summary>{new Date(row.at).toLocaleTimeString('zh-CN',{hour12:false})} · {label(row.tool!)} · {ms(row.durationMs)} · {row.traceId?.slice(0,8)}{row.action==='tool failed'&&' · 失败'}</summary>
-          {match&&<div>按时间匹配当前会话第 {match.turn} 轮 · 参数生成 {ms(match.generationMs)} · 调度 {ms(match.dispatchMs)} · 工具执行 {ms(match.executionMs)} · 整步至返回 {ms(match.stepMs)}</div>}
-          {(Object.keys(hostStages) as (keyof typeof hostStages)[]).map(k=>row[k]!=null&&<div key={k}>{hostStages[k]}　{ms(row[k])}</div>)}
-          {parts.map((p,i)=><div key={i}>{names[p.operation!]??p.operation}　{ms(p.durationMs)}{p.success===false&&' · 失败'}</div>)}
-          <small>分段可能重叠，异步上报的记录需刷新查看。</small>
-        </details>
-      })}
-    </details>
-    {result&&<details><summary>本机版本对比</summary>
+    {failed?<p role="alert">统计请求失败，请刷新重试。</p>:!result?<p role="status">正在获取会话统计…</p>:!sessionId?<p>请在 DSH 会话中查看调用和用量。</p>:<UsageSummary data={result.usage}/>}
+    <div className="coach-call-nav">
+      <select ref={picker} aria-label="调用分析视图" value={view} onChange={e=>choose(e.target.value)}>
+        {Object.entries(views).map(([value,text])=><option key={value} value={value}>{text}</option>)}
+        {!!data?.tools.length&&<optgroup label="工具明细">{data.tools.map(t=><option key={t.name} value={t.name}>{label(t.name)}</option>)}</optgroup>}
+      </select>
+      {view!=='overview'?<button type="button" onClick={()=>navigate('overview')}>返回排行</button>:!!data?.failures.length&&<button type="button" onClick={()=>navigate('failures')}>{views.failures}</button>}
+    </div>
+    {view==='traces'?<TraceList traces={traces} metrics={metrics} names={names} result={result}/>:view==='history'&&result?<>
       {result.history.length?<><small>同项目、同页数和同模式下最近两个构建的成功耗时中位数，新构建记录在前。</small>
         {result.history.map((row,i)=><div className="coach-setting-row" key={i}><span>{names[row.operation]} · {row.pages} 页 · {row.mode}</span>
           <small>{row.versions.map(v=>`${v.build}　${ms(v.medianMs)}（${v.count} 次）`).join(' / ')}</small></div>)}</>:<p>暂无同项目、同页数的跨版本样本。</p>}
-    </details>}
+    </>:data?.ppt?<SessionCalls data={data} view={view} choose={navigate}/>:data&&<p>当前会话暂无 PPT 调用。</p>}
   </div>
 }

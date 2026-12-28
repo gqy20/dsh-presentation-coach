@@ -56,7 +56,6 @@ function SessionToggle({label,hint,checked,change}:{label:string;hint:string;che
 }
 
 const definitions={session:'本场规则',question:'现场分析',research:'深入研读',evidence:'引文核对',hooks:'事件钩子',project:'开发约定'}
-const advanced=(id:string)=>id==='hooks'||id==='project'
 export type SettingsPage = DefinitionId | typeof pages[number]['id']
 export type SettingsProps = {
   sessionId?:string
@@ -100,7 +99,7 @@ function AgentPreferences({agent,project}:{agent:NonNullable<SettingsProps['agen
 export function CoachSettings(props: SettingsProps) {
   const active=props.definition&&Object.hasOwn(definitions,props.definition)?'session':props.definition
   const heading=pages.find(page=>page.id===active)!.label
-  const ruleTabs=(more:boolean)=>Object.entries(definitions).filter(([id])=>advanced(id)===more).map(([id,label])=>
+  const ruleTabs=Object.entries(definitions).map(([id,label])=>
     <button type="button" key={id} aria-pressed={props.definition===id} onClick={()=>props.onDefinition(id as DefinitionId)}>{label}</button>)
   return <Modal headless open={props.open} onClose={props.onClose} title="演讲搭子设置" className="coach-settings-modal">
     <h2 className="coach-settings-title">演讲搭子设置</h2>
@@ -125,10 +124,7 @@ export function CoachSettings(props: SettingsProps) {
       props.definition==='storage'?<StorageSettings {...props.project} disabled={props.locked||props.project.disabled}/>:
       props.definition==='diagnostics'||props.definition==='about'?<Diagnostics sessionId={props.sessionId} about={props.definition==='about'}/>:
       props.definition==='speech'?<SpeechSettings locked={props.locked}/>:props.definition?<>
-        <div className="coach-rule-tabs coach-common-rules">{ruleTabs(false)}</div>
-        <details className="coach-pref-group" open={advanced(props.definition)}><summary>高级规则{advanced(props.definition)&&' · '+definitions[props.definition as DefinitionId]}</summary>
-          <div className="coach-rule-tabs">{ruleTabs(true)}</div>
-        </details>
+        <div className="coach-rule-tabs coach-common-rules" role="group" aria-label="规则分类">{ruleTabs}</div>
         <DefinitionPanel id={props.definition} rules={props.rules} locked={props.locked} edit={props.onRules}/>
       </> :
       <section className="coach-def-body">
@@ -140,7 +136,7 @@ export function CoachSettings(props: SettingsProps) {
           {props.sample && props.canPlay && <Button aria-label="播放样音" title="播放样音" icon={<IconPlayOutlineRegular/>}
             disabled={!props.canPlay} onClick={props.onPlay}/>}
         </FileRow>
-        <details className="coach-pref-group"><summary>使用的模型</summary>追问和研读使用 DSH 默认模型，语音识别使用千问。</details>
+        <small>追问和研读使用 DSH 默认模型，语音识别使用千问。</small>
       </section>}
     </div>
   </Modal>
