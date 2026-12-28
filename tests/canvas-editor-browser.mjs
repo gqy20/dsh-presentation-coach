@@ -15,9 +15,11 @@ const page={...blank('底稿标题'),body:'不应修改此处',canvas:{mode:'fre
   {kind:'text',id:'title',text:'桥断了',size:44,x:80,y:80,w:500,h:64,color:'FFFFFF'}
 ]}}
 const linked={...blank('时序'),canvas:canvasOf({mode:'free',diagram:{kind:'sequence',title:'时序',nodes:[{id:'a',label:'甲'},{id:'b',label:'乙'},{id:'c',label:'丙'}],edges:[{from:'a',to:'b',label:'提交'}]}})}
+const native=location.search==='?panel'
+if(native)Object.assign(page.canvas.items[0],{w:1280,h:720})
 const initial=project({name:'画布测试',theme:'jade',pages:[page,linked],assets:{'assets/example.png':{data:fixture.toDataURL(),ratio:2}}})
 const root=createRoot(document.querySelector('.draft-studio'))
-root.render(<Editor p={initial} initial={1} list={[]} feedbackProps={{}} blocked={{current:false}}
+root.render(<Editor p={initial} initial={1} list={[]} feedbackProps={{}} blocked={{current:false}} session={native?{sessionId:'panel',open(){},publish(){return ()=>{}},watch(){return ()=>{}}}:undefined}
   settings={props=>{window.draft=props.draft;return null}}
   run={async fn=>{try{await fn()}catch(e){window.testError=e.message}}} onSaved={()=>{}}/>)
 `,loader:'tsx',resolveDir:process.cwd()},plugins:[{name:'editor-entry',setup(b){
@@ -145,6 +147,38 @@ try{
   assert.equal(await diagram(),undefined)
   await p.locator('.draft-paper').focus();await p.keyboard.press('Control+z')
   assert.equal((await diagram()).edges[0].to,'c')
+  await p.goto('http://localhost/?panel')
+  await p.setViewportSize({width:581,height:980})
+  for(const name of ['workspace/client','studio/studio','studio/fields'])await p.addStyleTag({path:`src/${name}.css`})
+  await p.addStyleTag({content:'body{margin:0;font:14px system-ui}[data-presentation-coach]{height:100vh;container-type:size}'})
+  await p.addScriptTag({content:bundle.outputFiles[0].text})
+  await p.getByLabel('编辑与版本',{exact:true}).click()
+  const side=p.locator('.draft-side')
+  await editor.getByLabel('选择画布图层').selectOption('image-canvas-picture')
+  await editor.getByLabel('锁定',{exact:true}).click()
+  assert.equal(await editor.getByText('替换',{exact:true}).count(),0)
+  await editor.getByLabel('解锁',{exact:true}).click()
+  assert.equal(await side.getByLabel('拆成两页并预览').count(),0)
+  for(const width of [750,581,360,320]){
+    await p.setViewportSize({width,height:980})
+    await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+    await side.waitFor()
+    await side.evaluate(el=>el.scrollTop=0)
+    const stats=await side.evaluate(el=>{
+      const left=s=>el.querySelector(s).getBoundingClientRect().left
+      return {overflow:el.scrollWidth-el.clientWidth,x:['.canvas-object select','.canvas-crop select','[aria-label="编号方式"]','[aria-label="PPT 动画"]','.page-source input'].map(left)}
+    })
+    if(process.env.COACH_SCREENSHOTS)await side.screenshot({path:`.build-tmp/inspector-${width}.png`})
+    assert.ok(stats.overflow<=1,JSON.stringify(stats))
+    assert.equal(new Set(stats.x).size,1,JSON.stringify(stats))
+    assert.ok((await editor.getByLabel('选择画布图层').boundingBox()).width>=100)
+    assert.equal(await editor.locator('.canvas-order button').evaluateAll(nodes=>new Set(nodes.map(n=>n.offsetTop)).size),1)
+  }
+  await side.getByLabel('来源',{exact:true}).fill('文献 A')
+  assert.equal(await p.evaluate(()=>window.draft.pages[0].source),'文献 A')
+  await editor.getByLabel('选择画布图层').selectOption('text-canvas-title')
+  await title.waitFor()
+  assert.equal(await editor.locator('.canvas-replace,.canvas-crop').count(),0)
   assert.deepEqual(errors,[])
   console.log('Canvas editor: formatting, images, drag and reroute, semantic edits, reflow, detach and undo passed.')
 }finally{await browser.close()}
