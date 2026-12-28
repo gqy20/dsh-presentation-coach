@@ -58,7 +58,7 @@ import {formatExcerpt} from './inline-edit'
 import {localPreset,readPersonal,usePreset} from './templates'
 import {TemplatePicker} from './TemplatePicker'
 import {SelectionLayer} from './SelectionLayer'
-import {CanvasFields} from './CanvasFields'
+import {CanvasFields,editCanvasLayer,type LayerChange} from './CanvasFields'
 import {reviseDiagram} from './diagram-edit'
 import type {Diagram} from './diagram-native'
 import {canvasId,type CanvasItem} from './canvas'
@@ -577,6 +577,13 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
     previewMetric.current=undefined
     requestAnimationFrame(()=>finish(true))
   },[draft])
+  function changeLayer(change:LayerChange){
+    if(lockedTools||current.current.draft!==draft)return
+    try{
+      const {diff,id}=editCanvasLayer(page,change)
+      update(diff);inspectLayer({page:page.id,object:id})
+    }catch(error){fail(message(error))}
+  }
   function update(diff:Partial<Page>){
     previewMetric.current=startMetric('preview',p.id,draft)
     edit(changePage(draft,page,[newDraft(page,diff)]))
@@ -1025,7 +1032,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
           aria-keyshortcuts={session?'ArrowLeft ArrowUp ArrowRight ArrowDown':undefined}>
           <Preview playable deck={draft} index={idx} sheet={audit} play={playback?.done?null:playback} onPlayEnd={()=>setPlayback(prior=>prior?{...prior,done:true}:prior)}/>
         </div>
-          {!busy&&!proposal&&!incoming&&!page.clip&&<SelectionLayer key={page.id}
+          {!busy&&!proposal&&!incoming&&!page.clip&&<SelectionLayer key={page.id} diagram={!!page.canvas?.diagram} choose={object=>inspectLayer({page:page.id,object})} changeLayer={changeLayer}
             objects={canvasObjects} inspected={inspected?.page===page.id?inspected.object:undefined} inspect={object=>{
               inspectLayer({page:page.id,object});setTab('edit');expand(true)
               if(fields.current)fields.current.scrollTop=0
@@ -1100,7 +1107,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
           {session&&expanded&&<button className="draft-expand" aria-label="收起编辑" title="收起编辑" aria-expanded={true} onClick={()=>expand(false)}>×</button>}
         </div>
         {tab==='edit'?<>
-          {page.canvas&&<CanvasFields items={page.canvas.items} drawing={audit.items} disabled={lockedTools}
+          {page.canvas&&<CanvasFields changeLayer={changeLayer} items={page.canvas.items} drawing={audit.items} disabled={lockedTools}
             linked={page.canvas.diagram&&{diagram:page.canvas.diagram,revise}}
             selected={inspected?.page===page.id?inspected.object:undefined} choose={object=>inspectLayer({page:page.id,object})}
             apply={adjust} imageTools={canvasImage}/>}

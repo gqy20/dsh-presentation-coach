@@ -1,0 +1,28 @@
+@scope ([data-presentation-coach] .draft-studio) {
+  .canvas-fields {container:canvas-fields / inline-size;gap:8px}
+  .canvas-fields>fieldset {gap:8px}
+  .canvas-position summary {cursor:pointer;font-size:13px;color:var(--subtle)}
+  .canvas-axes {display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;gap:6px;margin-top:6px}
+  .canvas-axis {display:flex;align-items:center;border-radius:6px;background:var(--wash);min-width:0}
+  .canvas-axis:nth-child(3) {grid-column:1}
+  .canvas-axis span {display:grid;place-items:center;cursor:ew-resize;touch-action:none;user-select:none;color:var(--subtle);font-size:12px;width:26px;flex:none;height:30px}
+  .canvas-axis input {appearance:textfield;width:100%;min-width:0;border:none;background:none;padding:0 4px;font-size:13px;font-variant-numeric:tabular-nums;height:30px}
+  .canvas-axis input::-webkit-inner-spin-button {appearance:none}
+  .canvas-order,.canvas-appearance,.canvas-appearance label {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .canvas-appearance {font-size:13px;column-gap:12px}
+  .canvas-appearance input[type=number] {width:66px}
+  .canvas-appearance input[type=color] {width:34px;padding:4px}
+  .canvas-appearance input[type=range] {width:86px;accent-color:var(--focus)}
+  :is(.canvas-order,.canvas-object,.canvas-axes) button {min-width:30px;height:30px;padding:0 6px;border-color:transparent;background:transparent;color:var(--subtle)}
+  :is(.canvas-order,.canvas-object,.canvas-axes) button:is([aria-pressed=true],:enabled:hover) {background:#e4efeb;color:var(--ink)}
+  @container canvas-fields (min-width:410px) {
+    .canvas-axes {grid-template-columns:repeat(4,minmax(0,1fr)) auto}
+    .canvas-axis:nth-child(3) {grid-column:auto}
+  }
+  .canvas-inline {grid-area:1/1;position:relative;container-type:inline-size;pointer-events:none;min-width:0;min-height:0}
+  .canvas-inline textarea {position:absolute;resize:none;pointer-events:auto;padding:4px;background:white;color:var(--ink);line-height:1.2;border:2px solid var(--focus);border-radius:4px;max-width:100%;max-height:100%;min-height:0}
+  .canvas-menu {position:fixed;inset:auto;margin:0;padding:4px;border:1px solid var(--stroke);border-radius:8px;background:white;color:var(--ink);box-shadow:0 4px 20px #14382c25;max-height:calc(100vh - 10px);overflow:auto}
+  .canvas-menu:popover-open {display:grid}
+  .canvas-menu button {font-size:13px;justify-content:start;border:0;min-width:132px;gap:10px}
+  .canvas-menu .canvas-danger {color:#a82e30}
+}
