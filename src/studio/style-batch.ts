@@ -5,9 +5,11 @@ import {applyElements,checkBox} from './elements'
 import {canvasId} from './canvas'
 import {checkPaint,mergePaint,only,palettes,roleOf,token,type Paint} from './semantic'
 import {CoachError,pageIssue,validation,type Detail} from '../issues'
+import {operationLabels,type DesignOperation} from './design-operations'
+import {designPass} from './design-pass'
 
 type Selection={pages?:'all'|number[]}
-export type Restyle=Selection&{palette?:keyof typeof palettes|Paint['palette'];roles?:Paint['roles'];preserveImages?:true;preserveLayout?:true}
+export type Restyle=Selection&{operation?:DesignOperation;focus?:string;palette?:keyof typeof palettes|Paint['palette'];roles?:Paint['roles'];preserveImages?:true;preserveLayout?:true}
 const positions=['left','right','top','bottom','center','middle'] as const
 type Position=typeof positions[number]
 type Move={id?:string;group?:string;role?:string;ordinal?:number;scale?:number;anchor?:Position;align?:Position;dx?:number;dy?:number}
@@ -19,9 +21,17 @@ function resolve({palette,roles}:Restyle):Paint{
 export function validateStyle(input:Batch,access:Access,total:number){
   const {restyle,transform}=input
   if(restyle!==undefined){
-    only(restyle,['pages','palette','roles','preserveImages','preserveLayout'])
+    only(restyle,['pages','palette','roles','preserveImages','preserveLayout','operation','focus'])
     if([restyle.preserveImages,restyle.preserveLayout].some(v=>v!==undefined&&v!==true))throw Error('换色保留图片和布局')
-    checkPaint(resolve(restyle))
+    if(restyle.operation!==undefined){
+      const {operation,focus,pages}=restyle
+      if(typeof operation!=='string'||!Object.hasOwn(operationLabels,operation))throw Error('未知设计操作')
+      if(pages===undefined||restyle.palette!==undefined||restyle.roles!==undefined)throw Error('设计操作请指定 pages 并与换色、角色样式分开提交')
+      if(focus!==undefined&&(operation!=='bolder'||!Array.isArray(pages)||pages.length!==1||typeof focus!=='string'||!focus.trim()))throw Error('focus 仅用于强化单页的文字元素')
+    }else{
+      if(restyle.focus!==undefined)throw Error('focus 需配合 bolder')
+      checkPaint(resolve(restyle))
+    }
   }else{
     only(transform,['pages','items'])
     const items=transform!.items
@@ -114,7 +124,7 @@ export function applyStyle(deck:Deck,{restyle,transform}:Batch,access:Access){
   const selection=(restyle??transform)!.pages,global=selection==='all'||selection===undefined&&access.scope==='all'
   const changed=selection==='all'||selection===undefined?access.numbers:selection
   const next={...deck,pages:deck.pages.slice()},issues:Detail[]=[]
-  const paint=restyle&&resolve(restyle)
+  const paint=restyle&&!restyle.operation&&resolve(restyle)
   if(global&&paint){
     const visual=deck.design?.visual
     const {surface,divider,...colors}=paint.palette??{}
@@ -123,10 +133,14 @@ export function applyStyle(deck:Deck,{restyle,transform}:Batch,access:Access){
   for(const number of changed){
     try{
       const i=number-1
-      if(paint)next.pages[i]=restyled(deck,i,paint,global)
+      if(restyle?.operation)next.pages[i]=designPass(deck,i,restyle.operation,restyle.focus)
+      else if(paint)next.pages[i]=restyled(deck,i,paint,global)
       else for(const move of transform!.items)next.pages[i]=transformPage(next,i,move)
     }catch(error){issues.push(pageIssue(error,number))}
   }
   validation(issues)
-  return {deck:next,changed}
+  if(!restyle?.operation)return {deck:next,changed}
+  const modified=changed.filter(n=>next.pages[n-1]!==deck.pages[n-1])
+  if(!modified.length)throw Error('没有可安全调整的元素或已符合目标。请看单页评审，核对背景、锁定状态和文字角色。')
+  return {deck:next,changed:modified}
 }

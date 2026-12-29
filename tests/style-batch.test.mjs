@@ -15,6 +15,54 @@ const free=()=>({...blank('测试'),notes:'讲稿',canvas:canvasOf({mode:'free',
 const diagram=()=>({...blank('图解'),canvas:canvasOf({mode:'free',diagram:{kind:'steps',title:'图解',summary:'结论',nodes:[{id:'a',label:'一'},{id:'b',label:'二'}]}})})
 const get=(d,id,index=0)=>layout(d,index).items.find(i=>i.id===id)
 const dark={restyle:{pages:'all',palette:'cinematic-dark',preserveImages:true,preserveLayout:true}}
+const pass=(operation,pages=[1],extra={})=>({restyle:{operation,pages,...extra}})
+test('减轻与精简仅处理可识别的次要视觉元素，保留事实、手调位置和锁定',()=>{
+  const d=deck(free(),free()),before=structuredClone(d)
+  const q=run(d,pass('quieter')),s=run(d,pass('distill'))
+  assert.deepEqual(d,before)
+  for(const next of [q,s]){
+    assert.equal(next.pages[1],d.pages[1]);assert.equal(next.pages[0].notes,'讲稿')
+    assert.deepEqual(next.pages[0].canvas,d.pages[0].canvas)
+    assert.deepEqual(get(next,'text-canvas-title'),get(d,'text-canvas-title'))
+    assert.deepEqual(get(next,'rect-canvas-fixed'),get(d,'rect-canvas-fixed'))
+    assert.notEqual(get(next,'text-canvas-detail-0').color,'000000')
+    assert.equal(get(next,'rect-canvas-bar-0').color,'FFFF00')
+    assert.deepEqual(parseBackup(JSON.stringify(next)).pages[0].adjustments,next.pages[0].adjustments)
+  }
+  assert.notEqual(get(q,'text-canvas-detail-0').color,get(s,'text-canvas-detail-0').color)
+  assert.throws(()=>run(q,pass('quieter')),/没有可安全调整/)
+})
+test('轻量化保留次要文字色调，跳过锁定文字，仅回报实际改动页',()=>{
+  const page=free(),fixed=free(),id='text-canvas-detail-0'
+  page.adjustments[id]={color:'003370'}
+  fixed.canvas.items.find(i=>i.id==='detail-0').locked=true
+  const d=deck(page,fixed,{...blank('要点'),body:'内容'})
+  const result=applyBatch(d,pass('quieter','all'),{scope:'all',numbers:[1,2,3]})
+  assert.deepEqual(result.standardized,[1,3])
+  const color=get(result.deck,id).color
+  assert.notEqual(color,'003370');assert.notEqual(color.slice(0,2),color.slice(4))
+  assert.equal(result.deck.pages[1],fixed)
+  assert.throws(()=>run(result.deck,pass('quieter','all')),/没有可安全调整/)
+})
+test('指定重点与深浅背景精修保留文字与几何，不改全局设计',()=>{
+  const page=free(),d=deck(page)
+  const id='text-canvas-from-0',next=run(d,pass('bolder',[1],{focus:id}))
+  assert.equal(get(next,id).bold,true)
+  assert.deepEqual(get(next,'text-canvas-to-0'),get(d,'text-canvas-to-0'))
+  for(const [background,color] of [['FFFFFF','EEEEEE'],['121212','222222']]){
+    const p=free();p.canvas.background=background;p.adjustments['text-canvas-title'].color=color
+    const result=run(deck(p),pass('polish','all'))
+    const title=get(result,'text-canvas-title')
+    assert.notEqual(title.color,color);assert.equal(title.x,112);assert.equal(title.value,'标题')
+    assert.equal(result.design,undefined)
+    assert.equal(layout(result,0).findings.some(f=>f.code==='LOW_CONTRAST'&&f.element===title.id),false)
+  }
+})
+test('设计操作限定明确目标页，拒绝越权、混合参数和未知重点',()=>{
+  const d=deck(free(),free())
+  for(const op of ['bolder','distill','quieter','polish'])assert.throws(()=>run(d,pass(op,[2]),{scope:'page',numbers:[1]}),e=>e.code==='SCOPE_DENIED')
+  for(const input of [{restyle:{operation:'polish'}},pass('unknown'),pass('quieter',[1],{palette:'paper-light'}),pass('bolder',[1],{focus:'missing'}),pass('bolder',[1,2],{focus:'title'}),pass('polish',[1],{focus:'title'})])assert.throws(()=>run(d,input))
+})
 test('全稿换色保留手调布局、锁定元素、模板、视频与图解源，支持后续覆盖',()=>{
   const original={...deck(free(),diagram(),{...blank('要点'),body:'内容'},{...blank('播放'),clip:'assets/clip.mp4'}),assets:{'assets/clip.mp4':{data:'data:video/mp4;base64,AAAA',ratio:1}}}
   const before=structuredClone(original),d=run(original,dark)
