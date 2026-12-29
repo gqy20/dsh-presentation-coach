@@ -8,6 +8,8 @@ import {Drawing} from './Preview'
 import {reviewPixels,visualReview,type VisualIssue} from './visual-review'
 import {storyAudit} from './story-audit'
 import type {rehearsalAudit} from './rehearsal-audit'
+import {defaultViewing,viewingReview,type Viewing} from './viewing'
+import {Projection,ViewMode,ViewOptions,ViewRisks} from './ViewingControls'
 
 const filters=['全部','节奏对照','有提示','讲述主线'] as const
 type Trial=ReturnType<typeof rehearsalAudit>
@@ -73,7 +75,8 @@ function summarize(issues:VisualIssue[],ignored:Set<string>){
   }
   return {groups:[...groups.values()].sort((a,b)=>Number(b.issue.level==='warning')-Number(a.issue.level==='warning')||b.numbers.size-a.numbers.size),notes,rhythm}
 }
-const Thumbnail=memo(function Thumbnail({sheet}:{sheet?:Sheet}){
+const Thumbnail=memo(function Thumbnail({sheet,view,large=false}:{sheet?:Sheet;view:Viewing;large?:boolean}){
+  if(sheet&&view.mode!=='original')return <span className="gallery-slide"><Projection sheet={sheet} view={view} large={large}/></span>
   return <span className="gallery-slide" aria-hidden="true">{sheet&&<svg className="draft-canvas" viewBox="0 0 1280 720"><Drawing items={sheet.items}/></svg>}</span>
 })
 
@@ -84,6 +87,9 @@ export function SlideGallery({deck,active,close,go,openView,trial}:{deck:Deck;ac
   const [report,setReport]=useState<Report>()
   const current=report?.deck===deck?report:undefined
   const [columns,resize]=useState(savedColumns)
+  const [view,setView]=useState(defaultViewing)
+  const projecting=view.mode!=='original'
+  const reports=useMemo(()=>projecting?current?.sheets.map(sheet=>viewingReview(sheet,view)):undefined,[current,view,projecting])
   const [group,focusGroup]=useState('')
   const [ignored,updateIgnored]=useState(()=>ignoredByDeck.get(deck)??new Set<string>())
   const {groups,notes,rhythm}=useMemo(()=>summarize(current?.issues??[],ignored),[current,ignored])
@@ -157,11 +163,13 @@ export function SlideGallery({deck,active,close,go,openView,trial}:{deck:Deck;ac
       })}
       {!ready&&!current?.error&&<small role="status">正在检查 {completed} / {deck.pages.length} 页</small>}
       {!story&&!!ignored.size&&<button onClick={()=>ignore(new Set())}>恢复已忽略 ({ignored.size})</button>}
+      {!story&&<ViewMode view={view} change={setView}/>}
       {!story&&<label className="gallery-columns">每行 {columns} 张<input type="range" min="2" max="6" value={columns} aria-label="每行缩略图数量" onChange={e=>{
         resize(e.target.valueAsNumber)
         try{localStorage.setItem(preference,e.target.value)}catch{/* Keep the in-memory setting. */}
       }}/></label>}
     </div>
+    {!story&&<ViewOptions view={view} change={setView}/>}
     {current?.error&&<p role="alert">{current.error}</p>}
     {pages&&<div className="gallery-issues" aria-label="视觉提示">
       {groups.map(({key,issue,numbers})=>{
@@ -182,24 +190,27 @@ export function SlideGallery({deck,active,close,go,openView,trial}:{deck:Deck;ac
         if(pages&&!pages.has(n))return null
         const messages=notes.get(n)
         return <div key={page.id} className="gallery-tile"><button type="button" aria-current={active===n?'page':undefined} data-number={n} onClick={()=>go(page.id)}>
-          <Thumbnail sheet={visible.has(n)?current?.sheets[index]:undefined}/>
+          <Thumbnail sheet={visible.has(n)?current?.sheets[index]:undefined} view={view}/>
           <span className="gallery-label"><b>第 {n} 页{page.hidden?' · 隐藏':''}</b><span title={page.title}>{page.title}</span>
             {messages&&<em role="img" aria-label={`${messages.size} 条提示`} title={[...messages].join('\n')}><Icon name="warning"/></em>}</span>
+          <ViewRisks report={reports?.[index]}/>
         </button>
         <button className="gallery-expand" aria-label={`放大第 ${n} 页`} title="放大查看" disabled={!current?.sheets[index]} onClick={()=>setZoom(n)}><Icon name="expand"/></button></div>
       })}
     </div>}
-    <dialog ref={large} aria-label="单页对照" className="gallery-large" onCancel={e=>e.stopPropagation()} onClose={()=>setZoom(0)} onKeyDown={e=>{
+    <dialog ref={large} aria-label="单页对照" data-simulation={projecting} className="gallery-large" onCancel={e=>e.stopPropagation()} onClose={()=>setZoom(0)} onKeyDown={e=>{
+      if(e.target instanceof HTMLInputElement||e.target instanceof HTMLSelectElement)return
       if(e.key==='ArrowLeft'&&at>0)setZoom(sequence[at-1])
       if(e.key==='ArrowRight'&&current?.sheets[sequence[at+1]-1])setZoom(sequence[at+1])
     }}>
-      {zoom>0&&<><Thumbnail sheet={current?.sheets[zoom-1]}/><div className="batch-row">
+      {zoom>0&&<><Thumbnail key={zoom} sheet={current?.sheets[zoom-1]} view={view} large/><div className="batch-row">
         <button aria-label="上一页" disabled={at<=0} onClick={()=>setZoom(sequence[at-1])}><Icon name="left"/></button>
         <span aria-live="polite">第 {zoom} 页</span>
         <button aria-label="下一页" disabled={at===sequence.length-1||!current?.sheets[sequence[at+1]-1]} onClick={()=>setZoom(sequence[at+1])}><Icon name="right"/></button>
+        <ViewMode view={view} change={setView}/>
         <button onClick={()=>go(deck.pages[zoom-1].id)}>编辑此页</button>
         <button title="返回缩略图 (Esc)" aria-label="返回缩略图" onClick={()=>large.current?.close()}><Icon name="shrink"/></button>
-      </div></>}
+      </div><ViewOptions view={view} change={setView}/><ViewRisks large report={reports?.[zoom-1]}/></>}
     </dialog>
   </dialog>
 }

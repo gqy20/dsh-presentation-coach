@@ -11,7 +11,8 @@ import {createProject,getProject} from './src/studio/library'
 const heading=i=>['桥断了，药为什么还能送到？','商队如何发现道路中断','改道会增加多少时间','药店什么时候需要补货','备用测算','谁能把消息带回村庄','村民根据库存调整采购','三条路线的到货时间','两次改道后的库存变化','回到最初的问题'][i]??'对照页 '+(i+1)
 const pages=Array.from({length:100},(_,i)=>({...blank(heading(i)),body:'正文',hidden:i===4,canvas:{mode:'free',background:i<3?'0C2022':'FCFBF1',items:[
   {kind:'text',id:'title',role:'title',x:64,y:40,w:1152,h:65,text:heading(i),size:52,font:'Songti SC',color:i<3?'FCFBF1':'0C2022'},
-  {kind:'text',id:'body',role:'body',x:64,y:i<3?208:i%2?220:480,w:1152,h:60,text:'世界状态更新',size:30,color:i<3?'FCFBF1':'0C2022'}
+  {kind:'text',id:'body',role:'body',x:64,y:i<3?208:i%2?220:480,w:1152,h:60,text:i<3?'检查库存与通行权限':'世界状态更新',size:i<3?21:30,color:i<3?'FCFBF1':'0C2022'},
+  ...(i<3?[{kind:'rect',id:'edge',x:64,y:280,w:550,h:1,color:'FF946B',arrow:'right'}]:[])
 ]}}))
 async function mount(){
   const project=await createProject({name:'全稿对照测试',theme:'jade',pages},'模拟试讲前')
@@ -76,10 +77,48 @@ try{
   await dialog.getByLabel('放大第 1 页').click()
   const zoom=dialog.getByRole('dialog',{name:'单页对照'})
   await zoom.locator('svg.draft-canvas').waitFor()
+  const mode=zoom.getByLabel('观看环境',{exact:true}),canvas=zoom.locator('canvas')
+  await mode.selectOption('far')
+  await zoom.locator('.view-report>span').filter({hasText:/检查库存与通行权限.*18.7 角分/}).waitFor()
+  await zoom.locator('.view-report>span').filter({hasText:/最细线宽 1 px/}).waitFor()
+  const ratio=()=>canvas.evaluate(el=>el.getBoundingClientRect().width/el.parentElement.getBoundingClientRect().width)
+  assert.ok(await ratio()>.5&&await ratio()<.53)
+  const meters=zoom.getByLabel('后排距离（米）')
+  await meters.fill('4');await meters.press('Enter')
+  assert.ok(await ratio()>.99)
+  await zoom.getByText('未检出小字或细线',{exact:false}).waitFor()
+  await meters.fill('0');await meters.press('Enter');assert.ok(await meters.evaluate(el=>!el.validity.valid))
+  await meters.blur();assert.equal(await meters.inputValue(),'4')
+  await meters.fill('8');await meters.press('Enter')
+  const size=zoom.getByLabel('幕布对角线（英寸）')
+  await size.fill('100');await size.press('Enter')
+  assert.ok(await ratio()<.45)
+  await zoom.getByLabel('投影分辨率').selectOption('960')
+  assert.equal(await canvas.getAttribute('width'),'960')
+  for(const [value,effect] of [['room','contrast'],['gray','grayscale'],['bright','brightness'],['far','contrast']]){
+    await mode.selectOption(value)
+    assert.ok(await canvas.evaluate((el,s)=>getComputedStyle(el).filter.includes(s),effect))
+  }
+  await p.waitForFunction(()=>document.querySelector('.gallery-large canvas').getContext('2d').getImageData(0,0,1,1).data[3]===255)
+  for(const width of [1160,360]){
+    await p.setViewportSize({width,height:780})
+    assert.ok(await zoom.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.scrollHeight<=el.clientHeight+1))
+    if(process.env.COACH_SCREENSHOTS)await zoom.screenshot({path:'.build-tmp/projection-'+width+'.png'})
+  }
+  await p.setViewportSize({width:1160,height:780})
+  await zoom.getByRole('button',{name:'下一页'}).focus()
   await p.keyboard.press('ArrowRight')
   await zoom.getByText('第 2 页').waitFor()
   await p.keyboard.press('Escape')
   await zoom.waitFor({state:'hidden'})
+  const galleryMode=dialog.getByRole('group',{name:'筛选页面'}).getByLabel('观看环境',{exact:true})
+  assert.equal(await galleryMode.inputValue(),'far')
+  assert.ok(await list.locator('canvas').count()<24)
+  await list.first().getByText(/小字 1 处.*细线 1 处/).waitFor()
+  if(process.env.COACH_SCREENSHOTS)await dialog.screenshot({path:'.build-tmp/projection-gallery.png'})
+  await galleryMode.selectOption('original')
+  assert.equal(await list.locator('canvas').count(),0)
+  assert.ok(await p.evaluate(()=>window.unchanged()))
   await dialog.getByRole('button',{name:/节奏对照/}).click()
   assert.equal(await list.count(),3)
   await dialog.getByText(/相似构图/).waitFor()
