@@ -1,0 +1,34 @@
+@scope ([data-presentation-coach] .draft-studio) {
+  .draft-batch.design-choices {width:min(1400px,calc(100vw - 24px));max-height:94dvh;padding:16px;border:0;overscroll-behavior:contain}
+  .design-choices header button {border:0}
+  .design-choices header button.choice-zoom {margin-left:auto}
+  .design-choices header button:last-child {margin-left:0;font-size:13px}
+  .design-choices .choice-strip {display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column;gap:14px}
+  .choice-strip button {flex-direction:column;justify-content:start;background:transparent;border:0;padding:0;gap:8px}
+  .choice-strip button:is(:hover,[aria-pressed=true]) {background:transparent}
+  .design-choices img {width:100%;display:block;aspect-ratio:16/9;object-fit:contain;outline:1px solid var(--stroke);outline-offset:-1px}
+  .choice-strip button[aria-pressed=true] img {outline:2px solid var(--focus);outline-offset:2px}
+  .choice-strip button:focus-visible {outline-offset:5px}
+  .choice-strip button>span {max-width:100%;overflow:hidden;text-overflow:ellipsis;line-height:24px}
+  .choice-strip b {margin-right:6px}
+  .choice-strip button[aria-pressed=true] span {font-weight:600;color:var(--focus)}
+  .choice-detail {display:none;text-align:center;font-size:13px;overflow-wrap:anywhere}
+  .choice-detail img {margin:0 auto 8px;width:min(100%,1024px,max(280px,calc((94dvh - 212px)*16/9)))}
+  .design-choices small {font-size:13px;color:var(--subtle)}
+  .design-choices button.choice-preview {margin-left:auto;background:var(--ink);color:white;border:0;padding-inline:14px}
+  .design-choices button.choice-preview:hover {background:var(--focus);color:white}
+  .design-choices[data-large=true] .choice-detail {display:block}
+  .design-choices[data-large=true] .choice-strip img {display:none}
+  .design-choices[data-large=true] .choice-strip button[aria-pressed=true] {background:var(--wash)}
+  @media (max-width:760px) {
+    .draft-batch.design-choices {padding:12px}
+    .design-choices header button:last-child {margin-left:auto}
+    .design-choices .choice-strip {gap:6px}
+    .choice-strip button[aria-pressed=true] {background:var(--wash)}
+    .choice-strip img,.design-choices .choice-zoom,.choice-strip span span {display:none}
+    .choice-strip b {margin:0}
+    .choice-strip b::before {content:'方案 '}
+    .choice-strip button:focus-visible {outline-offset:1px}
+    .choice-detail {display:block}
+  }
+}
