@@ -25,7 +25,11 @@ test('内置试讲读取六类原生图表的缓存，保留顺序和原数值',
   for(const type of ['bar','column','stacked','line','pie','donut']){
     const deck=sample('chart')
     deck.pages[0].chart={type}
-    const shape=(await open(await renderPptx(deck))).find(n=>n.chart)
+    const output=await renderPptx(deck)
+    const zip=await JSZip.loadAsync(output)
+    const book=await JSZip.loadAsync(await zip.file(/\.xlsx$/)[0].async('uint8array'))
+    assert.match(await book.file('xl/tables/table1.xml').async('string'),/\bref="A1:B3"/)
+    const shape=(await open(output)).find(n=>n.chart)
     assert.equal(shape?.chart.chartType,type)
     assert.deepEqual(shape.chart.labels,['华东','华南'])
     assert.deepEqual(shape.chart.series[0].values,[40,60])
