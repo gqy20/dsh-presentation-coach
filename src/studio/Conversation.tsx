@@ -63,7 +63,10 @@ export function Hint({sessionId}:{sessionId:string}){
 // Serialize both focus and clear, including across unmount/remount of a session tab.
 const pending=new Map<string,Promise<unknown>>()
 function send(id:string,payload:object){
-  const start=()=>api('studio-focus',payload)
+  // A save can finish on the separate result channel while the suspend reply
+  // never arrives. Don't strand the new snapshot (or an explicit unlink)
+  // behind that reply. Only this one-way notice has no command to consume.
+  const start=()=>api('studio-focus',payload,'suspend' in payload?AbortSignal.timeout(1500):undefined)
   const prior=pending.get(id)
   const task=prior?prior.then(start,start):start()
   pending.set(id,task)

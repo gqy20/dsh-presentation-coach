@@ -175,6 +175,20 @@ test('同一任务保存后立即核对新版并继续编辑，同一任务标�
   assert.equal((await call('context',ref)).page.title,'第三版')
   assert.notEqual(await send(),ref)
 })
+test('整稿保存后暂时挂起不丢回执，慢恢复时只读新版，解绑时停止等待',async()=>{
+  const f=await duringSave('all');await f.finish()
+  const paused=await f.call('status')
+  assert.equal(paused.state,'sync_pending');assert.equal(paused.lastResult,'saved');assert.equal(paused.ref,undefined)
+  const read=f.call('read',f.old,[1])
+  const timer=setTimeout(()=>f.resume({snapshots:[{...f.target.snapshots[0],title:'新版'}]}),2200)
+  try{assert.equal((await read)[0].title,'新版')}finally{clearTimeout(timer)}
+  assert.equal(f.take(),undefined)
+  const g=await duringSave('all');await g.finish()
+  const interrupted=g.call('read',g.old,[1]);g.bridge.focus({...g.base,clear:true})
+  await assert.rejects(interrupted,/REF_REVOKED/)
+  assert.equal(g.resume().linked,false)
+  assert.equal((await g.call('status')).ref,undefined)
+})
 test('相同字段拒绝覆盖，独立变更沿用最新稿件，重读后允许编辑',async()=>{
   const {focus,target,call,send,take,ack}=setup();focus();const ref=await send();await call('read',ref,[1])
   focus({...target,revision:'v2',page:{...target.page,notes:'手改'}})

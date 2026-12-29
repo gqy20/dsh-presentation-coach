@@ -430,7 +430,7 @@ export class SlideBridge {
         }
         const waiting=this.launchTurns.get(session)?.waiting??(live?.suspended&&current?.[1].submitted?current[1]:undefined)
         if(waiting&&live&&waiting.grantId===live.grantId&&this.owner(session)===exec.agent)
-          return JSON.stringify({linked,state:waiting.result==='saved'?'sync_pending':'saving',next:'等待右栏同步后再用 status 获取新引用，勿重放上一批'})
+          return JSON.stringify({linked,state:waiting.result==='saved'?'sync_pending':'saving',lastResult:waiting.result,next:'等待右栏同步后再用 status 获取新引用，勿重放上一批'})
         return JSON.stringify({linked,next:live?.suspended?'面板暂时挂起，恢复后用 status 继续':linked?'当前操作未绑定此项目，请在当前对话发起编辑':'请在右栏选择项目并关联对话'})
       }
       if(action==='projects'||action==='examples'||action==='openProject'||action==='duplicate'){
@@ -496,11 +496,15 @@ export class SlideBridge {
       const liveFocus=()=>this.active.get(t.sessionId)
       // A receipt can beat React's new snapshot. Never inspect or replay on the old one.
       if(liveFocus()?.suspended||t.result==='saved'){
-        for(let i=0;i<40&&this.resolve(session,ref)===t&&(liveFocus()?.suspended||t.result==='saved'&&liveFocus()?.target.revision===t.target.revision);i++)
+        // A suspended focus request can take 1.5 s to time out before the
+        // panel posts the new snapshot. Allow one heartbeat after that.
+        const attempts=t.result==='saved'?80:40
+        for(let i=0;i<attempts&&this.resolve(session,ref)===t&&(liveFocus()?.suspended||t.result==='saved'&&liveFocus()?.target.revision===t.target.revision);i++)
           await delay(50,undefined,{signal:exec.signal})
         if(this.resolve(session,ref)!==t)throw this.invalid(session,ref)
       }
       const live=liveFocus()!
+      if(live.suspended&&t.result==='saved')throw new CoachError('SYNC_PENDING','上一批已保存，右栏暂时挂起。恢复后用 status 核对新版，勿重放上一批',{next:'check_status'})
       if(live.suspended)throw new CoachError('PANEL_OFFLINE',reasons.PANEL_OFFLINE,{next:'check_status'})
       const writing=['batch','edit','propose'].includes(action)
       if(writing&&(live.target.readOnly||t.target.readOnly))throw new CoachError('SCOPE_DENIED','当前仅查看，不能修改演示稿',{next:'stop'})

@@ -31,11 +31,13 @@ try{
   page.setDefaultTimeout(4000)
   const errors=[],commands=[]
   page.on('pageerror',error=>errors.push(error.message))
-  let response='ok'
+  let response='ok',stallSuspend=false
   await page.route('**/*',route=>{
     if(route.request().isNavigationRequest())return route.fulfill({contentType:'text/html',body:'<div data-presentation-coach><div class="draft-studio"></div></div>'})
     if(!route.request().url().endsWith('/studio-focus'))return route.abort()
     const command=route.request().postDataJSON();commands.push(command)
+    // The host has already paused the old snapshot. Its HTTP response is lost.
+    if(stallSuspend&&command.suspend){stallSuspend=false;return}
     const reason=response
     response='ok'
     return route.fulfill({json:reason==='ok'?{linked:true}:{linked:false,reason}})
@@ -95,6 +97,16 @@ try{
   await page.locator('.draft-binding[data-link-state=idle]').waitFor()
   await page.evaluate(()=>window.draw(false));await active()
   assert.ok(commands.some(c=>c.suspend&&c.token===token))
+  stallSuspend=true
+  const paused=page.waitForRequest(r=>r.url().endsWith('/studio-focus')&&r.postDataJSON()?.suspend)
+  await page.evaluate(()=>window.draw(true));await paused
+  const restored=page.waitForRequest(r=>r.url().endsWith('/studio-focus')&&r.postDataJSON()?.target)
+  await page.evaluate(()=>window.draw(false))
+  const resume=(await restored).postDataJSON()
+  assert.equal(resume.token,token);assert.equal(resume.resume,true)
+  assert.equal(resume.target.readOnly,true)
+  assert.deepEqual(resume.target.snapshots.map(s=>s.number),[2,3])
+  await active()
   assert.ok(!commands.some(c=>c.clear))
   await load();await active()
   assert.equal(last().resume,true)
