@@ -9,7 +9,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { convertSlides } from './powerpoint'
-import {checkPowerPoint} from './powerpoint-check'
+import {checkKeynote,checkPowerPoint} from './powerpoint-check'
 import { questionLimit } from './definitions'
 import WebSocket from 'ws'
 import { evaluate, validateSources } from './evidence'
@@ -394,14 +394,15 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
         json(result)
         return
       }
-      if(op==='verify-powerpoint'){
-        if(peer?.principal?.kind!=='owner'||req.headers['x-coach-static-check']!=='powerpoint'||
+      if(op==='verify-powerpoint'||op==='verify-keynote'){
+        const keynote=op==='verify-keynote'
+        if(peer?.principal?.kind!=='owner'||req.headers['x-coach-static-check']!==(keynote?'keynote':'powerpoint')||
           !['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket?.remoteAddress??'')){
-          json({error:'请由本机所有者从导出窗口选择 PowerPoint 静态检查'},403);return
+          json({error:`请由本机所有者从导出窗口选择 ${keynote?'Keynote':'PowerPoint'} 静态检查`},403);return
         }
         const bytes=await body(req,256*1024*1024)
         if(res.destroyed)return
-        const {pdf,platform,media}=await checkPowerPoint(bytes)
+        const {pdf,platform,media}=await (keynote?checkKeynote:checkPowerPoint)(bytes)
         if(res.destroyed)return
         res.writeHead(200,{'content-type':'application/pdf','cache-control':'no-store','x-coach-request-id':requestId,
           'x-coach-platform':platform,'x-coach-media':encodeURIComponent(JSON.stringify(media))})

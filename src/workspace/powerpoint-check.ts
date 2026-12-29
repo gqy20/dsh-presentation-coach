@@ -113,6 +113,31 @@ const mac=`on run argv
     end timeout
   end tell
 end run`
+const keynote=`on run argv
+  set src to (POSIX file (item 1 of argv)) as alias
+  set dst to POSIX file (item 2 of argv)
+  set importedDoc to missing value
+  set phase to "open"
+  tell application id "com.apple.Keynote"
+    with timeout of 100 seconds
+      try
+        set importedDoc to open src
+        if importedDoc is missing value then error number -1728
+        set phase to "save"
+        export importedDoc to dst as PDF with properties {export style:IndividualSlides, all stages:false, skipped slides:false, borders:false, slide numbers:false, date:false, include comments:false, PDF image quality:Best}
+        set phase to "close"
+        close importedDoc saving no
+      on error msg number n
+        if importedDoc is not missing value then
+          try
+            close importedDoc saving no
+          end try
+        end if
+        error ("coach-" & phase & " " & (n as text)) number n
+      end try
+    end timeout
+  end tell
+end run`
 const windows=`$ErrorActionPreference = 'Stop'
 $app = New-Object -ComObject PowerPoint.Application
 $doc = $null
@@ -128,15 +153,15 @@ try {
   [void][Runtime.InteropServices.Marshal]::ReleaseComObject($app)
 }`
 const run=promisify(execFile)
-function macFailure(error:unknown){
+function macFailure(error:unknown,engine:string){
   const stderr=String((error as {stderr?:string})?.stderr??'')
   const code=stderr.match(/\((-\d+)\)\s*$/)?.[1]
-  if(code==='-1743')return 'macOS 未授权自动化，请在系统设置 → 隐私与安全性 → 自动化中检查对 Microsoft PowerPoint 的控制权限'
-  if(code==='-1712')return 'PowerPoint 响应超时，请检查是否有首次启动、登录或文件访问提示'
-  if(code==='-128')return '已取消 PowerPoint 核对'
+  if(code==='-1743')return `macOS 未授权自动化，请在系统设置 → 隐私与安全性 → 自动化中检查对 ${engine} 的控制权限`
+  if(code==='-1712')return `${engine} 响应超时，请检查是否有首次启动、登录或文件访问提示`
+  if(code==='-128')return `已取消 ${engine} 核对`
   const phase=stderr.match(/coach-(open|locate|save|close) /)?.[1]
   const step=phase==='open'?'打开测试副本':phase==='locate'?'定位已打开的副本':phase==='save'?'生成 PDF':phase==='close'?'关闭测试副本':'转换测试副本'
-  return `PowerPoint 未能${step}${code?`（${code}）`:''}。请检查桌面版是否已完成首次启动、是否有待处理的提示，以及文件访问权限。`
+  return `${engine} 未能${step}${code?`（${code}）`:''}。请检查桌面版是否已完成首次启动、是否有待处理的提示，以及文件访问权限。`
 }
 async function convert(source:string,dest:string,platform:'darwin'|'win32'){
   const options={timeout:120000,windowsHide:true,maxBuffer:65536}
@@ -145,9 +170,15 @@ async function convert(source:string,dest:string,platform:'darwin'|'win32'){
     ['-NoProfile','-NonInteractive','-STA','-Command',windows],{...options,env:{...process.env,COACH_COPY:source,COACH_PDF:dest}})
 }
 let checking=false
-export async function checkPowerPoint(bytes:Buffer,platform=process.platform,render=convert){
+export function checkKeynote(bytes:Buffer,platform=process.platform,render=async(source:string,dest:string)=>{
+  await run('/usr/bin/osascript',['-e',keynote,source,dest],{timeout:120000,maxBuffer:65536})
+}){
+  if(platform!=='darwin')throw Error('Keynote 核对仅支持 macOS')
+  return checkPowerPoint(bytes,platform,render,'Keynote')
+}
+export async function checkPowerPoint(bytes:Buffer,platform=process.platform,render=convert,engine='PowerPoint'){
   if(platform!=='darwin'&&platform!=='win32')throw Error('本机 PowerPoint 静态检查仅支持 macOS 和 Windows')
-  if(checking)throw Error('另一份 PowerPoint 静态检查正在进行中')
+  if(checking)throw Error('另一份静态检查正在进行中')
   checking=true
   try{
     const media=await inspectPptx(bytes)
@@ -156,17 +187,17 @@ export async function checkPowerPoint(bytes:Buffer,platform=process.platform,ren
       const source=join(directory,randomUUID()+'.pptx'),dest=join(directory,'render.pdf')
       await writeFile(source,bytes,{mode:0o600,flag:'wx'})
       try{await render(source,dest,platform)}catch(error){
-        if((error as {killed?:boolean})?.killed)throw Error('PowerPoint 检查超时，请核对是否有等待响应的窗口')
-        if(platform==='darwin')throw Error(macFailure(error))
+        if((error as {killed?:boolean})?.killed)throw Error(`${engine} 检查超时，请核对是否有等待响应的窗口`)
+        if(platform==='darwin')throw Error(macFailure(error,engine))
         throw Error('PowerPoint 未能转换临时副本，请检查桌面版安装、自动化授权和文件访问权限')
       }
       const stat=await lstat(dest).catch(()=>null)
-      if(!stat?.isFile()||stat.size>256*mb)throw Error('PowerPoint 未返回可读取的 PDF 或文件超过 256 MB')
+      if(!stat?.isFile()||stat.size>256*mb)throw Error(`${engine} 未返回可读取的 PDF 或文件超过 256 MB`)
       const pdf=await readFile(dest)
-      if(pdf.toString('ascii',0,5)!=='%PDF-'||!pdf.subarray(-1024).includes('%%EOF'))throw Error('PowerPoint 未生成完整 PDF')
+      if(pdf.toString('ascii',0,5)!=='%PDF-'||!pdf.subarray(-1024).includes('%%EOF'))throw Error(`${engine} 未生成完整 PDF`)
       return {pdf,media,platform}
     }finally{
-      await rm(directory,{recursive:true,force:true,maxRetries:3,retryDelay:200}).catch(()=>{throw Error('未能清理 PowerPoint 检查副本，请关闭临时演示文稿并检查系统临时目录')})
+      await rm(directory,{recursive:true,force:true,maxRetries:3,retryDelay:200}).catch(()=>{throw Error(`未能清理 ${engine} 检查副本，请关闭临时演示文稿并检查系统临时目录`)})
     }
   }finally{checking=false}
 }

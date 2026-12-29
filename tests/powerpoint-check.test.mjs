@@ -9,7 +9,7 @@ import {renderPptx} from '../workspace-assets/studio.js'
 
 const result=await build({stdin:{resolveDir:process.cwd(),contents:`export * from './src/workspace/powerpoint-check';export * from './src/studio/powerpoint-check'`},
   bundle:true,format:'esm',platform:'node',write:false,banner:{js:`import {createRequire} from 'node:module';const require=createRequire(${JSON.stringify(import.meta.url)});`}})
-const {inspectPptx,checkPowerPoint,verifyPowerPoint}=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].contents).toString('base64'))
+const {inspectPptx,checkPowerPoint,checkKeynote,verifyPowerPoint}=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].contents).toString('base64'))
 const p=new PptxGenJS()
 for(const type of ['video','audio']){
   const s=p.addSlide(),extn=type==='video'?'mp4':'mp3'
@@ -20,6 +20,15 @@ p.addSlide().addChart('bar',[{name:'测试',labels:['选项'],values:[1]}])
 const bytes=Buffer.from(await p.write({outputType:'arraybuffer',compression:true}))
 const pdf=Buffer.from('%PDF-1.7\n%%EOF')
 const media={videos:1,audios:1,issues:[]}
+test('Keynote 仅处理 Mac 临时副本，取消与授权错误均不切换引擎',async()=>{
+  let folder
+  assert.throws(()=>checkKeynote(bytes,'win32'),/macOS/)
+  const result=await checkKeynote(bytes,'darwin',async(src,dst)=>{
+    folder=dirname(src);assert.deepEqual(await readFile(src),bytes);await writeFile(dst,pdf)
+  })
+  assert.deepEqual(result.pdf,pdf);await assert.rejects(access(folder),{code:'ENOENT'})
+  for(const code of [-1743,-128,-1712])await assert.rejects(checkKeynote(bytes,'darwin',async()=>{throw {stderr:`(${code})`}}),/Keynote/)
+})
 test('插件导出区分 MP3 与 MP4，隐藏页和中文讲稿保持独立',async()=>{
   const pages=['test.mp3','test.mp4'].map((clip,i)=>({id:'p'+i,title:'中文测试',notes:'私有讲稿',clip,hidden:i===1}))
   const assets={'test.mp3':{data:'data:audio/mpeg;base64,AABBCCDD'},'test.mp4':{data:'data:video/mp4;base64,AABBCCDD'}}

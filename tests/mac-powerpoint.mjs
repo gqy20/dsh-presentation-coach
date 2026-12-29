@@ -1,4 +1,4 @@
-// Run after pnpm run build:client. Only --native calls desktop PowerPoint.
+// Run after pnpm run build:client. --native uses PowerPoint, --keynote uses Keynote.
 import {execFileSync} from 'node:child_process'
 import {createRequire} from 'node:module'
 import {mkdir,mkdtemp,writeFile} from 'node:fs/promises'
@@ -13,7 +13,7 @@ await mkdir('.build-tmp',{recursive:true})
 const dir=await mkdtemp('.build-tmp/Mac 兼容性-')
 const bundle=await build({stdin:{resolveDir:process.cwd(),contents:`export * from './src/workspace/powerpoint-check';export {fromCourse} from './src/studio/model'`},bundle:true,write:false,platform:'node',format:'cjs'})
 await writeFile(join(dir,'check.cjs'),bundle.outputFiles[0].contents)
-const {fromCourse,inspectPptx,checkPowerPoint}=createRequire(import.meta.url)('../'+dir+'/check.cjs')
+const {fromCourse,inspectPptx,checkPowerPoint,checkKeynote}=createRequire(import.meta.url)('../'+dir+'/check.cjs')
 const deck=fromCourse('<!-- L2-P04 S0 reference | 1min | 来源: 测试 -->\n## 1.1 中文图表 Chart 42\n<!-- _class: chart -->\n|地区|人数|\n|---|---|\n|华东|40|\n|华南|60|','')
 deck.pages[0].chart={type:'column'}
 deck.pages[0].notes='PRIVATE-NOTES-42'
@@ -34,13 +34,14 @@ for(const ext of ['mp4','mp3']){
 assert.deepEqual(await inspectPptx(bytes),{videos:1,audios:1,issues:[]})
 await writeFile(join(dir,'中文 样稿.pptx'),bytes)
 console.log(dir,'PPTX verified',bytes.length)
-if(process.argv.includes('--native')){
-  const {pdf}=await checkPowerPoint(bytes)
+const keynote=process.argv.includes('--keynote')
+if(keynote||process.argv.includes('--native')){
+  const {pdf}=await (keynote?checkKeynote:checkPowerPoint)(bytes)
   const path=join(dir,'转换 结果.pdf')
   await writeFile(path,pdf)
   execFileSync('swift',['-',path],{stdio:['pipe','inherit','inherit'],input:`import PDFKit
 let d = PDFDocument(url:URL(fileURLWithPath:CommandLine.arguments[1]))!
-precondition([3,4].contains(d.pageCount))
+precondition(${keynote?'d.pageCount == 3':'[3,4].contains(d.pageCount)'})
 for i in 0..<d.pageCount {
  let p = d.page(at:i)!, box = p.bounds(for:.mediaBox)
  precondition(abs(box.width/box.height-16.0/9.0)<0.01)

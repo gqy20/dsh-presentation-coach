@@ -25,11 +25,19 @@ try{
   p.setDefaultTimeout(8000)
   p.on('pageerror',e=>{errors.push(e.message);console.error(e.message.slice(0,150))})
   p.on('download',d=>downloads.push(d))
-  let native=0
+  let native=0,keynote=0
   await p.route('**/*',async r=>{
     const name=new URL(r.request().url()).pathname.split('/').pop()
     if(!name)return r.fulfill({contentType:'text/html',body:'<!doctype html><body style="margin:0"><div data-presentation-coach><div class="draft-studio"></div></div>'})
     if(['pdf-export.js','studio.js','worker.mjs','pdf.js','math.js'].includes(name))return r.fulfill({contentType:'application/javascript',path:'workspace-assets/'+name})
+    if(name==='capabilities')return r.fulfill({json:{platform:'darwin'}})
+    if(name==='verify-keynote'){
+      keynote++
+      assert.equal(r.request().headers()['x-coach-static-check'],'keynote')
+      assert.equal(r.request().postDataBuffer().subarray(0,2).toString(),'PK')
+      return r.fulfill({contentType:'application/pdf',body:readFileSync(await downloads[0].path()),
+        headers:{'x-coach-platform':'darwin','x-coach-media':encodeURIComponent(JSON.stringify({videos:0,audios:0,issues:[]}))}})
+    }
     if(name==='verify-powerpoint'){
       native++
       if(native===2)return r.fulfill({contentType:'application/pdf',body:readFileSync(await downloads[0].path()),
@@ -71,6 +79,24 @@ try{
   await p.keyboard.press('Escape')
   await p.getByRole('dialog',{name:'导出画面对照'}).waitFor({state:'detached'})
   assert.equal(native,2)
+  for(const manual of [false,true]){
+    await click('导出');await click('导出并核对排版')
+    if(manual){
+      await modal.locator('summary').click()
+      const input=modal.locator('input[type=file]')
+      await input.setInputFiles({name:'坏文件.pdf',mimeType:'application/pdf',buffer:Buffer.from('bad')})
+      await modal.getByRole('alert').filter({hasText:'256 MB'}).waitFor()
+      await input.setInputFiles({name:'手工.pdf',mimeType:'application/pdf',buffer:readFileSync(await downloads[0].path())})
+    }else{
+      await click('导出并用 Keynote 核对');await click('查看 Keynote 排版')
+    }
+    await p.getByText('Keynote 静态画面对照').waitFor()
+    await p.getByText(/已对照 1 页，跳过 1 张隐藏页/).waitFor()
+    await p.keyboard.press('Escape')
+    await p.getByRole('dialog',{name:'导出画面对照'}).waitFor({state:'detached'})
+    assert.equal(keynote,1);assert.equal(native,2)
+  }
+  assert.deepEqual(await p.evaluate(()=>window.saved()),before)
   assert.deepEqual(errors,[])
   console.log('编辑器导出文件与静态核对、隐藏页与讲稿隔离、PowerPoint 不可用保护通过')
 }finally{await browser.close()}
