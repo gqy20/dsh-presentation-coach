@@ -1,0 +1,31 @@
+@scope ([data-presentation-coach] .draft-studio) {
+  .draft-batch.reading-edition {width:min(1280px,calc(100vw - 24px));max-height:94dvh;border:0;padding:18px;overscroll-behavior:contain;container:reading / inline-size;font-size:14px;line-height:1.55}
+  .reading-edition header strong {font-size:16px}
+  .reading-edition header button:last-child {font-size:13px;border:0}
+  .reading-edition small {font-size:13px;color:var(--subtle);overflow-wrap:anywhere}
+  .reading-edition .read-work {display:grid;grid-template-columns:minmax(0,1fr) minmax(310px,34%);grid-auto-rows:max-content;gap:22px;min-height:0;overflow:auto;padding:2px}
+  .read-fields,.read-main {display:grid;align-content:start;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0}
+  .read-controls {max-height:64dvh;overflow:auto;padding:2px 5px 5px 2px}
+  .read-fields label {display:grid;grid-template-columns:minmax(0,1fr);gap:5px;font-weight:550}
+  .read-fields input,.read-fields textarea,.read-fields select {box-sizing:border-box;width:100%;height:auto;border:1px solid var(--stroke);border-radius:6px;font:inherit;font-weight:400;line-height:1.6;padding:7px 9px;color:var(--ink);background:white;resize:vertical;min-width:0}
+  .read-fields input::placeholder,.read-fields textarea::placeholder {color:var(--subtle);opacity:1}
+  .read-fields textarea[readonly] {background:var(--wash)}
+  .read-fields .batch-row:empty {display:none}
+  .read-images button {padding:3px 6px}
+  .read-images button[aria-pressed=true] {outline:2px solid var(--focus);outline-offset:-2px}
+  .read-images img {object-fit:contain;width:68px;height:46px;display:block}
+  .read-nav select {flex:1;min-width:0;text-overflow:ellipsis}
+  .read-paper {outline:1px solid var(--stroke);outline-offset:-1px;aspect-ratio:16/9;width:100%;overflow:hidden}
+  .read-paper svg.draft-canvas {display:block;width:100%;height:auto;border-radius:0}
+  .reading-edition .read-issue {color:#86500f}
+  .read-main .read-issue {margin-left:auto}
+  .read-actions select {margin-left:auto}
+  .read-actions .read-output {background:var(--ink);color:white;border:0;padding-inline:15px}
+  .read-actions .read-output:hover:not(:disabled) {background:var(--focus);color:white}
+  @container reading (max-width:760px) {
+    .reading-edition .read-work {grid-template-columns:minmax(0,1fr);gap:12px;min-height:130px}
+    .read-controls {overflow:visible;max-height:none;padding-right:2px}
+    .read-actions {justify-content:flex-end}
+    .read-actions select {margin-left:0}
+  }
+}
