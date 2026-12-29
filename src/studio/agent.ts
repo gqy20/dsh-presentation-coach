@@ -14,6 +14,7 @@ import {canRebase} from './studio-merge'
 import {consistencySpec} from './consistency-spec'
 import {categories} from './batch'
 import {operationLabels} from './design-operations'
+import {choicePage,type DesignChoice} from './design-comparison'
 import {elementFields,diagramFrames,supports} from './element-contract'
 import { batchMedia,fromWorkspace, type WorkspaceFiles } from './workspace-files'
 import {courseMetadata,type Course} from './course'
@@ -39,6 +40,7 @@ export type Suggestion=Pick<Selection,'project'|'revision'|'pageId'|'index'> & {
   cloud?:'status'|'check'|'sync'
   grid?:{numbers:number[];columns:number}
   review?:boolean
+  choices?:DesignChoice[]
   taskId?:string
   cursor:number; traceId?:string; media?:Record<string,string>; pages:Editable[]; reason:string; autoApply?:string
   auditFormat?:'pptx'|'pdf'|'both'; elementOffset?:number; auditPages?:number[]; previewPage?:number; compact?:boolean; format?:'pptx'|'pdf'|'both'; batch?:import('./batch').Batch; receipt?:string; access?:Access
@@ -107,7 +109,7 @@ function parsePayload(payload:string){
   try{return JSON.parse(payload)}catch{throw new CoachError('INVALID_JSON','请检查 payload 的 JSON 格式',{field:'payload'})}
 }
 const readable=[...editableKeys,'section','sectionName','source','hasPicture','course','clip','canvas']
-type Prepared={id:string;revision:string;scope:string;grantId:string;expires:number;batch:Batch;media?:Record<string,string>}
+type Prepared={id:string;revision:string;scope:string;grantId:string;expires:number;batch:Batch;media?:Record<string,string>;single?:number}
 // Ownership follows the actual turn object. A new turn, even in the same project, cannot replay it.
 const previews=new WeakMap<Turn,Prepared[]>()
 const changedPages=new WeakMap<Turn,{base:string;numbers:number[]}>()
@@ -408,7 +410,7 @@ export class SlideBridge {
       if(action==='capabilities')return JSON.stringify({actions,association:{resume:'status',continuousBatch:true,readOnly:true,taskUndo:true},environment:officeEnvironment(),readFields:readable,help:helpTopics,
         consistency:{categories,actions:['audit','preview','batch'],elementAlign:elementFields.align.values,elementFont:supports('text','font')},
         preview:{pages:['all','changed','number[]'],columns:[1,8],commit:true,review:true,help:'preview'},
-        batch:{restyle:true,restyleOperations:Object.keys(operationLabels),transform:true,sections:true,renumber:true},
+        batch:{restyle:true,restyleOperations:Object.keys(operationLabels),reference:['style','layout','both'],compare:[2,3],transform:true,sections:true,renumber:true},
         cloud:{scope:'all',payload:{action:['status','check','sync']},sync:'仅当前项目，需用户明确要求、直接保存授权和本轮读取'},
         elementStyles:{fields:elementFields,diagramFrames,unit:'px'},
         canvas:canvasCapabilities,maxPages:100,workspaceFiles:!!this.workspace,visionService:!!this.vision,exportFormats:['pptx','pdf','both'],exportScope:'all'})
@@ -650,6 +652,10 @@ export class SlideBridge {
           if(!Array.isArray(candidate.updates)||!candidate.updates.length||!candidate.updates.some(u=>u?.number===number))throw Error('预览 updates 须包含目标页')
         }
         if(Object.keys(candidate).length)validateBatch(candidate,access,target.total)
+        if(candidate.restyle?.reference!==undefined){
+          const targets=candidate.restyle.pages
+          if(!Array.isArray(targets)||(grid?.numbers??[number]).some(n=>!targets.includes(n)))throw Error('套用样页时请预览目标页，样页本身保持不变')
+        }
         if(candidate.standardize){
           const selected=grid?.numbers??[number]
           if(candidate.standardize.pages&&selected.some(n=>!candidate.standardize!.pages!.includes(n)))throw Error('standardize.pages 须包含预览目标页')
@@ -672,7 +678,7 @@ export class SlideBridge {
           if(Object.keys(candidate).length&&!target.readOnly&&!errors?.length&&(!grid||overview)){
             candidateId=randomUUID()
             const keep=(previews.get(t)??[]).filter(p=>p.revision===revision&&p.expires>Date.now()&&(!p.media||!media)).slice(-3)
-            previews.set(t,[...keep,{id:candidateId,revision,scope:scopeKey(target),grantId:live.grantId,expires:Date.now()+300000,batch:candidate,media}])
+            previews.set(t,[...keep,{id:candidateId,revision,scope:scopeKey(target),grantId:live.grantId,expires:Date.now()+300000,batch:candidate,media,single:grid?undefined:number}])
           }
           const data={number,candidateId,baseRevision:revision,overview,cacheHits,totalElements,totalFindings,checked,canvas:[1280,720],boxes,manual,tables,figures,findings,errors,warnings,
             ...(answer.review&&{review:review??{unavailable:'当前右栏未返回评审证据，请重新加载插件后预览'}})}
@@ -697,14 +703,34 @@ export class SlideBridge {
         if(exporting&&!['pptx','pdf','both'].includes(payload))throw new CoachError('INVALID_FORMAT','请选择 pptx、pdf 或 both',{help:'export'})
         const validationStart=Date.now()
         const raw=exporting?{}:parsePayload(payload)
-        let prepared:Prepared|undefined
+        const resolvePreview=(id:string)=>{
+          const saved=previews.get(t)?.find(p=>p.id===id)
+          if(!saved||saved.expires<=Date.now()||saved.revision!==target.revision||saved.grantId!==live.grantId||saved.scope!==scopeKey(target)||previous)
+            throw new CoachError('REVISION_CONFLICT','候选已过期或项目已变化，请重新预览',{next:'read'})
+          return saved
+        }
+        let prepared:Prepared|undefined,choices:DesignChoice[]|undefined
+        if(raw?.compare!==undefined){
+          if(Object.keys(raw).length!==1||!Array.isArray(raw.compare)||![2,3].includes(raw.compare.length))throw Error('compare 请单独传入 2–3 个单页候选')
+          const ids=new Set<string>(),labels=new Set<string>()
+          let page:number|undefined
+          choices=raw.compare.map((row:{candidateId:string;label:string})=>{
+            if(!row||Object.keys(row).length!==2||typeof row.candidateId!=='string'||typeof row.label!=='string'||!row.label.trim()||row.label.length>40||/[\x00-\x1f]/.test(row.label))throw Error('每个方案需要 candidateId 和 1–40 字名称 label')
+            const label=row.label.trim()
+            if(ids.has(row.candidateId)||labels.has(label))throw Error('请使用不同的候选和名称')
+            ids.add(row.candidateId);labels.add(label)
+            const saved=resolvePreview(row.candidateId)
+            page??=saved.single
+            if(!page||saved.single!==page||saved.media||choicePage(saved.batch)!==page)throw Error('仅可比较同页的单页视觉调整，请使用项目内已有素材')
+            validateBatch(saved.batch,access,target.total)
+            return {label,batch:saved.batch}
+          })
+        }
         if(raw?.commit!==undefined){
           if(Object.keys(raw).some(k=>!['commit','patch'].includes(k))||typeof raw.commit!=='string')throw Error('commit 只接受候选标识和可选的 patch')
-          prepared=previews.get(t)?.find(p=>p.id===raw.commit)
-          if(!prepared||prepared.expires<=Date.now()||prepared.revision!==target.revision||prepared.grantId!==live.grantId||prepared.scope!==scopeKey(target)||previous)
-            throw new CoachError('REVISION_CONFLICT','候选已过期或项目已变化，请重新预览',{next:'read'})
+          prepared=resolvePreview(raw.commit)
         }
-        const batch:Batch=prepared?structuredClone(prepared.batch):expandBatch(raw,access,target.total,previous?undefined:t.failed)
+        const batch:Batch=choices?{}:prepared?structuredClone(prepared.batch):expandBatch(raw,access,target.total,previous?undefined:t.failed)
         if(prepared&&raw.patch!==undefined){
           if(batch.updates?.length!==1||!Array.isArray(raw.patch)||!raw.patch.length)throw Error('patch 需要单页更新候选和元素数组')
           const row=batch.updates[0]
@@ -720,7 +746,7 @@ export class SlideBridge {
           }
           throw issue
         }
-        if(!exporting){try{validateBatch(batch,access,target.total)}catch(error){rejectBatch(error)}}
+        if(!exporting&&!choices){try{validateBatch(batch,access,target.total)}catch(error){rejectBatch(error)}}
         if(!exporting&&previous){
           if(!canRebase(previous,target,batch))throw new CoachError('REVISION_CONFLICT',reasons.REVISION_CONFLICT,{next:'read'})
           t.target=target
@@ -728,12 +754,12 @@ export class SlideBridge {
         if(this.answers.has(t.sessionId))throw Error('请等待上一项操作结束')
         timings.validateMs=Date.now()-validationStart
         const mediaStart=Date.now()
-        const prep=prepared?undefined:prepareCandidate(batch)
+        const prep=prepared||choices?undefined:prepareCandidate(batch)
         const media=prep?await prep.pending:prepared?.media
         timings.mediaMs=Date.now()-mediaStart
         prep?.guard()
         const {project,revision,pageId,index}=target
-        const answer:Suggestion={project,revision,pageId,index,autoApply,access,batch,media,taskId:t.taskId,
+        const answer:Suggestion={project,revision,pageId,index,autoApply:choices?undefined:autoApply,access,batch,media,choices,taskId:t.taskId,
           format:exporting?payload as Suggestion['format']:undefined,cursor:++this.sequence,pages:[],reason:'会话批量改稿'}
         this.answers.set(t.sessionId,answer)
         if(!exporting){t.submitted=true;t.result='unknown';this.stamp(t,true)}

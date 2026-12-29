@@ -12,6 +12,7 @@ import {clipData} from './clips'
 import {elementReport,styleReport,imageReport} from './quality'
 import {standardize} from './consistency'
 import {operationLabels} from './design-operations'
+import {choicePage} from './design-comparison'
 import {useDesignPreferences} from '../workspace/design-preferences-client'
 import {layout} from './layout'
 import {reconcile} from './reconcile'
@@ -22,7 +23,8 @@ import type {Grant,LinkControl} from './Scope'
 import {visualRevisions} from './visual-revision'
 import {message,type DraftState} from './useProjectDraft'
 
-export type Proposal={deck:Deck;index:number;count:number;reason:string;detail?:string;native?:boolean;batch?:number[];followId?:string;traceId?:string;taskId?:string;canWrite?:()=>boolean}
+export type Proposal={deck:Deck;index:number;count:number;reason:string;detail?:string;native?:boolean;batch?:number[];followId?:string;traceId?:string;taskId?:string;canWrite?:()=>boolean
+  alternatives?:{label:string;png:string;deck:Deck}[];picking?:boolean}
 type AgentOptions={
   cloud?:(action:'status'|'check'|'sync',canAccess:()=>boolean)=>Promise<string>
   quotes:Quotes
@@ -121,7 +123,27 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
           imported[ref]=await picture(new File([Uint8Array.from(atob(bytes),char=>char.charCodeAt(0))],ref,{type}),1800)
         }},p.id,draft,answer.traceId)
         if(!canRead()||autoNow.current!==autoApply)throw new CoachError('REVISION_CONFLICT','项目或权限已变化，请读取最新版本',{next:'read'})
-        const buildCandidate=()=>applyBatch(draft,answer.batch!,access.scope==='page'?{scope:'page',numbers:[answer.index+1]}:access,answer.media?imported:undefined)
+        const buildCandidate=(batch=answer.batch!)=>applyBatch(draft,batch,access.scope==='page'?{scope:'page',numbers:[answer.index+1]}:access,answer.media?imported:undefined)
+        if(answer.choices){
+          const number=choicePage(answer.choices[0]?.batch??{})
+          if(!number||!access.numbers.includes(number)||![2,3].includes(answer.choices.length)||!canWrite())throw Error('请核对选稿范围')
+          const {pagePreview}=await import('./agent-preview')
+          const alternatives:NonNullable<Proposal['alternatives']>=[]
+          for(const {label,batch} of answer.choices){
+            if(!canWrite()||choicePage(batch)!==number)throw Error('选稿页面或权限已变化')
+            const {deck}=buildCandidate(batch)
+            await prepareFormulas(deck)
+            const {sheet,png}=await pagePreview(deck,number,canWrite)
+            if(sheet.errors.length||sheet.mathPending)throw Error('候选排版尚未通过检查，请重新预览')
+            if(alternatives.some(item=>item.png===png))throw Error('方案画面相同，请调整构图后重新预览')
+            alternatives.push({deck,label,png})
+          }
+          if(!canWrite())throw Error('选稿授权已变化')
+          setCompare('both')
+          preview({deck:draft,index:number-1,count:1,native:true,batch:[number-1],reason:'方案对比',alternatives,picking:true,
+            followId:draft.pages[number-1].id,canWrite,traceId:answer.traceId,taskId:answer.taskId})
+          return JSON.stringify({state:'pending',number,choices:alternatives.map(a=>a.label),next:'wait_user',message:'请在右栏选择方案并接受修改。尚未保存。'})
+        }
         if(answer.previewPage!==undefined){
           const built=Object.keys(answer.batch!).length?buildCandidate():undefined
           const checked=built?.standardized??(built&&access.scope==='all'&&['design','theme','footer','template','renumber','name'].some(key=>Object.hasOwn(answer.batch!,key))?access.numbers:answer.batch?.updates?.map(row=>row.number))
@@ -159,7 +181,7 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
           .filter(index=>allPages||draft.pages[index]!==deck.pages[index])
         if(!batch.length)throw new CoachError('NO_CHANGE',standardized?'没有可安全统一的项目，请查看 audit 的 consistency 结果':'本次提交没有变化，请修正后重提',{next:'correct'})
         const op=answer.batch!
-        const styleLabel=op.restyle?.operation?operationLabels[op.restyle.operation]:op.restyle?.palette?'调整配色':op.restyle?'调整文字样式':op.transform?'调整元素位置与大小':op.standardize?'统一排版':undefined
+        const styleLabel=op.restyle?.reference?`参考第 ${op.restyle.reference} 页`:op.restyle?.operation?operationLabels[op.restyle.operation]:op.restyle?.palette?'调整配色':op.restyle?'调整文字样式':op.transform?'调整元素位置与大小':op.standardize?'统一排版':undefined
         const detail=[draft.name!==deck.name&&'项目名 · '+deck.name,draft.theme!==deck.theme&&'主题 · '+themes[deck.theme],
           JSON.stringify(draft.design)!==JSON.stringify(deck.design)&&'科研排版',draft.footer!==deck.footer&&'页脚 · '+footers[footerOf(deck)],answer.batch!.insert?.length&&'新增 '+answer.batch!.insert.length+' 页',
           answer.batch!.delete?.length&&'删除原第 '+answer.batch!.delete.join('、')+' 页',answer.batch!.order&&'调整顺序',

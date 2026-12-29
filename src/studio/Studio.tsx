@@ -15,6 +15,7 @@ import {Splitter} from '../workspace/Splitter'
 import {feedback,suggestions} from './rehearsal'
 import {useProjectDraft,message} from './useProjectDraft'
 import {useStudioAgent,type Proposal} from './useStudioAgent'
+import {DesignChoices} from './DesignChoices'
 import {useStudioExport} from './useStudioExport'
 import {useFolderSync} from './useFolderSync'
 import {useProjectCloud} from '../workspace/useProjectCloud'
@@ -981,9 +982,16 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
       </div>)}
     </section>}
 
-    {proposal ?
+    {proposal?.picking&&proposal.alternatives?<DesignChoices key={proposal.traceId} number={proposal.index+1} choices={proposal.alternatives}
+      onClose={()=>{reset(x=>x+1);preview(undefined)}}
+      onPick={i=>{
+        const choice=proposal.alternatives?.[i]
+        if(!choice||!proposal.canWrite?.()){preview(undefined);fail('选稿权限或项目已变化，请重新预览');return}
+        setCompare('both');preview({...proposal,picking:false,deck:choice.deck,reason:`第 ${proposal.index+1} 页 · ${choice.label}`})
+      }}/>:proposal ?
       <div className="draft-diff">
         <div className="draft-row draft-decision"><h2>{proposal.native&&!proposal.batch?'第 '+(proposal.index+1)+' 页 · '+sections[proposal.index]:proposal.reason}</h2>
+          {proposal.alternatives&&<button disabled={busy} onClick={()=>preview({...proposal,picking:true})}>重选方案</button>}
           <button disabled={busy} onClick={()=>{reset(x=>x+1);preview(undefined)}}>取消</button>
           <Button size="sm" variant="primary" disabled={busy} className="draft-primary" onClick={()=>accept(proposal)}>接受修改</Button>
         </div>

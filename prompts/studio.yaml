@@ -19,9 +19,11 @@ tool:
     整稿 cloud 传 {"action":"status"} 查坚果云记录，check 只读查云端，sync 双向同步当前项目一次，须本轮用户明确要求、直接保存授权和读取新版。
   help:
     preview: >-
+      需要并排选稿时，用相同内容、不同构图分别 preview 同一页，核对后调用 batch {"compare":[{"candidateId":"候选ID一","label":"大图叙事"},{"candidateId":"候选ID二","label":"图文对照"}]}。只传 compare，使用本轮最近四份候选中的 2–3 份，名称不重复且各不超过 40 字。每份只改预览页，使用单页 restyle、transform、standardize 或单页 updates 的画布、元素、标题正文与排版。用项目已有素材，不传 directory、讲稿、全稿设置或拼图。仅查看模式不提供选稿。pending 后等待用户选用，即使自动应用也要在右栏接受修改。关闭不保存。
       单页评审用 {"number":1,"review":true,"compact":true}，可附非结构候选，详见 quality.visual。review 不支持拼图或概览。
       单页用 {"number":1}。拼图用 {"pages":[2,3,5],"mode":"grid","columns":2}，columns 为 1–8。pages 可选 all 查看所有授权页，changed 查看本轮最近一批保存涉及的页，可附 since 指定该批 baseRevision。overview 按页汇总，问题页再单独放大。可附 batch 的非结构修改，核对渲染和修改范围后用 batch {"commit":"返回的 candidateId"} 提交整个候选。单页 updates 可追加 patch 元素数组，如 [{"id":"标题元素ID","size":54}]。候选只在本轮同一版本和授权下有效，最多五分钟，过期重新预览。
     restyle: >-
+      套用样页先核对双方 elements，再 preview {"number":5,"review":true,"restyle":{"reference":2,"pages":[5],"mode":"both"}}。reference 是当前项目的样页页码，pages 显式列出目标页，不能含样页或使用 all，双方须在授权内。独立使用，不混用换色和其他操作。style 套用样式，layout 套用位置尺寸，both 为默认。按元素类型和角色匹配，保留目标内容、讲稿和图片，跳过锁定或不兼容元素。联动图解和音视频页不参与。核对 checked 和预览，确认适配后再扩展至多页。
       先看原页，再试 preview {"number":2,"review":true,"restyle":{"operation":"quieter","pages":[2]}}。number 选择预览页，restyle.pages 必填，指定授权页数组或整稿授权下的 all。提交会应用整个候选，务必核对范围。
       quieter 减轻次要文字和装饰的视觉重量，distill 进一步淡化装饰、收敛次要文字配色，bolder 强化标题和结论，polish 修复纯色背景上的低对比文字。仅 bolder 可附 focus，须在 restyle 内指定单页和 elements 返回的完整文字 ID。一次一种操作，与换色、角色样式和其他修改分开。保留原文、讲稿、图片、位置与锁定元素。背景复杂或混合强调时跳过，无安全改动时不建版本。
       全稿换色先 preview {"pages":"all","restyle":{"pages":"all","palette":"cinematic-dark"}}。保留图片和布局，另可用 paper-light，或自定义 background、text、secondary、accent、highlight、surface、divider 六位十六进制色值。指定页可用 {"restyle":{"pages":[2,3],"roles":{"title":{"bold":true,"color":"FCFBF1"}}}}。独立提交，勿混用 updates。
@@ -39,6 +41,7 @@ tool:
       简单导入可用 {"mode":"free","mermaid":"flowchart LR\nA[接收] --> B[记录]"}，仅支持 flowchart 和 sequenceDiagram 常用子集。读回后只修改 diagram 再提交即可，items 是生成结果。改节点文字和位置可用 elements，连线自动跟随。自由调整独立图形前在右栏解除联动。
       自绘线用 rect 加 route:{points:[[100,100],[100,300],[500,300]],width:3,curve:"round",head:"end",dash:true}，绝对像素坐标，框 x/y/w/h 取路径包围框，宽高至少 1。curve 可省略或选 round、cubic，三次曲线每段含两个控制点和终点。head 可省略或选 start、end、both。
     workflow.design: >-
+      指定样页时查 restyle 的 reference。用户想看多个方向时，保留同一页事实和素材，改变布局、层级或视觉重心，按 preview 的 compare 送到右栏选稿。先选代表页，用户选定后再扩展。
       先查 rules 了解项目约定和个人偏好。减轻视觉重量、强化重点、精简装饰或精修对比度查 restyle，单页评审查 quality.visual。
       先明确听众、场合与希望听众记住的结论。已有项目查 rules、outline 和授权页，保留事实、讲稿与已确认的风格。连读标题检查叙事，为每页选择一个视觉主体，列出图像、数据及关系图需求。
       方向未定时，用同一组内容探索三种构图，每种选封面与最难的内容页作对照，改主次、视角和布局。方向已定就复用代表页，按 design.system 记录共识。
