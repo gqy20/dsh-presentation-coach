@@ -1,0 +1,157 @@
+import {execFile} from 'node:child_process'
+import {randomUUID} from 'node:crypto'
+import {lstat,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {basename,join,posix} from 'node:path'
+import {promisify} from 'node:util'
+import {DOMParser} from '@xmldom/xmldom'
+import JSZip from 'jszip'
+import type {MediaCheck} from '../studio/powerpoint-check'
+
+const invalid='仅可检查本次导出的标准 PPTX，请检查文件及素材是否完整'
+const unsafe='文件含外部资源或非标准嵌入内容，未启动 PowerPoint'
+const mb=1024*1024
+
+// Inspect the original package without extracting any paths or decoding media into RAM.
+export async function inspectPptx(bytes:Buffer):Promise<MediaCheck>{
+  if(bytes.length<4||bytes.length>256*mb||bytes.readUInt32LE()!==0x04034b50)throw Error(invalid)
+  const zip=await JSZip.loadAsync(bytes).catch(()=>{throw Error(invalid)})
+  const entries=Object.values(zip.files)
+  if(entries.length>12000||!zip.file('ppt/presentation.xml')||!zip.file('ppt/slides/slide1.xml')||!zip.file('[Content_Types].xml'))throw Error(invalid)
+  const result:MediaCheck={videos:0,audios:0,issues:[]}
+  const sizes=new Map<string,number>()
+  let total=0,xmlBytes=0
+  for(const file of entries){
+    if(file.dir)continue
+    if(file.unsafeOriginalName!==file.name||!/^[\w./[\]-]+$/.test(file.name)||
+      !/\.(?:rels|xml|png|jpe?g|gif|svg|mp4|mp3|xlsx)$/i.test(file.name)||/activeX|vbaProject|oleObject/i.test(file.name))throw Error(unsafe)
+    // JSZip 3.10 stores the original central-directory size on loaded entries.
+    const n=(file as unknown as {_data?:{uncompressedSize:number}})._data?.uncompressedSize??0
+    if(!Number.isSafeInteger(n)||n<0||(total+=n)>768*mb)throw Error(invalid)
+    sizes.set(file.name,n)
+  }
+  const rels=new Map<number,Map<string,{type:string;part:string}>>()
+  const embeds:{page:number;kind:string;id:string}[]=[]
+  for(const file of entries){
+    if(file.dir||!(/\.(?:rels|xml)$/i.test(file.name)))continue
+    const n=sizes.get(file.name)!
+    if(n>8*mb||(xmlBytes+=n)>64*mb)throw Error(invalid)
+    const chunks:Buffer[]=[]
+    let size=0
+    await new Promise<void>((resolve,reject)=>{
+      const stream=file.nodeStream()
+      stream.on('data',(chunk:Buffer)=>{
+        if((size+=chunk.length)>n){stream.pause();reject(Error(invalid));return}
+        chunks.push(chunk)
+      }).on('end',resolve).on('error',()=>reject(Error(invalid)))
+    })
+    const xml=Buffer.concat(chunks).toString('utf8')
+    if(/<!DOCTYPE|<!ENTITY|\x00/i.test(xml)||((file.name.endsWith('.rels')||file.name==='[Content_Types].xml')&&/macroEnabled|vbaProject|oleObject|activeX/i.test(xml)))throw Error(unsafe)
+    if(file.name==='[Content_Types].xml'&&!xml.includes('application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml'))throw Error(invalid)
+    const page=Number(/^ppt\/slides\/slide(\d+)\.xml$/.exec(file.name)?.[1])
+    if(!page&&!file.name.endsWith('.rels'))continue
+    const doc=new DOMParser({onError:()=>{throw Error(invalid)}}).parseFromString(xml,'application/xml')
+    if(page){
+      for(const kind of ['videoFile','audioFile','media'])for(const item of Array.from(doc.getElementsByTagNameNS('*',kind)))
+        embeds.push({page,kind,id:item.getAttribute(kind==='media'?'r:embed':'r:link')||''})
+      continue
+    }
+    const slide=Number(/^ppt\/slides\/_rels\/slide(\d+)\.xml\.rels$/.exec(file.name)?.[1])
+    const relationships=new Map<string,{type:string;part:string}>()
+    if(slide)rels.set(slide,relationships)
+    for(const rel of Array.from(doc.getElementsByTagNameNS('*','Relationship'))){
+      const type=rel.getAttribute('Type')?.split('/').at(-1),target=rel.getAttribute('Target')||'',id=rel.getAttribute('Id')
+      if(!id||!type||!target||relationships.has(id))throw Error(invalid)
+      if(type==='hyperlink'&&/^https?:\/\//i.test(target)&&rel.getAttribute('TargetMode')==='External')continue
+      if(rel.getAttribute('TargetMode')==='External'||/[:\\%]|^\/\//.test(target))throw Error(unsafe)
+      const part=posix.resolve('/',posix.dirname(file.name),'..',target).slice(1)
+      relationships.set(id,{type,part})
+    }
+  }
+  const bad=new Set<number>()
+  for(const {page,kind,id} of embeds){
+    const rel=rels.get(page)?.get(id)
+    // PptxGenJS 4 emits a:videoFile for both formats. Require the audio
+    // relationship and the MP3 target to agree before counting it as sound.
+    const type=kind==='videoFile'&&rel?.type==='audio'?'audio':kind.replace('File','')
+    if(!rel||rel.type!==type||!sizes.get(rel.part)||!/^ppt\/media\/.+\.(mp3|mp4)$/i.test(rel.part)||
+      (type!=='media'&&!rel.part.endsWith(type==='video'?'.mp4':'.mp3'))){bad.add(page);continue}
+    if(type==='video')result.videos++
+    if(type==='audio')result.audios++
+  }
+  if(bad.size)result.issues.push(`PPTX 第 ${[...bad].slice(0,20).join('、')}${bad.size>20?' 等':''} 页媒体引用或文件缺失`)
+  return result
+}
+
+// A randomly named presentation is the only document we ever save or close.
+// In particular, never use the active document or quit the user's PowerPoint.
+const mac=`on run argv
+  set sourceFile to POSIX file (item 1 of argv)
+  set destFile to POSIX file (item 2 of argv)
+  set copyName to item 3 of argv
+  tell application id "com.microsoft.Powerpoint"
+    with timeout of 100 seconds
+      try
+        open sourceFile
+        repeat 100 times
+          if exists presentation copyName then exit repeat
+          delay 0.1
+        end repeat
+        set copyDoc to presentation copyName
+        save copyDoc in destFile as save as PDF
+        close copyDoc saving no
+      on error msg number n
+        try
+          close presentation copyName saving no
+        end try
+        error msg number n
+      end try
+    end timeout
+  end tell
+end run`
+const windows=`$ErrorActionPreference = 'Stop'
+$app = New-Object -ComObject PowerPoint.Application
+$doc = $null
+try {
+  $previous = $app.AutomationSecurity
+  try {
+    $app.AutomationSecurity = 3
+    $doc = $app.Presentations.Open($env:COACH_COPY, -1, 0, 0)
+  } finally { $app.AutomationSecurity = $previous }
+  $doc.SaveAs($env:COACH_PDF, 32)
+} finally {
+  if ($null -ne $doc) { $doc.Close() }
+  [void][Runtime.InteropServices.Marshal]::ReleaseComObject($app)
+}`
+const run=promisify(execFile)
+async function convert(source:string,dest:string,platform:'darwin'|'win32'){
+  const options={timeout:120000,windowsHide:true,maxBuffer:65536}
+  if(platform==='darwin')await run('/usr/bin/osascript',['-e',mac,source,dest,basename(source)],options)
+  else await run(join(process.env.SystemRoot??'C:/Windows','System32/WindowsPowerShell/v1.0/powershell.exe'),
+    ['-NoProfile','-NonInteractive','-STA','-Command',windows],{...options,env:{...process.env,COACH_COPY:source,COACH_PDF:dest}})
+}
+let checking=false
+export async function checkPowerPoint(bytes:Buffer,platform=process.platform,render=convert){
+  if(platform!=='darwin'&&platform!=='win32')throw Error('本机 PowerPoint 静态检查仅支持 macOS 和 Windows')
+  if(checking)throw Error('另一份 PowerPoint 静态检查正在进行中')
+  checking=true
+  try{
+    const media=await inspectPptx(bytes)
+    const directory=await mkdtemp(join(tmpdir(),'dsh-ppt-check-'))
+    try{
+      const source=join(directory,randomUUID()+'.pptx'),dest=join(directory,'render.pdf')
+      await writeFile(source,bytes,{mode:0o600,flag:'wx'})
+      try{await render(source,dest,platform)}catch(error){
+        if((error as {killed?:boolean})?.killed)throw Error('PowerPoint 检查超时，请核对是否有等待响应的窗口')
+        throw Error('PowerPoint 未能转换临时副本，请检查桌面版安装、自动化授权和文件访问权限')
+      }
+      const stat=await lstat(dest).catch(()=>null)
+      if(!stat?.isFile()||stat.size>256*mb)throw Error('PowerPoint 未返回可读取的 PDF 或文件超过 256 MB')
+      const pdf=await readFile(dest)
+      if(pdf.toString('ascii',0,5)!=='%PDF-'||!pdf.subarray(-1024).includes('%%EOF'))throw Error('PowerPoint 未生成完整 PDF')
+      return {pdf,media,platform}
+    }finally{
+      await rm(directory,{recursive:true,force:true,maxRetries:3,retryDelay:200}).catch(()=>{throw Error('未能清理 PowerPoint 检查副本，请关闭临时演示文稿并检查系统临时目录')})
+    }
+  }finally{checking=false}
+}

@@ -1,0 +1,21 @@
+@scope ([data-presentation-coach] .draft-studio) {
+  .draft-batch.pdf-review {width:min(1400px,calc(100vw - 24px));max-height:94dvh;border:0;overscroll-behavior:contain;font-size:14px;line-height:1.55;font-variant-numeric:tabular-nums}
+  .pdf-review header {font-size:16px}
+  .pdf-review header button:last-child {font-size:14px;border:0}
+  .pdf-review small,.pdf-images figcaption {font-size:13px;color:var(--subtle)}
+  .pdf-review label,.pdf-switch {margin-left:auto}
+  .pdf-images {display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+  .pdf-images figure {margin:0 auto;width:min(100%,max(280px,calc((94dvh - 280px)*16/9)))}
+  .pdf-images figcaption {display:flex;align-items:center;gap:12px;min-height:32px;margin-bottom:4px}
+  .pdf-images figure>div {position:relative;outline:1px solid var(--stroke);outline-offset:-1px}
+  .pdf-images img {display:block;width:100%;aspect-ratio:16/9}
+  .pdf-images svg {position:absolute;inset:0;width:100%;height:100%;stroke:#f45a1c;stroke-width:3;fill:#ffbc391c}
+  .pdf-images svg rect {vector-effect:non-scaling-stroke}
+  .pdf-review .pdf-target {white-space:normal;overflow-wrap:anywhere;text-align:left;max-width:100%;border-color:transparent;color:var(--focus)}
+  @media (min-width:761px) {.pdf-images[data-split=true] {grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media (max-width:760px) {
+    .pdf-review label,.pdf-switch {margin-left:0}
+    .pdf-switch {width:100%}
+    .pdf-review button,.pdf-review select {padding-inline:7px}
+  }
+}
