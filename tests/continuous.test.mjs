@@ -17,8 +17,8 @@ function setup(agent={id:crypto.randomUUID(),status:'running'},Ctor=SlideBridge)
     const {messages}=await hooks['agent/pre-step']({agent,messages:[message]},async()=>({kind:'enter',messages:[message]}))
     return messages[1]?.content[0].text.match(/ref=([a-f0-9-]+)/)?.[1]
   }
-  const call=async(action,ref,payload,who=agent)=>{
-    const args={action,ref,payload:JSON.stringify(payload)},exec={agent:who,signal:AbortSignal.timeout(5000)}
+  const call=async(action,ref,payload,who=agent,signal=AbortSignal.timeout(5000))=>{
+    const args={action,ref,payload:JSON.stringify(payload)},exec={agent:who,signal}
     const error=bridge.guard({...exec,arguments:args,name:'ppt_studio'})
     if(error)throw Error(error)
     return JSON.parse(await bridge.tool.execute(args,exec))
@@ -179,7 +179,7 @@ test('整稿保存后暂时挂起不丢回执，慢恢复时只读新版，解�
   const f=await duringSave('all');await f.finish()
   const paused=await f.call('status')
   assert.equal(paused.state,'sync_pending');assert.equal(paused.lastResult,'saved');assert.equal(paused.ref,undefined)
-  const read=f.call('read',f.old,[1])
+  const read=f.call('read',f.old,[1],f.agent,AbortSignal.timeout(9000))
   const timer=setTimeout(()=>f.resume({snapshots:[{...f.target.snapshots[0],title:'新版'}]}),5700)
   try{assert.equal((await read)[0].title,'新版')}finally{clearTimeout(timer)}
   assert.equal(f.take(),undefined)
