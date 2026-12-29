@@ -8,16 +8,19 @@ import {createRoot} from 'react-dom/client'
 import {Editor} from './src/studio/Studio'
 import {blank} from './src/studio/model'
 import {createProject,getProject} from './src/studio/library'
-const pages=Array.from({length:100},(_,i)=>({...blank('对照页 '+(i+1)),body:'正文',hidden:i===4,canvas:{mode:'free',background:i<3?'0C2022':'FCFBF1',items:[
-  {kind:'text',id:'title',role:'title',x:64,y:40,w:1152,h:65,text:'对照页 '+(i+1),size:52,font:'Songti SC',color:i<3?'FCFBF1':'0C2022'},
+const heading=i=>['桥断了，药为什么还能送到？','商队如何发现道路中断','改道会增加多少时间','药店什么时候需要补货','备用测算','谁能把消息带回村庄','村民根据库存调整采购','三条路线的到货时间','两次改道后的库存变化','回到最初的问题'][i]??'对照页 '+(i+1)
+const pages=Array.from({length:100},(_,i)=>({...blank(heading(i)),body:'正文',hidden:i===4,canvas:{mode:'free',background:i<3?'0C2022':'FCFBF1',items:[
+  {kind:'text',id:'title',role:'title',x:64,y:40,w:1152,h:65,text:heading(i),size:52,font:'Songti SC',color:i<3?'FCFBF1':'0C2022'},
   {kind:'text',id:'body',role:'body',x:64,y:i<3?208:i%2?220:480,w:1152,h:60,text:'世界状态更新',size:30,color:i<3?'FCFBF1':'0C2022'}
 ]}}))
 async function mount(){
-  const project=await createProject({name:'全稿对照测试',theme:'jade',pages})
+  const project=await createProject({name:'全稿对照测试',theme:'jade',pages},'模拟试讲前')
+  const studio={project:project.id,version:project.versions[0].id,pages:project.draft.pages.map(p=>p.id)}
+  const report={studio,lines:[{page:2,text:'测试发言',begin:30000,end:112000,id:'example',question:'需要进一步解释吗'}],visits:[{page:1,at:0},{page:2,at:30000},{page:3,at:115000}]}
   window.unchanged=async()=>(await getProject(project.id)).revision===project.revision
   window.hiddenPages=async()=>(await getProject(project.id)).draft.pages.flatMap((page,i)=>page.hidden?[i+1]:[])
   const session={sessionId:'gallery',open(){},publish(){return ()=>{}},watch(){return ()=>{}}}
-  createRoot(document.querySelector('.draft-studio')).render(<Editor p={project} initial={1} list={[]} session={session}
+  createRoot(document.querySelector('.draft-studio')).render(<Editor p={project} initial={1} list={[]} session={session} report={report} link={studio}
     feedbackProps={{}} settings={()=>null} blocked={{current:false}} onSaved={()=>{}} run={fn=>fn()}/>)
 }
 void mount()
@@ -46,6 +49,26 @@ try{
   assert.ok((await list.first().boundingBox()).height>(await images.first().boundingBox()).height)
   if(process.env.COACH_SCREENSHOTS)await dialog.screenshot({path:'.build-tmp/gallery-open.png'})
   assert.ok(await images.count()<20)
+  const story=dialog.getByRole('button',{name:'讲述主线',exact:true})
+  await story.click()
+  const headings=dialog.locator('.story-rows button')
+  assert.equal(await headings.count(),99)
+  assert.equal(await headings.getByText('第 5 页',{exact:true}).count(),0)
+  assert.match(await headings.nth(1).innerText(),/发言 82 秒.*停留 85 秒/)
+  assert.match(await headings.nth(1).innerText(),/原计划 60 秒/)
+  assert.equal(await dialog.getByText('测试发言').count(),0)
+  for(const width of [1160,360]){
+    await p.setViewportSize({width,height:780})
+    assert.ok(await dialog.locator('.story-rows').evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.clientHeight>100))
+    if(process.env.COACH_SCREENSHOTS)await dialog.screenshot({path:'.build-tmp/story-'+width+'.png'})
+  }
+  await dialog.getByLabel(/只看建议页/).check()
+  assert.ok(await headings.count()<99)
+  await headings.filter({hasText:'发言 82 秒'}).click()
+  await dialog.waitFor({state:'hidden'})
+  await p.setViewportSize({width:1160,height:780})
+  await p.getByLabel('本页试讲建议').getByText(/发言 82 秒/).first().waitFor()
+  await open.click();await dialog.getByRole('button',{name:/有提示 3/}).waitFor()
   const slider=dialog.getByRole('slider')
   await slider.press('ArrowRight')
   assert.equal(await slider.inputValue(),'4')

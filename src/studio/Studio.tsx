@@ -4,7 +4,8 @@ import {DurationInput,NotesResize,OutlineResize,VersionHistory,clock} from './Ed
 import {ExportReview} from './ExportReview'
 import {EditorTools,type EditorTool} from './EditorTools'
 import {ConsistencyReview} from './ConsistencyReview'
-import {SlideGallery} from './SlideGallery'
+import {SlideGallery,trialSummary} from './SlideGallery'
+import {rehearsalAudit} from './rehearsal-audit'
 import {shortcut,insertImages,batchPages} from './editor-ops'
 import {manageProject,findBinding,markdownKey} from './managed'
 import {portableDeck,authorize,pickJson,openDirectory,pickRoot,gitHead,type Directory} from './directory'
@@ -451,6 +452,13 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
   const speech=feedback(report,p.id,page.id)
   const checks=suggestions(speech)
   const original=link?.project===p.id ? p.versions.find(v=>v.id===link.version):undefined
+  const trial=useMemo(()=>{
+    if(report?.studio?.project!==p.id||tab!=='review'&&tools!=='gallery')return
+    const recorded=p.versions.find(v=>v.id===report.studio?.version)
+    const pages=tools==='gallery'?draft.pages.flatMap((page,i)=>page.hidden?[]:[i+1]):[idx+1]
+    return rehearsalAudit(draft,p.id,report,pages,recorded?.deck)
+  },[report,p,tab,tools,draft,idx])
+  const trialPage=trial?.pages.find(row=>row.number===idx+1)
   const total=draft.pages.reduce((sum,x)=>sum+x.seconds,0)
   const [planner]=useState(()=>draftPlanner())
   const mathReady=useFormulas(draft)
@@ -869,7 +877,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
         openTools(undefined)
         void flush(current.current).then(()=>setConfirmation({text:`已统一 ${numbers.length} 页的排版，可一次撤销`})).catch(()=>{})
       }}/>}
-    {tools==='gallery'&&!proposal&&<SlideGallery openView={openTools} deck={draft} active={idx+1} close={()=>openTools(undefined)} go={target=>{
+    {tools==='gallery'&&!proposal&&<SlideGallery openView={openTools} trial={trial} deck={draft} active={idx+1} close={()=>openTools(undefined)} go={target=>{
       openTools(undefined);go(target)
     }}/>}
     {tools&&tools!=='consistency'&&tools!=='gallery'&&!proposal&&<EditorTools openView={openTools} mode={tools} deck={draft} id={page.id} close={()=>openTools(undefined)} go={(target,hit)=>{
@@ -1304,6 +1312,12 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
           </>}
         </>:tab==='review'?<>
           {original&&<small title={new Date(original.date).toLocaleString()}>试讲于 {compactDate(original.date)}</small>}
+          {trialPage&&<section className="trial-advice" aria-label="本页试讲建议">
+            <small>{trialSummary(trialPage)}</small>
+            {trialPage.plannedSeconds===undefined&&<small>未找到试讲版本，无法核对当时的计划。</small>}
+            {report?.interrupted&&<small>试讲中断，记录可能不完整。</small>}
+            {trial?.issues.filter(item=>item.page===idx+1).map(item=><p key={item.code}>{item.message}</p>)}
+          </section>}
           {!speech.length&&<div className="draft-empty-state" role="status">
             <strong>{report?.studio?.project===p.id?'本页暂无发言':session&&!binding.linked?'关联对话后可记录试讲反馈':'尚未试讲'}</strong>
             {(!session||binding.linked)&&<button disabled={lockedTools} onClick={()=>void run(play,'准备试讲')}><Icon name="play"/>开始试讲</button>}

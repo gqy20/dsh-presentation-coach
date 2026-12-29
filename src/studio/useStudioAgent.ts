@@ -18,6 +18,8 @@ import {layout} from './layout'
 import {reconcile} from './reconcile'
 import {measured} from './performance'
 import {feedback,suggestions} from './rehearsal'
+import {rehearsalAudit} from './rehearsal-audit'
+import {storyAudit} from './story-audit'
 import {textOf,uid,footerOf,sectionPattern,themes,footers,continuation,checkedPage,changePage,type Deck} from './model'
 import type {Grant,LinkControl} from './Scope'
 import {visualRevisions} from './visual-revision'
@@ -93,19 +95,28 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
           const pages=answer.auditPages
           if(pages.some(n=>access.scope==='page'?n!==answer.index+1:!access.numbers.includes(n)))throw Error('页面未授权')
           if(answer.auditFormat){
+            const numbers=[...pages].sort((a,b)=>a-b)
+            if(answer.story||answer.rehearsal){
+              if(answer.story)await prepareFormulas(draft)
+              if(!canRead())throw Error('检查授权已改变')
+              const story=answer.story?storyAudit(draft,numbers.map(n=>layout(draft,n-1,sections[n-1])),numbers):undefined
+              const original=answer.rehearsal&&report?.studio?.project===p.id?p.versions.find(v=>v.id===report.studio?.version)?.deck:undefined
+              const rehearsal=answer.rehearsal?rehearsalAudit(draft,p.id,report,numbers,original):undefined
+              if(!canRead())throw Error('检查授权已改变')
+              return JSON.stringify({numbers,story,rehearsal})
+            }
             await prepareFormulas(draft)
             if(!canRead())throw Error('检查授权已改变')
-            const numbers=[...pages].sort((a,b)=>a-b)
             const sheets=numbers.map(n=>layout(draft,n-1,sections[n-1]))
             for(const [i,sheet] of sheets.entries()){
               await reviewPixels(numbers[i],sheet)
               if(!canRead())throw Error('检查授权已改变')
             }
-            const report=preflight(draft,sheets,answer.auditFormat,undefined,numbers)
+            const audit=preflight(draft,sheets,answer.auditFormat,undefined,numbers)
             const {issues,changed}=standardize(draft,{pages:numbers})
-            return JSON.stringify({...report,format:answer.auditFormat,numbers,totalIssues:report.issues.length,
+            return JSON.stringify({...audit,format:answer.auditFormat,numbers,totalIssues:audit.issues.length,
               consistency:{count:issues.length,fixablePages:changed,issues:issues.slice(0,40),truncated:issues.length>40},
-              issues:report.issues.slice(0,50),truncated:report.issues.length>50,playbackVerified:false})
+              issues:audit.issues.slice(0,50),truncated:audit.issues.length>50,playbackVerified:false})
           }
           return JSON.stringify(styleReport(pages,i=>layout(draft,i,sections[i])))
         }

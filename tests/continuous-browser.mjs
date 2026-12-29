@@ -48,7 +48,10 @@ async function mount(){
   }
   function App(){
     const [busy,setBusy]=useState(false)
-    return <Editor p={project} initial={1} list={[]} session={session} autoApply={sessionStorage.testAuto}
+    const [report,attach]=useState()
+    window.attachTrial=()=>attach({studio:{project:project.id,version:'expired',pages:project.draft.pages.map(p=>p.id).reverse()},
+      lines:[{id:'secret',page:2,text:'模拟原话',question:'模拟追问',begin:1000,end:4000}],visits:[{page:2,at:0},{page:1,at:5000}]})
+    return <Editor p={project} report={report} initial={1} list={[]} session={session} autoApply={sessionStorage.testAuto}
       feedbackProps={{}} blocked={{current:false}} settings={props=>{window.draft=props.draft;return null}} busy={busy}
       run={async(fn,label,propagate)=>{setBusy(true);try{await fn()}catch(e){window.testError=e.message;if(propagate)throw e}finally{setBusy(false)}}} onSaved={()=>{}}/>
   }
@@ -237,6 +240,19 @@ try{
   assert.equal(await p.getByLabel('AI 修改方式').inputValue(),'view')
   const view=await enter()
   assert.equal((await execute('status',view)).readOnly,true)
+  const overview=await execute('audit',view,{story:true,rehearsal:true})
+  assert.equal(overview.story.scope,'full');assert.equal(overview.rehearsal.available,false)
+  assert.deepEqual(overview.story.pages.map(p=>p.title),['第二次修改','横线与结论'])
+  await p.evaluate(()=>window.attachTrial())
+  const partial=await execute('audit',view,{story:true,rehearsal:true,pages:[1]})
+  assert.equal(partial.story.scope,'partial');assert.equal(partial.story.pages.length,1)
+  assert.equal(partial.rehearsal.pages.length,1)
+  const [row]=partial.rehearsal.pages
+  assert.equal(row.number,1);assert.equal(row.speechSeconds,3);assert.equal(row.dwellSeconds,5)
+  assert.equal(row.openQuestions,1);assert.equal(row.plannedSeconds,undefined)
+  assert.doesNotMatch(JSON.stringify(partial),/模拟原话|模拟追问|secret|横线与结论|手动新讲稿/)
+  assert.equal((await execute('audit',view,{story:true})).rehearsal,undefined)
+  assert.equal((await execute('audit',view,{})).rehearsal,undefined)
   await assert.rejects(execute('batch',view,{compare:[a,b]}),/SCOPE_DENIED/)
   assert.equal((await execute('preview',view,{number:1,review:true,restyle:{operation:'quieter',pages:[1]}})).candidateId,undefined)
   assert.deepEqual(await execute('cloud',view,{action:'check'}),{connected:true,state:'local'})
