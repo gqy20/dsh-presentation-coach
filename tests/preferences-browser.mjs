@@ -167,9 +167,18 @@ try{
       if(id==='deck'){
         assert.equal(await project.locator('strong').innerText(),'项目设置测试')
         const box=await project.boundingBox(),close=await p.locator('.coach-settings-close').boundingBox()
-        assert.ok(width===320?box.y>=close.y+close.height:box.x+box.width<=close.x)
-        if(process.env.COACH_SCREENSHOTS)await p.getByRole('dialog').screenshot({path:'.build-tmp/prefs-deck-'+width+'.png'})
+        assert.ok(width===320?box.y>=close.y+close.height:close.x+close.width<=box.x)
       }
+      if(width===760){
+        const region=await p.getByRole('region',{name:label}).boundingBox()
+        const modal=await p.getByRole('dialog').boundingBox()
+        assert.equal(region.y-modal.y,id==='deck'?50:0)
+        if(id==='materials'||id==='session'){
+          const row=await p.locator(id==='materials'?'.coach-file-row':'.coach-common-rules').first().boundingBox()
+          assert.ok(Math.abs(row.y+17-modal.y-25)<=1)
+        }
+      }
+      if(process.env.COACH_SCREENSHOTS&&['deck','session','materials'].includes(id))await p.getByRole('dialog').screenshot({path:`.build-tmp/aligned-${id}-${width}.png`})
       if(id==='storage'){
         const path=p.getByLabel('本机项目目录')
         await p.getByText(mock['project-disk'].output).waitFor()
