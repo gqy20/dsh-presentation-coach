@@ -7,9 +7,10 @@ import {checkPaint,mergePaint,only,palettes,roleOf,token,type Paint} from './sem
 import {CoachError,pageIssue,validation,type Detail} from '../issues'
 import {operationLabels,type DesignOperation} from './design-operations'
 import {designPass} from './design-pass'
+import {referencePass,type ReferenceMode} from './reference-pass'
 
 type Selection={pages?:'all'|number[]}
-export type Restyle=Selection&{operation?:DesignOperation;focus?:string;palette?:keyof typeof palettes|Paint['palette'];roles?:Paint['roles'];preserveImages?:true;preserveLayout?:true}
+export type Restyle=Selection&{reference?:number;mode?:ReferenceMode;operation?:DesignOperation;focus?:string;palette?:keyof typeof palettes|Paint['palette'];roles?:Paint['roles'];preserveImages?:true;preserveLayout?:true}
 const positions=['left','right','top','bottom','center','middle'] as const
 type Position=typeof positions[number]
 type Move={id?:string;group?:string;role?:string;ordinal?:number;scale?:number;anchor?:Position;align?:Position;dx?:number;dy?:number}
@@ -20,7 +21,14 @@ function resolve({palette,roles}:Restyle):Paint{
 }
 export function validateStyle(input:Batch,access:Access,total:number){
   const {restyle,transform}=input
-  if(restyle!==undefined){
+  if(restyle?.reference!==undefined){
+    only(restyle,['pages','reference','mode'])
+    const {reference,mode='both',pages}=restyle
+    if(!Number.isInteger(reference)||reference<1||reference>total)throw new CoachError('INVALID_PAGES','请指定有效样页页码')
+    if(!access.numbers.includes(reference))throw new CoachError('SCOPE_DENIED','样页未授权')
+    if(!Array.isArray(pages)||pages.includes(reference))throw new CoachError('INVALID_PAGES','请指定不含样页的目标页码数组')
+    if(!['style','layout','both'].includes(mode))throw Error('样页模式须为 style、layout 或 both')
+  }else if(restyle!==undefined){
     only(restyle,['pages','palette','roles','preserveImages','preserveLayout','operation','focus'])
     if([restyle.preserveImages,restyle.preserveLayout].some(v=>v!==undefined&&v!==true))throw Error('换色保留图片和布局')
     if(restyle.operation!==undefined){
@@ -124,7 +132,8 @@ export function applyStyle(deck:Deck,{restyle,transform}:Batch,access:Access){
   const selection=(restyle??transform)!.pages,global=selection==='all'||selection===undefined&&access.scope==='all'
   const changed=selection==='all'||selection===undefined?access.numbers:selection
   const next={...deck,pages:deck.pages.slice()},issues:Detail[]=[]
-  const paint=restyle&&!restyle.operation&&resolve(restyle)
+  const reuse=restyle?.reference!==undefined?referencePass(deck,restyle.reference-1,restyle.mode):undefined
+  const paint=restyle&&!restyle.operation&&!reuse&&resolve(restyle)
   if(global&&paint){
     const visual=deck.design?.visual
     const {surface,divider,...colors}=paint.palette??{}
@@ -133,14 +142,16 @@ export function applyStyle(deck:Deck,{restyle,transform}:Batch,access:Access){
   for(const number of changed){
     try{
       const i=number-1
-      if(restyle?.operation)next.pages[i]=designPass(deck,i,restyle.operation,restyle.focus)
+      if(reuse)next.pages[i]=reuse(i)
+      else if(restyle?.operation)next.pages[i]=designPass(deck,i,restyle.operation,restyle.focus)
       else if(paint)next.pages[i]=restyled(deck,i,paint,global)
       else for(const move of transform!.items)next.pages[i]=transformPage(next,i,move)
     }catch(error){issues.push(pageIssue(error,number))}
   }
   validation(issues)
-  if(!restyle?.operation)return {deck:next,changed}
+  if(!restyle?.operation&&!reuse)return {deck:next,changed}
   const modified=changed.filter(n=>next.pages[n-1]!==deck.pages[n-1])
+  if(reuse&&!modified.length)throw Error('没有可安全复用的差异，请核对样页、元素角色和锁定状态')
   if(!modified.length)throw Error('没有可安全调整的元素或已符合目标。请看单页评审，核对背景、锁定状态和文字角色。')
   return {deck:next,changed:modified}
 }
