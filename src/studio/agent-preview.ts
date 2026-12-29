@@ -2,10 +2,11 @@ import {layout,type Sheet} from './layout'
 import {numbers,type Deck} from './model'
 import {paintPage} from './pdf-export'
 import {reviewPixels} from './visual-review'
+import {previewReview} from './preview-review'
 
 // Each immutable draft owns its own results. A new draft invalidates global styles,
 // numbering and media together, even if the page object itself is unchanged.
-type Tile={sheet:Sheet;canvas:HTMLCanvasElement;png?:string}
+type Tile={sheet:Sheet;canvas:HTMLCanvasElement;png?:string;review?:ReturnType<typeof previewReview>}
 let cache=new WeakMap<Deck,Map<string,Tile>>()
 if(typeof document!=='undefined')document.fonts?.addEventListener('loadingdone',()=>{cache=new WeakMap()})
 function check(valid:()=>boolean){if(!valid())throw Error('预览授权已改变')}
@@ -48,9 +49,11 @@ async function render(deck:Deck,n:number,width:number,valid:()=>boolean,section?
   }
   return {tile,cacheHits:0}
 }
-export async function pagePreview(deck:Deck,n:number,valid:()=>boolean){
+export async function pagePreview(deck:Deck,n:number,valid:()=>boolean,review=false){
   const {tile,cacheHits}=await render(deck,n,768,valid)
-  return {sheet:tile.sheet,png:tile.png??=encode(tile.canvas),cacheHits}
+  check(valid)
+  return {sheet:tile.sheet,png:tile.png??=encode(tile.canvas),cacheHits,
+    review:review?(tile.review??=previewReview(tile.canvas,tile.sheet)):undefined}
 }
 export async function overview(deck:Deck,pages:number[],columns:number,valid:()=>boolean){
   const rows=Math.ceil(pages.length/columns),gap=10,label=24

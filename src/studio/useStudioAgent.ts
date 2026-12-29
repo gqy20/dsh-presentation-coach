@@ -11,6 +11,8 @@ import {picture,type OutputFormat} from './actions'
 import {clipData} from './clips'
 import {elementReport,styleReport,imageReport} from './quality'
 import {standardize} from './consistency'
+import {operationLabels} from './design-operations'
+import {useDesignPreferences} from '../workspace/design-preferences-client'
 import {layout} from './layout'
 import {reconcile} from './reconcile'
 import {measured} from './performance'
@@ -51,7 +53,9 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
   const visiblePage=useRef(page.id)
   visiblePage.current=page.id
   const access:Access={scope:grant.scope,numbers:snapshots?.map(row=>row.number)??[selectedIndex+1]}
+  const personalDesign=useDesignPreferences()
   const binding=useConversation(session,{
+    personalDesign,
     cloudEnabled:!!options.cloud,
     references:options.quotes.references,scope:grant.scope,snapshots,design:draft.design,theme:draft.theme,footer:footerOf(draft),sectionName:active.sectionName,
     project:p.id,revision,pageId:active.id,visualRevision:visuals.get(active.id)?.revision,readOnly:grant.readOnly,index:selectedIndex,total:draft.pages.length,section:sections[selectedIndex],
@@ -134,7 +138,7 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
             return JSON.stringify({...result,checked})
           }
           const n=answer.previewPage
-          const {sheet,png,cacheHits}=await measured('batch.layout',()=>pagePreview(candidate,n,canRead),p.id,candidate,answer.traceId)
+          const {sheet,png,cacheHits,review}=await measured('batch.layout',()=>pagePreview(candidate,n,canRead,answer.review),p.id,candidate,answer.traceId)
           const counts=new Map<string,number>()
           const boxes=answer.compact?undefined:sheet.items.slice(0,60).map(({kind,role,x,y,w,h})=>{
             const n=role?(counts.get(role)??0)+1:0
@@ -147,20 +151,21 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
           const saved=candidate.pages[answer.previewPage-1].adjustments
           const manual=answer.compact?undefined:{ids:sheet.items.slice(0,60).map(item=>item.id),
             ...(saved&&{styles:Object.entries(saved).map(([id,s])=>[aliases.get(id)??id,s])}),stale,invalid}
-          return JSON.stringify({png,cacheHits,boxes,manual,totalElements:sheet.items.length,totalFindings:sheet.findings.length,checked,figures:imageReport(sheet.items),findings:sheet.findings.slice(0,12),...(tables.length&&{tables}),errors:sheet.errors,warnings:sheet.warnings})
+          return JSON.stringify({png,review,cacheHits,boxes,manual,totalElements:sheet.items.length,totalFindings:sheet.findings.length,checked,figures:imageReport(sheet.items),findings:sheet.findings.slice(0,12),...(tables.length&&{tables}),errors:sheet.errors,warnings:sheet.warnings})
         }
         const {deck,followId,standardized}=await measured('batch',async()=>buildCandidate(),p.id,draft,answer.traceId)
         const allPages=JSON.stringify(draft.design)!==JSON.stringify(deck.design)||draft.name!==deck.name||draft.theme!==deck.theme||draft.footer!==deck.footer||draft.pages.length!==deck.pages.length
         const batch=Array.from({length:Math.max(deck.pages.length,draft.pages.length)},(_,index)=>index)
           .filter(index=>allPages||draft.pages[index]!==deck.pages[index])
         if(!batch.length)throw new CoachError('NO_CHANGE',standardized?'没有可安全统一的项目，请查看 audit 的 consistency 结果':'本次提交没有变化，请修正后重提',{next:'correct'})
+        const op=answer.batch!
+        const styleLabel=op.restyle?.operation?operationLabels[op.restyle.operation]:op.restyle?.palette?'调整配色':op.restyle?'调整文字样式':op.transform?'调整元素位置与大小':op.standardize?'统一排版':undefined
         const detail=[draft.name!==deck.name&&'项目名 · '+deck.name,draft.theme!==deck.theme&&'主题 · '+themes[deck.theme],
           JSON.stringify(draft.design)!==JSON.stringify(deck.design)&&'科研排版',draft.footer!==deck.footer&&'页脚 · '+footers[footerOf(deck)],answer.batch!.insert?.length&&'新增 '+answer.batch!.insert.length+' 页',
           answer.batch!.delete?.length&&'删除原第 '+answer.batch!.delete.join('、')+' 页',answer.batch!.order&&'调整顺序',
-          standardized&&'统一排版 · 第 '+standardized.join('、')+' 页',answer.batch!.updates?.length&&'改写原第 '+answer.batch!.updates.map(item=>item.number).join('、')+' 页'].filter(Boolean).join('　')
+          standardized&&styleLabel&&styleLabel+' · 第 '+standardized.join('、')+' 页',answer.batch!.updates?.length&&'改写原第 '+answer.batch!.updates.map(item=>item.number).join('、')+' 页'].filter(Boolean).join('　')
         if(!canWrite())throw new CoachError('SCOPE_CHANGED','当前项目不可修改',{next:'stop'})
-        const op=answer.batch!
-        const labels=[op.restyle?.palette?'调整配色':op.restyle&&'调整文字样式',op.transform&&'调整元素位置与大小',standardized&&'统一排版',
+        const labels=[styleLabel,
           op.renumber&&'重排节号',op.order&&'调整页序',op.insert?.length&&'新增页面',op.delete?.length&&'删除页面',
           op.updates?.some(u=>u.section!==undefined||u.sectionName!==undefined)&&'调整分节',
           op.updates?.some(u=>u.images||u.imageFrom||u.clip!==undefined)&&'更新素材',

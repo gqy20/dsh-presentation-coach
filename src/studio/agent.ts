@@ -13,6 +13,7 @@ import { Commands } from './commands'
 import {canRebase} from './studio-merge'
 import {consistencySpec} from './consistency-spec'
 import {categories} from './batch'
+import {operationLabels} from './design-operations'
 import {elementFields,diagramFrames,supports} from './element-contract'
 import { batchMedia,fromWorkspace, type WorkspaceFiles } from './workspace-files'
 import {courseMetadata,type Course} from './course'
@@ -20,9 +21,11 @@ import { imageLimits } from './media'
 import { batchRefs,allowed, checkDeck, createDeck, expandBatch, validateBatch, type Access, type Snapshot, type Batch } from './batch'
 
 import {designOf,designTopics,visualRules,type Design} from './design'
+import {normalizeDesignPreferences,type DesignPreferences} from '../workspace/design-preferences'
 import {canvasCapabilities,helpTopics,studioHelp} from './design-help'
 export type {Editable} from './model'
 export type Selection={
+  personalDesign?:DesignPreferences
   cloudEnabled?:boolean
   readOnly?:boolean;visualRevision?:string
   canvas?:Page['canvas']
@@ -35,6 +38,7 @@ export type Selection={
 export type Suggestion=Pick<Selection,'project'|'revision'|'pageId'|'index'> & {
   cloud?:'status'|'check'|'sync'
   grid?:{numbers:number[];columns:number}
+  review?:boolean
   taskId?:string
   cursor:number; traceId?:string; media?:Record<string,string>; pages:Editable[]; reason:string; autoApply?:string
   auditFormat?:'pptx'|'pdf'|'both'; elementOffset?:number; auditPages?:number[]; previewPage?:number; compact?:boolean; format?:'pptx'|'pdf'|'both'; batch?:import('./batch').Batch; receipt?:string; access?:Access
@@ -159,7 +163,7 @@ function validateTarget(t:Selection):Selection {
         reference.shot!==undefined&&(typeof reference.shot!=='string'||!/^iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(reference.shot)))throw Error('选区无效')
     }
   }
-  return {references:t.references,sectionName:nameOfSection(t.sectionName),project:t.project,revision:t.revision,pageId:t.pageId,index:t.index,total:t.total,scope,snapshots,design:t.design&&designOf(t.design),theme:t.theme,footer:t.footer,
+  return {personalDesign:normalizeDesignPreferences(t.personalDesign),references:t.references,sectionName:nameOfSection(t.sectionName),project:t.project,revision:t.revision,pageId:t.pageId,index:t.index,total:t.total,scope,snapshots,design:t.design&&designOf(t.design),theme:t.theme,footer:t.footer,
     clip:t.clip,...(t.canvas&&{canvas:canvasOf(t.canvas)}),name:t.name.slice(0,120),section:t.section,page:editable(t.page),...(t.course&&{course:courseMetadata(t.course)}),source:t.source.slice(0,500),
     hasPicture:!!t.hasPicture,remarks:typeof t.remarks==='string'?t.remarks.slice(0,5000):undefined,
     candidate:t.candidate?.slice(0,2).map(editable),
@@ -403,8 +407,8 @@ export class SlideBridge {
       this.prune()
       if(action==='capabilities')return JSON.stringify({actions,association:{resume:'status',continuousBatch:true,readOnly:true,taskUndo:true},environment:officeEnvironment(),readFields:readable,help:helpTopics,
         consistency:{categories,actions:['audit','preview','batch'],elementAlign:elementFields.align.values,elementFont:supports('text','font')},
-        preview:{pages:['all','changed','number[]'],columns:[1,8],commit:true,help:'preview'},
-        batch:{restyle:true,transform:true,sections:true,renumber:true},
+        preview:{pages:['all','changed','number[]'],columns:[1,8],commit:true,review:true,help:'preview'},
+        batch:{restyle:true,restyleOperations:Object.keys(operationLabels),transform:true,sections:true,renumber:true},
         cloud:{scope:'all',payload:{action:['status','check','sync']},sync:'仅当前项目，需用户明确要求、直接保存授权和本轮读取'},
         elementStyles:{fields:elementFields,diagramFrames,unit:'px'},
         canvas:canvasCapabilities,maxPages:100,workspaceFiles:!!this.workspace,visionService:!!this.vision,exportFormats:['pptx','pdf','both'],exportScope:'all'})
@@ -510,7 +514,7 @@ export class SlideBridge {
         t.target=target;t.read=false;t.failed=undefined
       }
       const role=target.course?.kind??target.page.layout
-      if(action==='rules')return JSON.stringify({...visualRules(target.design,role),consistency:consistencySpec(target.design)})
+      if(action==='rules')return JSON.stringify({...visualRules(target.design,role),personalDesign:live.target.personalDesign,consistency:consistencySpec(target.design)})
       const autoApply=target.autoApply===this.active.get(t.sessionId)?.target.autoApply?target.autoApply:undefined
       const design=target.design&&{...target.design,designRules:undefined,visual:undefined}
       const snapshots=target.snapshots??[{number:target.index+1,section:target.section,sectionName:target.sectionName,...target.page,canvas:target.canvas,course:target.course,clip:target.clip,source:target.source,hasPicture:target.hasPicture}]
@@ -632,12 +636,14 @@ export class SlideBridge {
           if(!Number.isInteger(columns)||columns<1||columns>8)throw Error('columns 须为 1 到 8 的整数')
           grid={numbers,columns:Math.min(columns,numbers.length)}
         }
+        if(params?.review!==undefined&&(action!=='preview'||typeof params.review!=='boolean'||(grid&&params.review)))
+          throw new CoachError('INVALID_FIELDS','视觉评审仅支持单页 preview，请传 number 和布尔值 review',{field:'review',help:'preview'})
         const number=grid?.numbers[0]??auditPages?.[0]??(payload?params?.number:target.index+1)
         allowed(number,access)
         if(this.answers.has(t.sessionId))throw Error('请等待上一项操作结束')
         const {project,revision,pageId,index}=target
         // Candidate preview runs against the bound revision without reserving a submission.
-        const {number:_page,compact:_compact,mode:_mode,pages:_pages,columns:_columns,since:_since,...raw}=action==='preview'?params??{}:{}
+        const {number:_page,compact:_compact,review:_review,mode:_mode,pages:_pages,columns:_columns,since:_since,...raw}=action==='preview'?params??{}:{}
         const candidate:Batch=expandBatch(raw,access,target.total)
         if(candidate.insert!==undefined||candidate.delete!==undefined||candidate.order!==undefined)throw Error('单页预览不支持增删或重排页面')
         if(!grid&&candidate.updates!==undefined){
@@ -655,20 +661,21 @@ export class SlideBridge {
         const media=prep?await prep.pending:undefined
         timings.mediaMs=Date.now()-mediaStart
         prep?.guard()
-        const answer:Suggestion={grid,auditFormat,elementOffset,project,revision,pageId,index,access,batch:candidate,media,compact:params?.compact===true,...(auditPages?{auditPages}:{previewPage:number}),cursor:++this.sequence,pages:[],reason:'预览'}
+        const answer:Suggestion={grid,auditFormat,elementOffset,project,revision,pageId,index,access,batch:candidate,media,compact:params?.compact===true,review:params?.review===true,...(auditPages?{auditPages}:{previewPage:number}),cursor:++this.sequence,pages:[],reason:'预览'}
         this.answers.set(t.sessionId,answer)
         try{
           const reply=await this.commands.request(t.sessionId,{kind:'batch',token:t.token},exec.signal,traceId,timings)
           if(!current())throw this.invalid(session,ref)
           if(auditPages||action==='elements'){t.read=true;return reply}
-          const {png,totalElements,totalFindings,boxes,manual,tables,figures,findings,errors,warnings,checked,overview,cacheHits}=JSON.parse(reply)
+          const {png,review,totalElements,totalFindings,boxes,manual,tables,figures,findings,errors,warnings,checked,overview,cacheHits}=JSON.parse(reply)
           let candidateId:string|undefined
           if(Object.keys(candidate).length&&!target.readOnly&&!errors?.length&&(!grid||overview)){
             candidateId=randomUUID()
             const keep=(previews.get(t)??[]).filter(p=>p.revision===revision&&p.expires>Date.now()&&(!p.media||!media)).slice(-3)
             previews.set(t,[...keep,{id:candidateId,revision,scope:scopeKey(target),grantId:live.grantId,expires:Date.now()+300000,batch:candidate,media}])
           }
-          const data={number,candidateId,baseRevision:revision,overview,cacheHits,totalElements,totalFindings,checked,canvas:[1280,720],boxes,manual,tables,figures,findings,errors,warnings}
+          const data={number,candidateId,baseRevision:revision,overview,cacheHits,totalElements,totalFindings,checked,canvas:[1280,720],boxes,manual,tables,figures,findings,errors,warnings,
+            ...(answer.review&&{review:review??{unavailable:'当前右栏未返回评审证据，请重新加载插件后预览'}})}
           t.read=true
           try{
             const route=(exec.agent as Agent&{model?:{current:()=>{provider:string;model:string}|undefined}}).model?.current()
@@ -877,8 +884,8 @@ export class SlideBridge {
         '。'+(item.target.snapshots?prompt.batchScope!.replace('{{range}}',item.target.scope==='all'?'整份项目':item.target.snapshots.map(row=>row.number).join(',')):prompt.pageScope!)+
         '。'+(item.target.design?.emphasis===false?prompt.emphasisOff:prompt.emphasisOn)+'。'+fill(prompt.toolGate!)+'。'+prompt.safety!
       const references=item.target.references??[]
-      const rules=item.target.design?.visual||item.target.design?.designRules
-      const templateHint=rules?'。本项目有设计偏好，改稿前用本轮 ref 和 action=rules 按需读取。':''
+      const rules=item.target.design?.visual||item.target.design?.designRules||item.target.personalDesign
+      const templateHint=rules?'。有设计偏好，改稿前用本轮 ref 和 action=rules 按需读取。':''
       const {name,total,page,course,theme,design}=item.target
       const summary=JSON.stringify({name:name.slice(0,60),total,title:page.title.slice(0,60),layout:course?.kind??page.layout,
         theme,template:design?.template,hidden:page.hidden,chart:page.chart?.type,animations:page.animations?.length,effect:page.effect,hasPicture:item.target.hasPicture})

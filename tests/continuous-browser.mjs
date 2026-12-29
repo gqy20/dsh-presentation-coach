@@ -94,10 +94,14 @@ try{
   }
   const active=p.locator('.draft-binding[data-link-state="active"]')
   await mount()
+  const preferences={weight:'light',density:'low',purpose:'talk',notes:'优先展示证据图'}
+  await p.evaluate(v=>{localStorage.setItem('coach.presentation.design-preferences.v1',JSON.stringify(v));window.dispatchEvent(new Event('coach-design-preferences'))},preferences)
   await p.locator('.draft-binding').click()
   await p.locator('.draft-link-action').click()
   await active.waitFor()
   const ref=await enter('同步当前项目到坚果云')
+  assert.deepEqual((await execute('rules',ref)).personalDesign,preferences)
+  assert.ok(!JSON.stringify(await execute('status',ref)).includes(preferences.notes))
   const read=async()=> (await execute('read',ref,{pages:[1],fields:['title','notes']}))[0]
   assert.equal((await read()).title,'原始标题')
   assert.deepEqual(await execute('cloud',ref,{action:'sync'}),{connected:true,state:'same'})
@@ -175,6 +179,15 @@ try{
   assert.equal((await execute('outline',ref)).pages[1].sectionName,'第二节')
   assert.equal((await execute('elements',ref,{number:2})).elements.find(i=>i.id==='text-canvas-title').color,'FF946B')
   await assert.rejects(execute('batch',ref,{commit:painted.candidateId}),/REVISION_CONFLICT/)
+  const pass={number:2,review:true,restyle:{operation:'bolder',pages:[2],focus:'text-canvas-title'}}
+  const beforePass=await p.evaluate(async()=>(await window.saved()).revision)
+  const reviewed=await execute('preview',ref,pass)
+  assert.ok(reviewed.candidateId)
+  assert.equal(reviewed.review.source,'preview-canvas')
+  assert.equal(await p.evaluate(async()=>(await window.saved()).revision),beforePass)
+  assert.deepEqual((await execute('batch',ref,{commit:reviewed.candidateId})).updated,[2])
+  assert.equal((await execute('elements',ref,{number:2})).elements.find(i=>i.id==='text-canvas-title').bold,true)
+  assert.ok(!JSON.stringify(await p.evaluate(async()=>(await window.saved()).draft)).includes(preferences.notes))
   await active.click()
   await p.getByLabel('AI 修改方式').selectOption('view')
   await mount()
@@ -182,6 +195,7 @@ try{
   assert.equal(await p.getByLabel('AI 修改方式').inputValue(),'view')
   const view=await enter()
   assert.equal((await execute('status',view)).readOnly,true)
+  assert.equal((await execute('preview',view,{number:1,review:true,restyle:{operation:'quieter',pages:[1]}})).candidateId,undefined)
   assert.deepEqual(await execute('cloud',view,{action:'check'}),{connected:true,state:'local'})
   await assert.rejects(execute('cloud',view,{action:'sync'}),/SCOPE_DENIED/)
   assert.deepEqual(await p.evaluate(()=>window.transfers),['check'])
