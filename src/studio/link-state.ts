@@ -8,6 +8,23 @@ const page=/^[\w-]{1,80}$/
 const scopeKey=(session:string,project:string)=>'ppt-scope:'+JSON.stringify([session,project])
 const activeKey=(session:string)=>'ppt-active:'+session
 const applyKey=(session:string)=>'ppt-apply:'+session
+const projectKey=(session:string)=>'ppt-project:'+session
+
+// The active pointer is written synchronously with a grant. The last viewed
+// project can lag it by one effect, or be absent after a quota error.
+export function linkedProject(session:string,store?:Store):string|undefined{
+  try{
+    const active=JSON.parse((store??sessionStorage).getItem(activeKey(session))??'null')
+    if(typeof active?.token==='string'&&uid.test(active.token)&&typeof active.project==='string'&&page.test(active.project))return active.project
+  }catch{/* No usable link in this tab. */}
+}
+export function rememberedProject(session:string,store?:Store){
+  try{return linkedProject(session,store)??(store??sessionStorage).getItem(projectKey(session))??undefined}
+  catch{return undefined}
+}
+export function rememberProject(session:string,project:string,store?:Store){
+  try{(store??sessionStorage).setItem(projectKey(session),project)}catch{/* Keep the live editor usable. */}
+}
 
 // Keep only identifiers in this tab. The Host still checks the live target,
 // ownership, scope and version; opening a deck never grants access by itself.
@@ -48,7 +65,7 @@ export function restoreAuto(session:string|undefined,store?:Store){
   if(!session)return crypto.randomUUID()
   try{
     const value=(store??sessionStorage).getItem(applyKey(session))
-    if(value===null)return crypto.randomUUID()
+    if(value===null)return linkedProject(session,store)?undefined:crypto.randomUUID()
     return uid.test(value)?value:undefined
   }catch{return undefined}
 }

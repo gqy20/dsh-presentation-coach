@@ -1,6 +1,7 @@
 import {registerPicker,type PickerScope} from './directory-picker'
 import { Hint, type Session } from '../studio/Conversation'
-import { createElement, useMemo } from 'react'
+import { createElement, useEffect, useLayoutEffect, useMemo } from 'react'
+import {linkedProject} from '../studio/link-state'
 import { createRoot, type Root } from 'react-dom/client'
 import { App } from './client'
 import { activityFeed, panelId, type PanelScope } from './session-activity'
@@ -26,7 +27,7 @@ type Runtime={
   inject?(names:['sessionPanelActivities'],setup:(scope:PanelScope)=>void):unknown
   effect(setup:()=>()=>void):void
   sidebarRightTabs:{register(def:Record<string,unknown>):()=>void}
-  sidebarRight:{openTabIn(sessionId:string,kind:string):void}
+  sidebarRight:{openTabIn(sessionId:string,kind:string,options?:{paneId:string;openMode:'background-eager'}):void}
   sessions:{binding(sessionId:string):{session:{getSnapshot():{running:boolean};subscribe(fn:()=>void):()=>void}}|undefined}
 }
 const pluginId=panelId
@@ -44,14 +45,26 @@ function watchStyles(node:HTMLElement) {
   })
   return ()=>{cancelAnimationFrame(frame);fallback?.remove()}
 }
+const mounted=new Set<Session>()
 function DraftPanel(props:Session){
   const session=useMemo(()=>props,[props.sessionId])
+  useLayoutEffect(()=>{mounted.add(session);return ()=>{mounted.delete(session)}},[session])
   const attach=useMemo(()=>((node:HTMLElement|null)=>node?watchStyles(node):undefined),[])
   return createElement('section',{ref:attach,'data-presentation-coach':'','data-native-studio':'',
     'aria-label':'PPT 制作',style:{display:'flex',flexDirection:'column',minWidth:0,minHeight:0,flex:1,
       height:'100%',width:'100%',overflow:'hidden',background:'white'}},
 
     createElement(App,{session}))
+}
+// keepMounted retains a visited body, but after a reload an inactive tab may
+// have only its title. Reuse that exact pane without revealing or selecting it.
+type TitleProps={sessionId:string;useTabInfo:()=>{panel:{id:string};tab:{title:string;signal:AbortSignal}};restore:(paneId:string)=>void}
+function DraftTitle({sessionId,useTabInfo,restore}:TitleProps){
+  const {panel,tab}=useTabInfo()
+  useEffect(()=>{
+    if(!tab.signal.aborted&&linkedProject(sessionId)&&![...mounted].some(item=>item.sessionId===sessionId))restore(panel.id)
+  },[sessionId,tab.signal])
+  return tab.title
 }
 function StudioAction({sessionId,open,running}:{sessionId:string;open:()=>void;running:()=>boolean}){
   useStudioLauncher(sessionId,open,running)
@@ -84,6 +97,9 @@ export function apply(ctx:Runtime) {
       return s.subscribe(update)
     }
   })},props=>createElement(DraftPanel,{...props,key:props.sessionId}))
+  add<TitleProps>('sidebar.right.pane.tab.title',{key:pluginId,inject:(sessionId:string)=>({
+    sessionId,restore:(paneId:string)=>ctx.sidebarRight.openTabIn(sessionId,panel,{paneId,openMode:'background-eager'})
+  })},DraftTitle)
   add('conversation.input.left',{id:pluginId,inject:(sessionId:string)=>({sessionId})},Hint)
   add('conversation.session.header.actions',{id:pluginId,
     inject:(sessionId:string)=>({sessionId,open:()=>ctx.sidebarRight.openTabIn(sessionId,panel),

@@ -60,8 +60,10 @@ export function Hint({sessionId}:{sessionId:string}){
     </span></span>
 }
 
-// Serialize both focus and clear, including across unmount/remount of a session tab.
-const pending=new Map<string,Promise<unknown>>()
+// An old bundle's queued suspend must finish before its replacement resumes.
+// Share only in-flight work within this document, never across browser tabs.
+const queueKey=Symbol.for('dsh-presentation-coach.focusQueue')
+const pending=(globalThis as typeof globalThis & {[queueKey]?:Map<string,Promise<unknown>>})[queueKey]??=new Map<string,Promise<unknown>>()
 function send(id:string,payload:object,valid?:()=>boolean){
   // Bound every turn in the queue. A timeout refreshes focus only; commands
   // already claimed by the host are never reissued by the transport.
@@ -105,12 +107,9 @@ export function useConversation(session:Session|undefined, target:Selection,disa
   const disconnect=useRef<(()=>void)|undefined>(undefined)
   const running=useRef(false)
   useEffect(()=>{
-    if(!id||!anchor.current||activated)return
-    const observer=new IntersectionObserver(entries=>{
-      if(entries.some(entry=>entry.isIntersecting))activate(id)
-    })
-    observer.observe(anchor.current)
-    return ()=>observer.disconnect()
+    // Wait for useProjectLink to restore the page, not for a collapsed dock
+    // to enter the viewport. A validated token is still required below.
+    if(id&&!activated)activate(id)
   },[id,activated])
   useEffect(()=>{
     if(!session)return
@@ -141,7 +140,7 @@ export function useConversation(session:Session|undefined, target:Selection,disa
       owned=false;allowed.current=false;serial++;clear()
       latestControl.current.toggle(false)
       quoteRef.current?.clear()
-      void revoke(base)
+      if(holding)void revoke(base)
     }
     disconnect.current=unlink
     const suspend=()=>{
@@ -238,30 +237,43 @@ export function useConversation(session:Session|undefined, target:Selection,disa
     }
     // Duplicating a tab clones sessionStorage. Only the original tab may
     // silently resume its token; a duplicate needs a fresh explicit click.
+    let waiting:AbortController|undefined
+    function relinquish(){
+      waiting?.abort();waiting=undefined
+      holding=!navigator.locks;release?.();release=undefined
+    }
     function claim(){
       if(!navigator.locks){sync();return}
-      void navigator.locks.request('ppt-link:'+token,{ifAvailable:true},async lock=>{
-        if(disposed||hidden||!owned)return
+      // Allow a retiring renderer to release its lock. Never queue forever
+      // behind a live tab or take over when it eventually closes.
+      const request=waiting=new AbortController()
+      const timer=setTimeout(()=>request.abort(),1500)
+      void navigator.locks.request('ppt-link:'+token,{signal:request.signal},async lock=>{
+        if(waiting!==request||disposed||hidden||!owned)return
+        clearTimeout(timer)
         if(!lock){lost();return}
         holding=true;sync()
         await new Promise<void>(done=>{release=done})
-      }).catch(()=>{if(!disposed&&!hidden)lost()})
+      }).catch(()=>{if(waiting===request&&!disposed&&!hidden&&owned)lost()})
+        .finally(()=>clearTimeout(timer))
     }
-    function hide(){hidden=true;allowed.current=false;suspend();holding=!navigator.locks;release?.()}
+    function hide(){if(hidden)return;hidden=true;allowed.current=false;suspend();relinquish()}
     function restore(){if(hidden){hidden=false;claim()}}
     claim()
     window.addEventListener('pagehide',hide)
     window.addEventListener('pageshow',restore)
     window.addEventListener('online',wake)
     window.addEventListener('focus',wake)
+    document.addEventListener('resume',wake)
     document.addEventListener('visibilitychange',wake)
     return ()=>{
       disposed=true
       if(!hidden)suspend()
-      release?.()
+      relinquish()
       allowed.current=false;push.current=undefined;disconnect.current=undefined
       notices.stop();clearInterval(timer);window.removeEventListener('pagehide',hide);window.removeEventListener('pageshow',restore)
       window.removeEventListener('online',wake);window.removeEventListener('focus',wake);document.removeEventListener('visibilitychange',wake)
+      document.removeEventListener('resume',wake)
     }
   },[id,token,activated])
   useLayoutEffect(()=>push.current?.(identity,disabled),[id,token,activated,disabled,identity])

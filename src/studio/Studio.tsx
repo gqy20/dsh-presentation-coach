@@ -18,6 +18,7 @@ import {Splitter} from '../workspace/Splitter'
 import {feedback,suggestions} from './rehearsal'
 import {useProjectDraft,message} from './useProjectDraft'
 import {useStudioAgent,type Proposal} from './useStudioAgent'
+import {rememberProject,rememberedProject} from './link-state'
 import {DesignChoices} from './DesignChoices'
 import {useStudioExport} from './useStudioExport'
 import {useFolderSync} from './useFolderSync'
@@ -175,7 +176,7 @@ export function Studio(props:Props){
       const entries=await projects()
       setList(entries)
       if(props.projectId==='new'){chooseTemplate(true);return}
-      const id=props.projectId==='choose'?undefined:props.projectId??props.link?.project??(props.session?sessionStorage.getItem('ppt-project:'+props.session.sessionId):entries[0]?.id)
+      const id=props.projectId==='choose'?undefined:props.projectId??props.link?.project??(props.session?rememberedProject(props.session.sessionId):entries[0]?.id)
       if(id) setSelected(await getProject(id))
     })
   },[])
@@ -185,7 +186,7 @@ export function Studio(props:Props){
     return ()=>window.removeEventListener('coach-projects-discovered',reload)
   },[])
   useEffect(()=>{
-    if(props.session&&selected)sessionStorage.setItem('ppt-project:'+props.session.sessionId,selected.id)
+    if(props.session&&selected)rememberProject(props.session.sessionId,selected.id)
   },[props.session,selected?.id])
   const [choosingTemplate,chooseTemplate]=useState(false)
   const [creation,stage]=useState<Deck>()

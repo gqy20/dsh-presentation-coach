@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {build} from 'esbuild'
 const {outputFiles}=await build({entryPoints:['src/studio/link-state.ts'],bundle:true,platform:'node',format:'esm',write:false})
-const {restoreLink,storeLink,restoreAuto,storeAuto}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
+const {restoreLink,storeLink,restoreAuto,storeAuto,rememberProject,rememberedProject,linkedProject}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
 function storage(){
   const m=new Map()
   return {getItem:key=>m.get(key)??null,setItem:(key,value)=>m.set(key,value),removeItem:key=>m.delete(key),m}
@@ -11,6 +11,22 @@ const token='c81ef5be-b2bd-440c-9127-9f7dfbfa9f45'
 const ids=['slide-a','slide-b','slide-c']
 const grant={scope:'selected',ids:['slide-b'],readOnly:true}
 const link={token,grant,pageId:'slide-b'}
+
+test('重挂载优先恢复关联项目，缺失修改偏好不得提升为直接保存，存储拒绝时仍可打开编辑器',()=>{
+  const s=storage()
+  rememberProject('a','old',s)
+  storeLink('a','project',link,s)
+  assert.equal(rememberedProject('a',s),'project')
+  assert.equal(rememberedProject('b',s),undefined)
+  assert.equal(restoreAuto('a',s),undefined)
+  storeLink('a','project',{grant},s)
+  assert.equal(linkedProject('a',s),undefined)
+  assert.equal(rememberedProject('a',s),'old')
+  s.getItem=s.setItem=()=>{throw Error('denied')}
+  rememberProject('a','project',s)
+  assert.equal(rememberedProject('a',s),undefined)
+  assert.equal(restoreAuto('a',s),undefined)
+})
 
 test('只恢复当前标签页、同一会话的活动项目与已授权页 ID，主动断开不恢复',()=>{
   const s=storage()
