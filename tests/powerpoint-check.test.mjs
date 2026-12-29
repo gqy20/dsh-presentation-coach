@@ -28,6 +28,8 @@ test('Keynote 仅处理 Mac 临时副本，取消与授权错误均不切换引�
   })
   assert.deepEqual(result.pdf,pdf);await assert.rejects(access(folder),{code:'ENOENT'})
   for(const code of [-1743,-128,-1712])await assert.rejects(checkKeynote(bytes,'darwin',async()=>{throw {stderr:`(${code})`}}),/Keynote/)
+  await assert.rejects(checkKeynote(bytes,'darwin',async()=>{throw {stderr:'coach-save -1700 (-1700)'}}),/PDF 导出参数/)
+  await assert.rejects(checkKeynote(bytes,'darwin',async()=>{throw {stderr:'coach-open -600 (-600)'}}),/进程不可用/)
 })
 test('插件导出区分 MP3 与 MP4，隐藏页和中文讲稿保持独立',async()=>{
   const pages=['test.mp3','test.mp4'].map((clip,i)=>({id:'p'+i,title:'中文测试',notes:'私有讲稿',clip,hidden:i===1}))

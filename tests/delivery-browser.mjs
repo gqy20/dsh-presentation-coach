@@ -35,6 +35,12 @@ try{
       keynote++
       assert.equal(r.request().headers()['x-coach-static-check'],'keynote')
       assert.equal(r.request().postDataBuffer().subarray(0,2).toString(),'PK')
+      if(process.env.COACH_KEYNOTE_TEST==='1'){
+        await build({entryPoints:['src/workspace/powerpoint-check.ts'],platform:'node',bundle:true,outfile:'.build-tmp/key-delivery.cjs'})
+        const {checkKeynote}=await import('../.build-tmp/key-delivery.cjs')
+        const {pdf,media}=await checkKeynote(r.request().postDataBuffer())
+        return r.fulfill({contentType:'application/pdf',body:pdf,headers:{'x-coach-platform':'darwin','x-coach-media':encodeURIComponent(JSON.stringify(media))}})
+      }
       return r.fulfill({contentType:'application/pdf',body:readFileSync(await downloads[0].path()),
         headers:{'x-coach-platform':'darwin','x-coach-media':encodeURIComponent(JSON.stringify({videos:0,audios:0,issues:[]}))}})
     }
@@ -79,8 +85,16 @@ try{
   await p.keyboard.press('Escape')
   await p.getByRole('dialog',{name:'导出画面对照'}).waitFor({state:'detached'})
   assert.equal(native,2)
+  await click('导出');await click('导出并核对排版');await click('导出并用 Keynote 核对')
+  await click('查看 Keynote 排版')
+  await p.getByText('Keynote 静态画面对照').waitFor()
+  await p.getByText(/已对照 1 页，跳过 1 张隐藏页/).waitFor()
+  await p.keyboard.press('Escape')
+  await p.getByRole('dialog',{name:'导出画面对照'}).waitFor({state:'detached'})
+  assert.equal(keynote,1)
   {
     await click('导出');await click('导出并核对排版')
+    await modal.locator('summary').click()
     const [input]=await Promise.all([p.waitForEvent('filechooser'),click('选择 Keynote PDF')])
     await input.setFiles({name:'坏文件.pdf',mimeType:'application/pdf',buffer:Buffer.from('bad')})
     await modal.getByRole('alert').filter({hasText:'256 MB'}).waitFor()
@@ -89,7 +103,7 @@ try{
     await p.getByText(/已对照 1 页，跳过 1 张隐藏页/).waitFor()
     await p.keyboard.press('Escape')
     await p.getByRole('dialog',{name:'导出画面对照'}).waitFor({state:'detached'})
-    assert.equal(keynote,0);assert.equal(native,2)
+    assert.equal(keynote,1);assert.equal(native,2)
   }
   assert.deepEqual(await p.evaluate(()=>window.saved()),before)
   assert.deepEqual(errors,[])

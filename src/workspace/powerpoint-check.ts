@@ -122,19 +122,22 @@ const keynote=`on run argv
   tell application id "com.apple.Keynote"
     with timeout of 100 seconds
       try
-        if (count of documents) is not 0 then error number -2701
+        set priorIDs to id of every document
         open src
         set phase to "locate"
         repeat 100 times
-          if (count of documents) > 0 then exit repeat
+          set matchesFound to (every document whose name starts with copyStem)
+          if (count of matchesFound) > 0 then exit repeat
           delay 0.1
         end repeat
-        if (count of documents) is not 1 then error number -1728
-        set candidateID to id of document 1
+        if (count of matchesFound) is not 1 then error number -1728
+        set candidateID to id of item 1 of matchesFound
+        if priorIDs contains candidateID then error number -1728
         if (name of document id candidateID) does not start with copyStem then error number -1728
         set copyID to candidateID
         set phase to "save"
-        export document id copyID to dst as PDF with properties {export style:IndividualSlides, all stages:false, skipped slides:false, borders:false, slide numbers:false, date:false, include comments:false, PDF image quality:Best}
+        -- Keynote's print-date key is Kxpd. AppleScript resolves bare date as its own type.
+        export document id copyID to dst as PDF with properties {export style:IndividualSlides, all stages:false, skipped slides:false, borders:false, slide numbers:false, «class Kxpd»:false, include comments:false, PDF image quality:Best}
         set phase to "close"
         close document id copyID saving no
       on error msg number n
@@ -166,7 +169,8 @@ const run=promisify(execFile)
 function macFailure(error:unknown,engine:string){
   const stderr=String((error as {stderr?:string})?.stderr??'')
   const code=stderr.match(/\((-\d+)\)\s*$/)?.[1]
-  if(engine==='Keynote'&&code==='-2701')return 'Keynote 已打开其他文稿。请先保存并关闭，或直接选择已导出的 PDF 进行核对。'
+  if(engine==='Keynote'&&code==='-600')return 'Keynote 进程不可用。请保存工作并重新打开 Keynote，或选择已导出的 PDF 核对。'
+  if(engine==='Keynote'&&code==='-1700'&&stderr.includes('coach-save'))return 'Keynote 无法转换 PDF 导出参数（-1700），请改用手动选择 Keynote PDF 核对。'
   if(engine==='Keynote'&&code==='-609')return 'Keynote 连接中断，可能已退出。请改用手动选择 Keynote PDF 核对。'
   if(code==='-1743')return `macOS 未授权自动化，请在系统设置 → 隐私与安全性 → 自动化中检查对 ${engine} 的控制权限`
   if(code==='-1712')return `${engine} 响应超时，请检查是否有首次启动、登录或文件访问提示`
