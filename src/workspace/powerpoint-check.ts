@@ -235,7 +235,7 @@ export async function checkPowerPoint(bytes:Buffer,platform=process.platform,ren
       if(expected&&typeof report==='string'){
         const rows=new Map(report.trim().split(/\r?\n/).map(line=>{const [n,...values]=line.split(':').map(Number);return [n,values]}))
         const missing:string[]=[],unverified:number[]=[]
-        for(const [n,want] of expected){
+        for(const [n,want] of [...expected].sort(([a],[b])=>a-b)){
           const got=rows.get(n)
           if(!got||got.length!==3||!got.every(Number.isSafeInteger)){unverified.push(n);continue}
           const lost=['图表','视频','音频'].filter((_,i)=>got[i]<want[i])
