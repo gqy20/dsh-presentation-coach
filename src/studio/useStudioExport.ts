@@ -8,7 +8,7 @@ import {checkpoint} from './model'
 import {startMetric} from './performance'
 import {CoachError} from '../issues'
 import type {Grant} from './Scope'
-import type {draftPlanner,Sheet} from './layout'
+import {draftPlanner,type Sheet} from './layout'
 import {message,type DraftState} from './useProjectDraft'
 
 export function useStudioExport(state:DraftState,planner:ReturnType<typeof draftPlanner>,idx:number,grant:Grant,scopeNow:RefObject<Grant>){
@@ -31,7 +31,20 @@ export function useStudioExport(state:DraftState,planner:ReturnType<typeof draft
     }catch(error){setExportError(message(error))}
     finally{exportingRef.current=false;showExport('')}
   }
-  async function output(request:OutputFormat|'impress',agent=false,traceId=crypto.randomUUID() as string){
+  async function readingOutput(edition:typeof draft,format:'pdf'|'pptx'){
+    if(exportingRef.current)throw Error('正在导出，请稍后重试')
+    exportingRef.current=true
+    showExport('生成阅读版')
+    try{
+      await prepareFormulas(edition)
+      const full=draftPlanner()(edition,0,true)
+      if(full.errors.length)throw Error(full.errors[0])
+      const [file]=await new ExportCache().build(edition,full.results.map(row=>row.sheet!),format,{})
+      if(!live.current||current.current.draft!==draft)throw Error('演讲版已变化，请重新核对阅读版')
+      download(draft,file,'-阅读版.'+format)
+    }finally{exportingRef.current=false;showExport('')}
+  }
+  async function output(request:OutputFormat|'impress',agent=false,traceId=crypto.randomUUID() as string,delivered?:(file:File,sheets:Sheet[])=>void){
     if(exportingRef.current)throw new CoachError('EXPORT_BUSY','正在导出',{next:'check_status'})
     exportingRef.current=true
     const impress=request==='impress'
@@ -67,11 +80,13 @@ export function useStudioExport(state:DraftState,planner:ReturnType<typeof draft
         const paths=await outputFiles(base,files)
         finish(true,stats)
         setConfirmation({text:label+(paths[0]?.startsWith('dist/')?' 已写入 dist/':' 已导出到本机目录')+pdfNotice})
+        delivered?.(files[0],sheets)
         return JSON.stringify({state:'written',base:'源稿目录',paths,imageOnly:!!stats.imageOnly})
       }
       for(const file of files)download(draft,file,(impress?'-LibreOffice.':'.')+file.name.split('.').pop())
       const status='已触发 '+label+' 下载'+pdfNotice
       setConfirmation({text:status})
+      delivered?.(files[0],sheets)
       finish(true,stats)
       return JSON.stringify({state:'download_requested',suggestedNames:files.map(file=>impress?file.name.replace(/\.pptx$/,'-LibreOffice.pptx'):file.name),imageOnly:!!stats.imageOnly,
         message:'已触发下载，实际路径与完成状态未知，请查看下载记录，不扫描磁盘。'})
@@ -79,5 +94,5 @@ export function useStudioExport(state:DraftState,planner:ReturnType<typeof draft
       finish(false,stats);setExportError(message(error));throw error
     }finally{exportingRef.current=false;showExport('')}
   }
-  return {inspect,report:inspection?.draft===draft?inspection:undefined,closeReport:()=>review(undefined),cache,exporting,exportError,setExportError,output}
+  return {inspect,report:inspection?.draft===draft?inspection:undefined,closeReport:()=>review(undefined),cache,exporting,exportError,setExportError,output,readingOutput}
 }

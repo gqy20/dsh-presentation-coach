@@ -2,6 +2,8 @@ import {visibleExamples,exampleDeck} from '../workspace/Examples'
 import {ProjectBrowser} from '../workspace/ProjectBrowser'
 import {DurationInput,NotesResize,OutlineResize,VersionHistory,clock} from './EditorControls'
 import {ExportReview} from './ExportReview'
+import {DeliveryCheck} from './DeliveryCheck'
+import {ReadingEdition} from './ReadingEdition'
 import {EditorTools,type EditorTool} from './EditorTools'
 import {ConsistencyReview} from './ConsistencyReview'
 import {SlideGallery,trialSummary} from './SlideGallery'
@@ -526,10 +528,11 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
     setConfirmation({text:all.errors.length?'全稿检查 · '+all.errors.length+' 处待调整':'已重排 '+draft.pages.length+' 页'})
   }
   useSessionWork(session,'candidate',proposal?proposal.reason+' · 改稿待确认':'','attention')
-  blocked.current=!!tools||!!incoming||!!syncError||pendingSave||!!proposal||!!conflict
+  const [delivery,setDelivery]=useState<'reading'|'check'>()
+  blocked.current=!!delivery||!!tools||!!incoming||!!syncError||pendingSave||!!proposal||!!conflict
   const scopeNow=useRef(grant)
   scopeNow.current=grant
-  const {cache,exporting,exportError,setExportError,output,inspect,report:exportReview,closeReport}=useStudioExport(state,planner,idx,grant,scopeNow)
+  const {cache,exporting,exportError,setExportError,output,readingOutput,inspect,report:exportReview,closeReport}=useStudioExport(state,planner,idx,grant,scopeNow)
   const [selection,setSelection]=useState<{deck:Deck;refs:ElementReference[];highlight?:ElementReference}>({deck:draft,refs:[]})
   const advance=useRef<(()=>boolean)|null>(null)
   const [playback,setPlayback]=useState<(PreviewPlayback&{done:boolean})|null>(null)
@@ -547,7 +550,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
     setSelection({deck:draft,refs:[{key,number:idx+1,label:line.question?'试讲追问':'试讲原话',excerpt,box:{x:0,y:0,w:1280,h:720},elements:[]}]})
     if(document.activeElement===document.body)focusRequest.current={key,source:document.body}
   },[revisionLine])
-  const cloud=useProjectCloud(state,!!(busy||proposal||exporting||tools==='consistency'),settingsOpen,()=>openSettings('storage'))
+  const cloud=useProjectCloud(state,!!(busy||delivery||proposal||exporting||tools==='consistency'),settingsOpen,()=>openSettings('storage'))
   const {binding,compare,setCompare,reset}=useStudioAgent(state,{
     linkControl,cloud:cloud.cloud,
     quotes:{references,focusRequest,consume:keys=>setSelection(previous=>({...previous,refs:previous.refs.filter(ref=>!ref.key||!keys.includes(ref.key))})),
@@ -557,7 +560,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
         if(!binding.anchor.current?.getClientRects().length)session?.open()
         go(draft.pages[ref.number-1].id);setSelection({deck:draft,refs:references,highlight:{...ref}})
         requestAnimationFrame(()=>binding.anchor.current?.querySelector<SVGSVGElement>('.draft-select')?.focus({preventScroll:true}))}},
-    session,report,autoApply,feedbackEnabled,busy:busy||tools==='consistency',tab,idx,sections,grant,scopeNow,proposal,preview,output,saveNative
+    session,report,autoApply,feedbackEnabled,busy:busy||!!delivery||tools==='consistency',tab,idx,sections,grant,scopeNow,proposal,preview,output,saveNative
   })
   const autoExpanded=useRef(false)
   useEffect(()=>{
@@ -949,6 +952,8 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
       <div className="draft-actions">
         {session&&<ScopePicker binding={binding} draft={draft} grant={grant} change={value=>{setSelection({deck:draft,refs:[]});setGrant(value)}} autoApply={autoApply} onAuto={onAuto}/>}
         <ExportMenu disabled={busy||!!exporting} onExport={format=>output(format)} inspect={inspect} batch={<MultiExport list={list} current={p}/>}>
+          <button disabled={lockedTools} onClick={()=>setDelivery('check')}>导出并核对排版</button>
+          <button disabled={lockedTools} onClick={()=>setDelivery('reading')}>制作阅读版</button>
           <button onClick={()=>void run(()=>downloadSource(draft),'打包源稿与素材')}>源稿与素材 <small>ZIP</small></button>
           <button onClick={()=>download(draft,JSON.stringify(draft),'.json')}>项目备份 <small>JSON · 含配图</small></button>
           <button onClick={()=>download(draft,markdown(draft),'.md')}>纯文字 <small>Markdown</small></button>
@@ -1361,7 +1366,12 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
       })} title="将本地稿存为版本，再采用源稿内容">采用源稿</button>:syncError&&<button disabled={busy||pendingSave} onClick={()=>void run(retry)}>重试</button>}
       <button className="draft-disconnect" disabled={busy||pendingSave} onClick={disconnect} title="保留本地稿，停止源稿同步">{incoming?'保留本地并断开':'断开源稿'}</button>
     </div>}
-    {exportReview&&<ExportReview {...exportReview} copy={()=>{closeReport();void output('impress').catch(()=>{})}} close={closeReport} jump={n=>{closeReport();go(draft.pages[n-1].id)}}/>}
+    {delivery==='reading'&&<ReadingEdition projectId={p.id} deck={draft} active={idx+1} close={()=>setDelivery(undefined)} output={readingOutput}/>}
+    {delivery==='check'&&<DeliveryCheck draft={draft} output={output} close={()=>setDelivery(undefined)} jump={(n,element)=>{
+      setDelivery(undefined);go(draft.pages[n-1].id)
+      if(element)inspectLayer({page:draft.pages[n-1].id,object:element})
+    }}/>}
+    {!delivery&&exportReview&&<ExportReview {...exportReview} copy={()=>{closeReport();void output('impress').catch(()=>{})}} close={closeReport} jump={n=>{closeReport();go(draft.pages[n-1].id)}}/>}
     {source&&<LinkedSource source={source} remember={value=>void save(markdownKey(p.id),value).catch(()=>state.fail('无法更新 Markdown 关联'))} draft={draft} blocked={busy||!!proposal||pendingSave||current.current!==p}
       detach={detach} apply={(next,manual,followId)=>{
         const prior=manual?checkpoint(current.current,'外部更新前'):current.current
