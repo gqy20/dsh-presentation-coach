@@ -20,6 +20,13 @@ p.addSlide().addChart('bar',[{name:'测试',labels:['选项'],values:[1]}])
 const bytes=Buffer.from(await p.write({outputType:'arraybuffer',compression:true}))
 const pdf=Buffer.from('%PDF-1.7\n%%EOF')
 const media={videos:1,audios:1,issues:[]}
+test('Keynote 导入后的对象数量按原页核对，区分漏图和无法读取',async()=>{
+  const report=async text=>(await checkKeynote(bytes,'darwin',async(_,dest)=>{await writeFile(dest,pdf);return text})).media.issues
+  assert.deepEqual(await report('1:0:1:0\n2:0:0:1\n3:1:0:0\n'),[])
+  const issues=await report('1:0:0:0\n3:0:0:0\n')
+  assert.match(issues[0],/第 1 页视频.*第 3 页图表/)
+  assert.match(issues[1],/无法核实.*第 2 页/)
+})
 test('Keynote 仅处理 Mac 临时副本，取消与授权错误均不切换引擎',async()=>{
   let folder
   assert.throws(()=>checkKeynote(bytes,'win32'),/macOS/)

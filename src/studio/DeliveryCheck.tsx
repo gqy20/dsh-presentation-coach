@@ -60,7 +60,7 @@ export function DeliveryCheck({draft,output,close,jump}:{draft:Deck;output:Retur
         const {videos,audios,issues}=result.media
         const charts=engine==='Keynote'?sheets.flatMap((s,i)=>!draft.pages[i].hidden&&s.items.some(n=>n.kind==='chart')?[i+1]:[]):[]
         setMedia([`检测到 ${videos} 个视频、${audios} 个音频。播放效果需另行核对。`,...issues,
-          ...(charts.length?[`Keynote 可能漏掉原生图表，请重点核对原稿第 ${charts.join('、')} 页。`]:[])].join(' '))
+          ...(charts.length?[`请核对原稿第 ${charts.join('、')} 页的图表数值和标签位置。`]:[])].join(' '))
         setSource({draft,sheets,file:new File([result.pdf],engine+'.pdf',{type:'application/pdf'}),engine})
       }
     }catch(e){

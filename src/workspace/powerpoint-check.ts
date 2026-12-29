@@ -9,11 +9,12 @@ import JSZip from 'jszip'
 import type {MediaCheck} from '../studio/powerpoint-check'
 
 const invalid='仅可检查本次导出的标准 PPTX，请检查文件及素材是否完整'
-const unsafe='文件含外部资源或非标准嵌入内容，未启动 PowerPoint'
+const unsafe='文件含外部资源或非标准嵌入内容，未启动演示应用'
 const mb=1024*1024
+type Counts=Map<number,[number,number,number]>
 
 // Inspect the original package without extracting any paths or decoding media into RAM.
-export async function inspectPptx(bytes:Buffer):Promise<MediaCheck>{
+export async function inspectPptx(bytes:Buffer,expected?:Counts):Promise<MediaCheck>{
   if(bytes.length<4||bytes.length>256*mb||bytes.readUInt32LE()!==0x04034b50)throw Error(invalid)
   const zip=await JSZip.loadAsync(bytes).catch(()=>{throw Error(invalid)})
   const entries=Object.values(zip.files)
@@ -52,6 +53,8 @@ export async function inspectPptx(bytes:Buffer):Promise<MediaCheck>{
     if(!page&&!file.name.endsWith('.rels'))continue
     const doc=new DOMParser({onError:()=>{throw Error(invalid)}}).parseFromString(xml,'application/xml')
     if(page){
+      const charts=doc.getElementsByTagNameNS('http://schemas.openxmlformats.org/drawingml/2006/chart','chart').length
+      if(charts)expected?.set(page,[charts,0,0])
       for(const kind of ['videoFile','audioFile','media'])for(const item of Array.from(doc.getElementsByTagNameNS('*',kind)))
         embeds.push({page,kind,id:item.getAttribute(kind==='media'?'r:embed':'r:link')||''})
       continue
@@ -78,6 +81,11 @@ export async function inspectPptx(bytes:Buffer):Promise<MediaCheck>{
       (type!=='media'&&!rel.part.endsWith(type==='video'?'.mp4':'.mp3'))){bad.add(page);continue}
     if(type==='video')result.videos++
     if(type==='audio')result.audios++
+    if(expected&&(type==='video'||type==='audio')){
+      const row=expected.get(page)??[0,0,0]
+      row[type==='video'?1:2]++
+      expected.set(page,row)
+    }
   }
   if(bad.size)result.issues.push(`PPTX 第 ${[...bad].slice(0,20).join('、')}${bad.size>20?' 等':''} 页媒体引用或文件缺失`)
   return result
@@ -135,11 +143,21 @@ const keynote=`on run argv
         if priorIDs contains candidateID then error number -1728
         if (name of document id candidateID) does not start with copyStem then error number -1728
         set copyID to candidateID
+        set report to ""
+        repeat with k from 4 to count of argv
+          set pageIndex to (item k of argv) as integer
+          try
+            tell slide pageIndex of document id copyID
+              set report to report & pageIndex & ":" & (count of charts) & ":" & (count of movies) & ":" & (count of audio clips) & linefeed
+            end tell
+          end try
+        end repeat
         set phase to "save"
         -- Keynote's print-date key is Kxpd. AppleScript resolves bare date as its own type.
         export document id copyID to dst as PDF with properties {export style:IndividualSlides, all stages:false, skipped slides:false, borders:false, slide numbers:false, «class Kxpd»:false, include comments:false, PDF image quality:Best}
         set phase to "close"
         close document id copyID saving no
+        return report
       on error msg number n
         if copyID is not missing value then
           try
@@ -186,26 +204,45 @@ async function convert(source:string,dest:string,platform:'darwin'|'win32'){
     ['-NoProfile','-NonInteractive','-STA','-Command',windows],{...options,env:{...process.env,COACH_COPY:source,COACH_PDF:dest}})
 }
 let checking=false
-export function checkKeynote(bytes:Buffer,platform=process.platform,render=async(source:string,dest:string)=>{
-  await run('/usr/bin/osascript',['-e',keynote,source,dest,basename(source,'.pptx')],{timeout:120000,maxBuffer:65536})
-}){
+type Renderer=(...args:Parameters<typeof convert>)=>Promise<void|string>
+export function checkKeynote(bytes:Buffer,platform=process.platform,render?:Renderer){
   if(platform!=='darwin')throw Error('Keynote 核对仅支持 macOS')
-  return checkPowerPoint(bytes,platform,render,'Keynote')
+  const expected:Counts=new Map()
+  const native=async(source:string,dest:string)=>{
+    const pages=[...expected.keys()]
+    if(pages.length>100||pages.some(n=>!Number.isSafeInteger(n)||n<1||n>100))throw Error(invalid)
+    const {stdout}=await run('/usr/bin/osascript',['-e',keynote,source,dest,basename(source,'.pptx'),...pages.map(String)],{timeout:120000,maxBuffer:65536})
+    return stdout
+  }
+  return checkPowerPoint(bytes,platform,render??native,'Keynote',expected)
 }
-export async function checkPowerPoint(bytes:Buffer,platform=process.platform,render=convert,engine='PowerPoint'){
+export async function checkPowerPoint(bytes:Buffer,platform=process.platform,render:Renderer=convert,engine='PowerPoint',expected?:Counts){
   if(platform!=='darwin'&&platform!=='win32')throw Error('本机 PowerPoint 静态检查仅支持 macOS 和 Windows')
   if(checking)throw Error('另一份静态检查正在进行中')
   checking=true
   try{
-    const media=await inspectPptx(bytes)
+    const media=await inspectPptx(bytes,expected)
     const directory=await mkdtemp(join(await realpath(tmpdir()),'dsh-ppt-check-'))
     try{
       const source=join(directory,randomUUID()+'.pptx'),dest=join(directory,'render.pdf')
       await writeFile(source,bytes,{mode:0o600,flag:'wx'})
-      try{await render(source,dest,platform)}catch(error){
+      let report
+      try{report=await render(source,dest,platform)}catch(error){
         if((error as {killed?:boolean})?.killed)throw Error(`${engine} 检查超时，请核对是否有等待响应的窗口`)
         if(platform==='darwin')throw Error(macFailure(error,engine))
         throw Error('PowerPoint 未能转换临时副本，请检查桌面版安装、自动化授权和文件访问权限')
+      }
+      if(expected&&typeof report==='string'){
+        const rows=new Map(report.trim().split(/\r?\n/).map(line=>{const [n,...values]=line.split(':').map(Number);return [n,values]}))
+        const missing:string[]=[],unverified:number[]=[]
+        for(const [n,want] of expected){
+          const got=rows.get(n)
+          if(!got||got.length!==3||!got.every(Number.isSafeInteger)){unverified.push(n);continue}
+          const lost=['图表','视频','音频'].filter((_,i)=>got[i]<want[i])
+          if(lost.length)missing.push(`第 ${n} 页${lost.join('、')}`)
+        }
+        if(missing.length)media.issues.push(`Keynote 导入后对象减少，请核对${missing.slice(0,15).join('，')}${missing.length>15?'等':''}。`)
+        if(unverified.length)media.issues.push(`无法核实 Keynote 第 ${unverified.slice(0,15).join('、')} 页的对象数量。`)
       }
       const stat=await lstat(dest).catch(()=>null)
       if(!stat?.isFile()||stat.size>256*mb)throw Error(`${engine} 未返回可读取的 PDF 或文件超过 256 MB`)
