@@ -116,21 +116,31 @@ end run`
 const keynote=`on run argv
   set src to (POSIX file (item 1 of argv)) as alias
   set dst to POSIX file (item 2 of argv)
-  set importedDoc to missing value
+  set copyStem to item 3 of argv
+  set copyID to missing value
   set phase to "open"
   tell application id "com.apple.Keynote"
     with timeout of 100 seconds
       try
-        set importedDoc to open src
-        if importedDoc is missing value then error number -1728
+        if (count of documents) is not 0 then error number -2701
+        open src
+        set phase to "locate"
+        repeat 100 times
+          if (count of documents) > 0 then exit repeat
+          delay 0.1
+        end repeat
+        if (count of documents) is not 1 then error number -1728
+        set candidateID to id of document 1
+        if (name of document id candidateID) does not start with copyStem then error number -1728
+        set copyID to candidateID
         set phase to "save"
-        export importedDoc to dst as PDF with properties {export style:IndividualSlides, all stages:false, skipped slides:false, borders:false, slide numbers:false, date:false, include comments:false, PDF image quality:Best}
+        export document id copyID to dst as PDF with properties {export style:IndividualSlides, all stages:false, skipped slides:false, borders:false, slide numbers:false, date:false, include comments:false, PDF image quality:Best}
         set phase to "close"
-        close importedDoc saving no
+        close document id copyID saving no
       on error msg number n
-        if importedDoc is not missing value then
+        if copyID is not missing value then
           try
-            close importedDoc saving no
+            close document id copyID saving no
           end try
         end if
         error ("coach-" & phase & " " & (n as text)) number n
@@ -156,6 +166,8 @@ const run=promisify(execFile)
 function macFailure(error:unknown,engine:string){
   const stderr=String((error as {stderr?:string})?.stderr??'')
   const code=stderr.match(/\((-\d+)\)\s*$/)?.[1]
+  if(engine==='Keynote'&&code==='-2701')return 'Keynote 已打开其他文稿。请先保存并关闭，或直接选择已导出的 PDF 进行核对。'
+  if(engine==='Keynote'&&code==='-609')return 'Keynote 连接中断，可能已退出。请改用手动选择 Keynote PDF 核对。'
   if(code==='-1743')return `macOS 未授权自动化，请在系统设置 → 隐私与安全性 → 自动化中检查对 ${engine} 的控制权限`
   if(code==='-1712')return `${engine} 响应超时，请检查是否有首次启动、登录或文件访问提示`
   if(code==='-128')return `已取消 ${engine} 核对`
@@ -171,7 +183,7 @@ async function convert(source:string,dest:string,platform:'darwin'|'win32'){
 }
 let checking=false
 export function checkKeynote(bytes:Buffer,platform=process.platform,render=async(source:string,dest:string)=>{
-  await run('/usr/bin/osascript',['-e',keynote,source,dest],{timeout:120000,maxBuffer:65536})
+  await run('/usr/bin/osascript',['-e',keynote,source,dest,basename(source,'.pptx')],{timeout:120000,maxBuffer:65536})
 }){
   if(platform!=='darwin')throw Error('Keynote 核对仅支持 macOS')
   return checkPowerPoint(bytes,platform,render,'Keynote')

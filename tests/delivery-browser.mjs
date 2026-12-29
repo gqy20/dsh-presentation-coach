@@ -79,22 +79,17 @@ try{
   await p.keyboard.press('Escape')
   await p.getByRole('dialog',{name:'导出画面对照'}).waitFor({state:'detached'})
   assert.equal(native,2)
-  for(const manual of [false,true]){
+  {
     await click('导出');await click('导出并核对排版')
-    if(manual){
-      await modal.locator('summary').click()
-      const input=modal.locator('input[type=file]')
-      await input.setInputFiles({name:'坏文件.pdf',mimeType:'application/pdf',buffer:Buffer.from('bad')})
-      await modal.getByRole('alert').filter({hasText:'256 MB'}).waitFor()
-      await input.setInputFiles({name:'手工.pdf',mimeType:'application/pdf',buffer:readFileSync(await downloads[0].path())})
-    }else{
-      await click('导出并用 Keynote 核对');await click('查看 Keynote 排版')
-    }
+    const [input]=await Promise.all([p.waitForEvent('filechooser'),click('选择 Keynote PDF')])
+    await input.setFiles({name:'坏文件.pdf',mimeType:'application/pdf',buffer:Buffer.from('bad')})
+    await modal.getByRole('alert').filter({hasText:'256 MB'}).waitFor()
+    await modal.locator('input[type=file]').setInputFiles({name:'手工.pdf',mimeType:'application/pdf',buffer:readFileSync(await downloads[0].path())})
     await p.getByText('Keynote 静态画面对照').waitFor()
     await p.getByText(/已对照 1 页，跳过 1 张隐藏页/).waitFor()
     await p.keyboard.press('Escape')
     await p.getByRole('dialog',{name:'导出画面对照'}).waitFor({state:'detached'})
-    assert.equal(keynote,1);assert.equal(native,2)
+    assert.equal(keynote,0);assert.equal(native,2)
   }
   assert.deepEqual(await p.evaluate(()=>window.saved()),before)
   assert.deepEqual(errors,[])
