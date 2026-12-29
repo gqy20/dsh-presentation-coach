@@ -211,10 +211,17 @@ function arcSlice(cx:number,cy:number,r:number,inner:number,start:number,end:num
   return {x:minX,y:minY,w:Math.max(...xs)-minX,h:Math.max(...ys)-minY,path:points.map(p=>({...p,x:p.x-minX,y:p.y-minY,controls:p.controls?[p.controls[0]-minX,p.controls[1]-minY,p.controls[2]-minX,p.controls[3]-minY]:undefined}))}
 }
 export const {palettes,typography,academic:paperStyle,standard}=theme
+const serifFaces=['Source Han Serif SC','华文中宋','Songti SC','SimSun']
+const sansFaces=['思源黑体','Source Han Sans CN','Microsoft YaHei','PingFang SC','Hiragino Sans GB']
+export function fontFallbacks(face:string){
+  if(face===typography.serif||/Songti|SimSun|Serif|宋体|宋體/i.test(face))return {names:serifFaces,generic:'serif'}
+  if(/^(Georgia|Times New Roman)$/i.test(face))return {names:['Times New Roman','Georgia',...serifFaces],generic:'serif'}
+  if(/^(Consolas|Menlo|Courier New)$/i.test(face))return {names:['Consolas','Menlo','Courier New',...sansFaces],generic:'monospace'}
+  return {names:sansFaces,generic:'sans-serif'}
+}
 export function fontFamily(face=typography.font){
-  const fallback=face===typography.serif||/Songti|Serif|宋体/i.test(face)?'"Source Han Serif SC","华文中宋","Songti SC","SimSun",serif':
-    '"思源黑体","Source Han Sans CN","Microsoft YaHei","PingFang SC","Hiragino Sans GB",sans-serif'
-  return '"'+face+'",'+(face==='Consolas'?'"Menlo",':'')+fallback
+  const {names,generic}=fontFallbacks(face)
+  return [...new Set([face,...names])].map(name=>JSON.stringify(name)).join(',')+','+generic
 }
 export {units} from './chart-labels'
 export function wrap(s:string, width:number, size:number,measure?:(text:string,start:number)=>number) {

@@ -43,7 +43,7 @@ function identify(page:Page,items:Element[]){
 }
 
 function fits(item:Text){
-  const width=spanWidth(item.runs??[{text:item.value,bold:item.bold}],item.size,item)+Math.max(0,item.tracking??0)*Math.max(0,item.value.length-1)
+  const width=spanWidth(item.runs??[{text:item.value,bold:item.bold}],item.size,item)
   return width<=item.w+1&&item.size<=item.h
 }
 function safe(before:Sheet,after:Sheet,patches:ElementPatch[]){

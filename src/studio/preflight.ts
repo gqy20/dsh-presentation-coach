@@ -1,6 +1,6 @@
 import {imageReport,type Finding} from './quality'
 import {phase} from './animations'
-import {typography,type Run} from './geometry'
+import {fontFallbacks,typography,type Run} from './geometry'
 import type {Sheet} from './layout'
 import type {Deck} from './model'
 import {visualReview} from './visual-review'
@@ -84,7 +84,16 @@ export function preflight(deck:Deck,sheets:Sheet[],format:'pptx'|'pdf'|'both',pr
   const {cues,...audit}=visualAudit(deck,sheets,numbers)
   const review=visualReview(deck,sheets,numbers,cues)
   for(const {page,level,code,message,element} of review)if(code!=='LOW_CONTRAST')issues.push({page,level,code,fix:message,...(element&&{element})})
-  const fonts=Array.from(used,([name,pages])=>({name,pages:[...pages],status:probe(name)}))
+  const checked=new Map<string,Availability>()
+  function statusOf(name:string){
+    if(!checked.has(name))checked.set(name,probe(name))
+    return checked.get(name)!
+  }
+  const fonts=Array.from(used,([name,pages])=>{
+    const status=statusOf(name)
+    const alternative=status==='missing'?fontFallbacks(name).names.find(face=>statusOf(face)==='available'):undefined
+    return {name,pages:[...pages],status,...(alternative&&{alternative})}
+  })
   const rank={error:0,warning:1,suggestion:2}
   issues.sort((a,b)=>rank[a.level]-rank[b.level]||a.page-b.page)
   const risks=issues.filter(item=>item.level!=='suggestion').length+fonts.filter(f=>f.status!=='available').length

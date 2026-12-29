@@ -62,7 +62,8 @@ export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],er
         }
       }
       const height=offset
-      if(height>area.h||drawn.some(node=>Math.max(units(node.value)*node.size,spanWidth(node.runs??[{text:node.value,bold:node.bold}],node.size,node))+(node.tracking??0)*node.value.length>area.w)){
+      if(height>area.h||drawn.some(node=>Math.max(units(node.value)*node.size+(node.tracking??0)*Array.from(node.value).length,
+        spanWidth(node.runs??[{text:node.value,bold:node.bold}],node.size,node))>area.w)){
         if(shrink<10)continue
         errors.push('课程内容溢出 · 精简或拆页')
       }

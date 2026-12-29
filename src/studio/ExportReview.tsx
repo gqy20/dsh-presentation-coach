@@ -60,9 +60,11 @@ function Report({report,jump,copy}:{report:ReturnType<typeof preflight>;jump:(pa
     </div>}
     <section key={view}>
       {view==='fonts'?<>
-        <small>按浏览器测量估计。请在播放设备上复核字体和换行。</small>
+        <small>按本机浏览器估计，个别缺字可能使用其他字体。PPTX 保留指定字体，请在播放设备上复核换行。</small>
         {[...fonts,...report.fonts.filter(f=>f.status==='available')].map(f=><div key={f.name} className="draft-export-issue">
-          {f.name} · {{available:'可用',missing:'可能缺失',unknown:'无法判断'}[f.status]} · {f.pages.length} 页{links(f.pages)}
+          {f.name} · {{available:'可用',missing:'可能缺失',unknown:'无法判断'}[f.status]} · {f.pages.length} 页
+          {f.status==='missing'&&<p>{f.alternative?`可改用本机的 ${f.alternative}，或安装原字体后复查。`:'请安装原字体，或改用本机可用的字体后复查。'}</p>}
+          {links(f.pages)}
         </div>)}
       </>:<>
       {!groups.length&&<p>{fonts.length?'请核对播放设备上的字体。':'排版与播放检查通过'}</p>}

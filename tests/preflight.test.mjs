@@ -14,10 +14,27 @@ test('按实际文字、单元格与图表字体汇总页码，每种字体只�
     calls.push(name)
     return name==='Georgia'?'missing':'available'
   })
-  assert.deepEqual(calls,['Georgia','Microsoft YaHei','Arial'])
+  assert.deepEqual(calls,['Georgia','Times New Roman','Microsoft YaHei','Arial'])
+  assert.equal(report.fonts[0].alternative,'Times New Roman')
   assert.deepEqual(report.fonts[0].pages,[1,2])
   assert.equal(report.risks,1)
   assert.equal(localFont('Arial'),'unknown')
+})
+
+test('缺失字体按字形类别推荐本机可用候选，候选只检测一次且不改原稿',()=>{
+  const names=['宋体','SimSun','Microsoft YaHei','微软雅黑','Songti SC','PingFang SC','未确认']
+  const items=names.map(font=>({kind:'text',font,value:'中文 A'}))
+  const calls=[]
+  const {fonts,risks}=preflight({pages:[{}]},[{...sheet,items}],'both',name=>{
+    calls.push(name)
+    return ['Songti SC','PingFang SC'].includes(name)?'available':name==='未确认'?'unknown':'missing'
+  })
+  assert.deepEqual(fonts.map(f=>f.alternative),['Songti SC','Songti SC','PingFang SC','PingFang SC',undefined,undefined,undefined])
+  assert.equal(new Set(calls).size,calls.length)
+  assert.equal(risks,5)
+  assert.deepEqual(items.map(i=>i.font),names)
+  const missing=preflight({pages:[{}]},[{...sheet,items}],'pptx',()=> 'missing')
+  assert.ok(missing.fonts.every(f=>!f.alternative))
 })
 
 test('保留第 20 条以后的问题，合并重复提醒，按格式提示动态内容',()=>{

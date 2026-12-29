@@ -2,18 +2,20 @@ import {fontFamily,typography,units,type Run} from './geometry'
 import {mixedRuns,type FontOptions} from './mixed-fonts'
 const cache=new Map<string,number>()
 let ctx:CanvasRenderingContext2D|null|undefined
-export function measure(text:string,size:number,face:string,bold:boolean,italic=false){
-  if(typeof document==='undefined')return units(text)*size
+export function measure(text:string,size:number,face:string,bold:boolean,italic=false,tracking=0){
+  const estimate=()=>units(text)*size+(tracking?Array.from(text).length*tracking:0)
+  if(typeof document==='undefined')return estimate()
   if(ctx===undefined){
     ctx=document.createElement('canvas').getContext('2d')
     document.fonts?.addEventListener('loadingdone',()=>cache.clear())
   }
-  if(!ctx)return units(text)*size
+  if(!ctx)return estimate()
   const font=(italic?'italic ':'')+(bold?'bold ':'')+size+'px '+fontFamily(face)
-  const key=font+'\n'+text
+  const key=tracking+'\n'+font+'\n'+text
   const hit=cache.get(key)
   if(hit!==undefined)return hit
   ctx.font=font
+  ctx.letterSpacing=tracking+'px'
   const width=ctx.measureText(text).width
   if(cache.size>=4096)cache.clear()
   cache.set(key,width)
@@ -32,8 +34,8 @@ function romanWidth(text:string){
   return width
 }
 export type Face=FontOptions&{bibliography?:boolean;font?:string;bold?:boolean}
-export function spanWidth(runs:Run[],size:number,face:Face){
-  return runs.reduce((sum,r)=>sum+measure(r.text,r.size??size,r.font??face.font??typography.font,!!face.bold||r.bold,r.italic),0)
+export function spanWidth(runs:Run[],size:number,face:Face&{tracking?:number}){
+  return runs.reduce((sum,r)=>sum+measure(r.text,r.size??size,r.font??face.font??typography.font,!!face.bold||r.bold,r.italic,r.tracking??face.tracking),0)
 }
 // Retain the conservative export estimate when canvas is absent or narrower.
 export function lineWidth(runs:Run[],size:number,face:Face){

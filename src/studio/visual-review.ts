@@ -22,7 +22,7 @@ function luminance(color:RGB){
 }
 export function ink(text:Text):Box{
   const runs=text.runs??[{text:text.value,bold:text.bold}]
-  const w=spanWidth(runs,text.size,text)+runs.reduce((n,r)=>n+(r.tracking??text.tracking??0)*r.text.length,0)
+  const w=spanWidth(runs,text.size,text)
   const x=text.x+(text.w-w)*(text.align==='center'?.5:text.align==='right'?1:0)
   return {x,y:text.y+text.size*.15,w,h:text.size*.88}
 }
