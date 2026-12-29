@@ -78,7 +78,7 @@ try{
   await button('全部项目').click()
   await button('下载云端项目 22222222').click()
   await button('全部项目及偏好').click()
-  await p.getByText(/含个人模板/).waitFor()
+  await p.getByText('目录内项目，另含个人模板和追问规则、复盘记录、录音').waitFor()
   assert.ok(calls.some(c=>c.pull===other&&!c.project&&!c.preferences))
   assert.ok(calls.some(c=>c.action==='options'&&c.range==='personal'&&c.personal&&c.auto))
   assert.equal(await panel.locator('details,summary').count(),0)

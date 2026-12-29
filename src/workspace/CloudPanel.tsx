@@ -165,7 +165,7 @@ function CloudSettings({root,disabled,scope,project,projectName}:CloudProps){
   const allowed=(key:string)=>single?!!target&&key==='project/'+target:
     key==='preferences'?range==='personal':key.startsWith('project/')||scope!=='off'
   const conflicts=history?.conflicts.filter(allowed)??[]
-  const archive=scope==='off'?'':scope==='audio'?'、复盘记录和录音':'和复盘记录'
+  const extras=[range==='personal'&&'个人模板和追问规则',scope!=='off'&&'复盘记录',scope==='audio'&&'录音'].filter(Boolean)
   return <section aria-label="坚果云" className="coach-cloud">
     <div className="cloud-head"><Icon name="cloud" size={20}/><strong>坚果云</strong>
       <span className="cloud-state" aria-live="polite" data-tone={busy||state?.busy?'busy':error||failure?'error':conflicts.length?'warn':state?.connected?'ok':'idle'}>
@@ -173,11 +173,11 @@ function CloudSettings({root,disabled,scope,project,projectName}:CloudProps){
       {state?.connected?mode==='view'&&<button disabled={locked} title="移除凭据，保留本机和云端文件" onClick={()=>switchMode('disconnect')}>断开</button>:
         <a href="https://help.jianguoyun.com/?p=2064" target="_blank" rel="noreferrer">获取应用密码</a>}
     </div>
-    {!state?error&&<button onClick={()=>{fail('');reload(refresh+1)}}>重新读取</button>:<>
+    {!state?error&&<button onClick={()=>{fail('');reload(refresh+1)}}>重试</button>:<>
     {state.connected?<div className="cloud-linked">
       <span className="cloud-account">{state.account} · /{state.folder}</span>
       {mode==='view'?<SavedCredential key={root+state.account} kind="cloud" disabled={locked} edit={()=>switchMode('replace')}/>:<>
-        {mode==='replace'?<SecretInput label="新应用密码" placeholder="输入新应用密码" value={password} change={v=>{secret(v);fail('')}} disabled={inactive}/>:<small>断开将移除凭据，保留本机和云端文件。</small>}
+        {mode==='replace'?<SecretInput label="新应用密码" placeholder="新应用密码" value={password} change={v=>{secret(v);fail('')}} disabled={inactive}/>:<small>断开后移除凭据，保留本机和云端文件。</small>}
         {error&&<small role="alert">{error}</small>}
         <div className="coach-secret-controls"><button type="button" disabled={inactive} onClick={()=>switchMode('view')}>取消</button>
           {mode==='replace'?<button type="button" disabled={inactive||!password.trim()} onClick={()=>void run('replace-password')}>测试并保存</button>:
@@ -193,12 +193,12 @@ function CloudSettings({root,disabled,scope,project,projectName}:CloudProps){
     <div className="storage-modes cloud-range" role="group" aria-label="同步范围">
       {(Object.keys(ranges) as Range[]).map(r=><button type="button" key={r} disabled={locked} aria-pressed={range===r} onClick={()=>{if(r!==range)void change({range:r})}}>{ranges[r]}</button>)}
     </div>
-    <small>{single?missing?'打开项目后可同步当前稿件。':`仅同步「${projectName||project?.slice(0,8)}」，不含试讲和个人偏好。`:
-      `同步目录内全部项目${archive}${range==='personal'?'，含个人模板和追问规则':''}。`}</small>
+    <small>{single?missing?'请先打开项目':`仅同步「${projectName||project?.slice(0,8)}」，不含试讲和个人偏好`:
+      extras.length?`目录内项目，另含${extras.join('、')}`:'仅同步目录内的项目'}</small>
     <div className="cloud-options">
       <label className="draft-preference"><span>自动同步<small>当前项目保存 10 秒后同步，AI 改稿保存后尽快同步。每 5 分钟检查所选范围。</small></span>
         <input aria-label="自动同步" type="checkbox" role="switch" checked={auto} disabled={locked} onChange={()=>void change({auto:!auto})}/></label>
-      {!single&&<label className="draft-preference"><span>按需下载<small>云端新项目选中后再下载。</small></span>
+      {!single&&<label className="draft-preference"><span>按需下载<small>选中云端新项目时下载</small></span>
         <input aria-label="按需下载" type="checkbox" role="switch" checked={selective} disabled={locked} onChange={()=>void change({selective:!selective})}/></label>}
     </div>
     {state.connected?<>
@@ -211,7 +211,7 @@ function CloudSettings({root,disabled,scope,project,projectName}:CloudProps){
       </div>}
       {failure&&<p role="alert" title={failure.traceId}>{stages[failure.stage]??'同步'}失败 · {failure.code} · {failure.traceId.slice(0,8)}{retry&&'，请在 '+retry+' 后重试'}</p>}
       {selective&&!single&&history?.available?.filter(k=>k.startsWith('project/')).map(key=><button key={key} disabled={locked} onClick={()=>void run('sync',key)}>下载云端项目 {key.slice(8,16)}</button>)}
-      {!!conflicts.length&&<p role="alert">有 {conflicts.length} 项需核对，双方内容已保留。</p>}
+      {!!conflicts.length&&<p role="alert">{conflicts.length} 项待核对，已保留双方版本。</p>}
       {conflicts.map(key=>!key.startsWith('project/')?<small key={key}>{key==='preferences'?'模板与规则':'试讲记录 '+key.split('/')[1]?.slice(0,8)}</small>:review?.key===key?<div key={key} className="cloud-compare">
         <p>本机 · {review.data.local.name}　{differences(review.data.local,review.data.remote)}</p>
         <p>云端 · {review.data.remote.name}　{differences(review.data.remote,review.data.local)}</p>
@@ -221,7 +221,7 @@ function CloudSettings({root,disabled,scope,project,projectName}:CloudProps){
           <button disabled={locked} onClick={()=>void compare(key,review.data.token)}>另存本机副本并采用云端</button></div>
       </div>:<button key={key} disabled={locked} onClick={()=>void compare(key)}>对比项目 {single?projectName||key.slice(8,16):key.slice(8,16)}</button>)}
     </>:<div className="cloud-actions">
-        <small>已用同步盘时无需连接。</small>
+        <small>已用同步盘可跳过</small>
         <div className="cloud-connect">
           <button disabled={locked||!ready} onClick={()=>void run('test')}>测试连接</button>
           <button className="cloud-primary" disabled={locked||!ready} onClick={()=>void run('connect')}>连接</button>

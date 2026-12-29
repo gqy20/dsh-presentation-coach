@@ -10,21 +10,20 @@ export function DefinitionPanel({id, rules, edit, locked}: {
 }) {
   const clauses = id === 'question' || id === 'research' ? [...analysisRules[id], ...(id === 'research' ? analysisRules.review : [])] : undefined
   return <section key={id} className="coach-def-body" aria-label="定义原文">
-    {id === 'session' && <label className="coach-session-rule">用于现场分析和研读
+    {id === 'session' && <label className="coach-session-rule">现场分析与研读 · DSH 默认模型
       <textarea aria-label="本场追问规则" value={rules} disabled={locked} rows={4} onChange={e => edit(e.currentTarget.value)}/>
     </label>}
     {clauses && <ul className="coach-rule-list">{clauses.map(clause => <li key={clause}>{clause}</li>)}</ul>}
     {id === 'hooks' && <>
       <ol className="coach-flow">
-        {[['字幕定稿','分析当前发言'],['产生追问','启动文献研读'],['引文命中','逐条核对论断'],['补答定位','关联原问题，等待确认']].map(([event,result])=>
+        {[['字幕定稿','分析发言'],['产生追问','研读文献'],['引文命中','逐条核对论断'],['补答定位','关联原问题，待确认']].map(([event,result])=>
           <li key={event}><strong>{event}</strong><span>{result}</span></li>)}
       </ol>
-      <dl><dt>项目试讲</dt><dd>按版本和片号关联发言</dd>
-        <dt>会话改稿</dt><dd>仅在授权范围内操作。选择「仅查看」时不能改稿，「先确认」需确认后保存，「直接保存」可撤销。</dd></dl>
+      <dl><dt>试讲</dt><dd>按版本和片号关联发言</dd></dl>
       <TextDetail label="查看源码" title="事件钩子 · hooks.ts" text={coachHookSource}/>
     </>}
     {id === 'evidence' && <>
-      <p>按来源逐条匹配原文。摘录至少五个字符，匹配时统一字符形式、忽略空白与大小写。</p>
+      <p>每条摘录至少 5 个字符。按来源核对原文，统一字符形式，忽略空白和大小写。</p>
       <TextDetail label="查看源码" title="引文核对 · evidence.ts" text={coachEvidenceSource}/>
     </>}
     {id === 'project' && <>

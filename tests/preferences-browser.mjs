@@ -116,6 +116,8 @@ try{
   await notes.fill('  大图优先，少用分隔线  ')
   assert.equal(await p.evaluate(()=>window.personal),undefined)
   await savePrefs.click()
+  await p.getByRole('button',{name:'已保存',exact:true}).waitFor()
+  assert.equal(await savePrefs.count(),0)
   const expected={purpose:'talk',weight:'light',density:'balanced',notes:'大图优先，少用分隔线'}
   assert.deepEqual(await p.evaluate(()=>window.personal),expected)
   assert.deepEqual(await p.evaluate(()=>window.state),before)
@@ -142,6 +144,7 @@ try{
   await p.getByRole('button',{name:'取消',exact:true}).click()
   assert.equal(await notes.inputValue(),'编辑后的偏好')
   await clearPrefs.click();await savePrefs.click()
+  await p.getByRole('button',{name:'已清空',exact:true}).waitFor()
   assert.equal(await p.evaluate(()=>window.personal),undefined)
   await open('course');await category('偏好').click()
   assert.equal(await notes.inputValue(),'')
@@ -212,12 +215,13 @@ try{
         assert.equal(await p.getByRole('button',{name:'复制项目目录'}).count(),0)
         assert.deepEqual(await p.evaluate(()=>[cloudProps.project,cloudProps.projectName,cloudProps.disabled]),['12345678-1234-4234-8234-123456789abc','项目设置测试',true])
         assert.ok(await p.getByLabel('扫描目录').isDisabled())
-        await p.getByText('取消更改').click()
+        await p.getByRole('button',{name:'取消',exact:true}).click()
         assert.equal(await path.inputValue(),root)
         assert.ok(await p.getByLabel('扫描目录').isEnabled())
       }
       if(id==='diagnostics'){
-        await p.getByText('当前会话暂无 PPT 调用。').waitFor()
+        await p.getByText('本会话暂无 PPT 调用').waitFor()
+        assert.equal(await p.getByRole('option',{name:'耗时排行'}).count(),0)
         const tabs=p.getByRole('group',{name:'诊断类型'}).locator('button')
         assert.equal(await tabs.evaluateAll(nodes=>new Set(nodes.map(n=>n.offsetTop)).size),1)
         for(const title of ['AI 调用','性能记录','反馈记录']){

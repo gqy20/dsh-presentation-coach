@@ -38,9 +38,9 @@ function SessionCalls({data,view,choose}:{data:Analysis;view:string;choose:(name
   </>
   if(view==='generation'||view==='execution')return <CallList rows={view==='generation'?data.slowGeneration:data.slowExecution}/>
   if(view==='repeats')return <>
-    {data.previewReplays>0&&<p>{data.previewReplays} 次批改重复输出了先前预览的修改参数。</p>}
+    {data.previewReplays>0&&<p>{data.previewReplays} 次批量修改重复提交了预览参数。</p>}
     {data.repeatedPreviews.length>0&&<><p>{data.repeatedPreviews.map(([n,count])=>`第 ${n} 页 × ${count}`).join('、')}</p>
-      <small>按请求中的明确页码统计，跨版本合计。</small></>}
+      <small>仅统计指定页码的请求，跨版本合计。</small></>}
   </>
   const t=tools.find(tool=>tool.name===view)
   if(t)return <section className="coach-call-detail" aria-label={label(t.name)+'明细'}>
@@ -78,7 +78,7 @@ function TraceList({traces,metrics,names,result}:{traces:TraceRow[];result?:Resu
     {match&&<div>按时间匹配当前会话第 {match.turn} 轮 · 参数生成 {ms(match.generationMs)} · 调度 {ms(match.dispatchMs)} · 工具执行 {ms(match.executionMs)} · 整步至返回 {ms(match.stepMs)}</div>}
     {(Object.keys(hostStages) as (keyof typeof hostStages)[]).map(k=>row[k]!=null&&<div className="coach-call-stage" key={k}><span>{hostStages[k]}</span><span>{ms(row[k])}</span></div>)}
     {parts.map((p,i)=><div className="coach-call-stage" key={i}><span>{names[p.operation!]??p.operation}{p.success===false&&' · 失败'}</span><span>{ms(p.durationMs)}</span></div>)}
-    <small>分段可能重叠，异步上报的记录需刷新查看。</small>
+    <small>分段可能重叠。刷新可查看新记录。</small>
   </section>
 }
 export function CallPanel({sessionId,events,metrics,names}:Props){
@@ -93,28 +93,29 @@ export function CallPanel({sessionId,events,metrics,names}:Props){
   const [selected,choose]=useState('overview')
   const picker=useRef<HTMLSelectElement>(null)
   const data=sessionId?result?.analysis:undefined
-  const views:Record<string,string>={overview:'耗时排行'}
+  const views:Record<string,string>=data?.ppt?{overview:'耗时排行'}:{}
   if(data?.slowGeneration.length)views.generation='生成最慢'
   if(data?.slowExecution.length)views.execution='执行最慢'
   if(data?.previewReplays||data?.repeatedPreviews.length)views.repeats='重复预览'
   if(data?.failures.length)views.failures=`近期失败 · ${data.failures.length}`
-  views.traces='本次运行 · 调用分段'
-  if(result)views.history='本机版本对比'
-  const view=Object.hasOwn(views,selected)||data?.tools.some(t=>t.name===selected)?selected:'overview'
+  if(data?.ppt||traces.length)views.traces='本次运行 · 调用分段'
+  if(data?.ppt||result?.history.length)views.history='本机版本对比'
+  const view=Object.hasOwn(views,selected)||data?.tools.some(t=>t.name===selected)?selected:Object.keys(views)[0]
   function navigate(name:string){choose(name);picker.current?.focus()}
   return <div className="coach-log-content coach-calls">
-    {failed?<p role="alert">统计请求失败，请刷新重试。</p>:!result?<p role="status">正在获取会话统计…</p>:!sessionId?<p>请在 DSH 会话中查看调用和用量。</p>:<UsageSummary data={result.usage}/>}
-    <div className="coach-call-nav">
+    {failed?<p role="alert">统计请求失败，请刷新。</p>:!result?<p role="status">读取中…</p>:!sessionId?<p>请在 DSH 会话中查看用量</p>:<UsageSummary data={result.usage}/>}
+    {data&&!data.ppt&&<p>本会话暂无 PPT 调用</p>}
+    {view&&<div className="coach-call-nav">
       <select ref={picker} aria-label="调用分析视图" value={view} onChange={e=>choose(e.target.value)}>
         {Object.entries(views).map(([value,text])=><option key={value} value={value}>{text}</option>)}
         {!!data?.tools.length&&<optgroup label="工具明细">{data.tools.map(t=><option key={t.name} value={t.name}>{label(t.name)}</option>)}</optgroup>}
       </select>
-      {view!=='overview'?<button type="button" onClick={()=>navigate('overview')}>返回排行</button>:!!data?.failures.length&&<button type="button" onClick={()=>navigate('failures')}>{views.failures}</button>}
-    </div>
+      {view!=='overview'?views.overview&&<button type="button" onClick={()=>navigate('overview')}>返回排行</button>:!!data?.failures.length&&<button type="button" onClick={()=>navigate('failures')}>{views.failures}</button>}
+    </div>}
     {view==='traces'?<TraceList traces={traces} metrics={metrics} names={names} result={result}/>:view==='history'&&result?<>
-      {result.history.length?<><small>同项目、同页数和同模式下最近两个构建的成功耗时中位数，新构建记录在前。</small>
+      {result.history.length?<><small>同项目、页数和模式下，最近两版成功调用的耗时中位数。新版在前。</small>
         {result.history.map((row,i)=><div className="coach-call-record" key={i}><span>{names[row.operation]??row.operation} · {row.pages} 页 · {row.mode}</span>
           <small>{row.versions.map(v=>`${v.build}　${ms(v.medianMs)}（${v.count} 次）`).join(' / ')}</small></div>)}</>:<p>暂无同项目、同页数的跨版本样本。</p>}
-    </>:data?.ppt?<SessionCalls data={data} view={view} choose={navigate}/>:data&&<p>当前会话暂无 PPT 调用。</p>}
+    </>:data?.ppt?<SessionCalls data={data} view={view} choose={navigate}/>:null}
   </div>
 }

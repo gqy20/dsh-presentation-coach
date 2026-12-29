@@ -50,7 +50,7 @@ export function SpeechSettings({locked}:{locked:boolean}){
       <span>移除插件密钥？</span><button type="button" autoFocus disabled={disabled} onClick={()=>reset()}>取消</button>
       <button type="button" data-danger disabled={disabled} onClick={()=>void submit(true)}>{busy?'移除中…':'确认移除'}</button>
     </div>:editing?<>
-      <SecretInput label="千问 API Key" value={key} disabled={disabled} placeholder={configured?'输入新密钥':'输入已开通实时语音的密钥'} change={v=>{setKey(v);fail('')}}/>
+      <SecretInput label="千问 API Key" value={key} disabled={disabled} placeholder={configured?'新密钥':'密钥需开通实时语音'} change={v=>{setKey(v);fail('')}}/>
       <div className="coach-secret-controls">
         {configured&&<button type="button" disabled={disabled} onClick={()=>reset()}>取消</button>}
         <button type="submit" disabled={disabled||!key.trim()}>{busy?'测试中…':'测试并保存'}</button>

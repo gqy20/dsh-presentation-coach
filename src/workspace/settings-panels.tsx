@@ -55,6 +55,7 @@ function PersonalDesign(){
   const [pending,stage]=useState<DesignPreferences>()
   const [message,report]=useState('')
   const current=pending??saved??{}
+  const result=!pending&&message
   function change(key:keyof DesignPreferences,value:string){
     const next={...current,[key]:value}
     if(!value)delete next[key]
@@ -63,32 +64,32 @@ function PersonalDesign(){
   function save(){
     try{
       const result=saveDesignPreferences(current)
-      report(result?'已保存到本机':'已清空');stage(undefined)
+      report(result?'已保存':'已清空');stage(undefined)
     }catch{report('未保存，请检查本机存储或输入内容')}
   }
   return <fieldset className="coach-personal-design" aria-label="个人设计偏好">
-    <small>本机各项目共用，关联对话的 AI 可读取。项目规则优先，保存偏好不会改稿。</small>
+    <small>本机项目共用，关联会话的 AI 可读。项目规则优先，保存不改稿。</small>
     {(Object.keys(designChoices) as (keyof typeof designChoices)[]).map(key=>{
       const {label,options}=designChoices[key]
-      return <label key={key} className="coach-setting-row">{label}<select aria-label={label} value={current[key]??''} onChange={e=>change(key,e.target.value)}>
+      return <label key={key} className="coach-setting-row">{key==='purpose'?'用途':label}<select aria-label={label} value={current[key]??''} onChange={e=>change(key,e.target.value)}>
         <option value="">不限</option>
         {Object.entries(options).map(([v,text])=><option value={v} key={v}>{text}</option>)}
       </select></label>
     })}
-    <label className="coach-design-rules">补充偏好<textarea rows={2} maxLength={360} aria-label="补充偏好" value={current.notes??''}
-      placeholder="保留大图，少用边框和装饰线" onChange={e=>change('notes',e.target.value)}/></label>
+    <label className="coach-design-rules">补充<textarea rows={2} maxLength={360} aria-label="补充偏好" value={current.notes??''}
+      placeholder="大图优先，少用边框" onChange={e=>change('notes',e.target.value)}/></label>
     <div className="coach-setting-row">
       <button type="button" disabled={!Object.keys(current).length} onClick={()=>{stage({});report('保存后清空')}}>清空</button>
-      <small role="status">{message}</small>
+      <small role="status">{pending?message:''}</small>
       {pending&&<button type="button" onClick={()=>{stage(undefined);report('')}}>取消</button>}
-      <button type="button" disabled={!pending} onClick={save}>保存偏好</button>
+      <div role="status"><button type="button" aria-label={result||'保存偏好'} disabled={!pending} onClick={save}>{result||'保存'}</button></div>
     </div>
   </fieldset>
 }
 export function ProjectSettings({draft,edit,openEditor,disabled,folder,branch,readBranch}:ProjectControls){
   const [failed,setFailed]=useState(false)
   const [category,select]=useState('常规')
-  if(!draft)return <section className="coach-def-body"><strong>个人设计偏好</strong><PersonalDesign/></section>
+  if(!draft)return <section className="coach-def-body"><strong>个人偏好</strong><PersonalDesign/></section>
   const design=draft.design??{}
   const hasCover=!!(design.defense||isCourse(draft)||design.brand)
   const categories=['常规',...(hasCover?['封面']:[]),'排版','表格','偏好']
@@ -129,7 +130,7 @@ export function ProjectSettings({draft,edit,openEditor,disabled,folder,branch,re
         {Object.entries(citationFormats).map(([key,name])=><option key={key} value={key}>{name}</option>)}
       </select></label>
       {design.topSource&&design.citationFormat==='custom'&&<CitationTemplate design={design} change={change}/>}
-      <label className="coach-setting-row">标题节号<select value={(design.numbering??draft.pages.some(p=>!!p.section))?'on':'off'} onChange={e=>change({numbering:e.target.value==='on'})}><option value="on">标题左侧</option><option value="off">隐藏</option></select></label>
+      <label className="coach-setting-row">节号<select value={(design.numbering??draft.pages.some(p=>!!p.section))?'on':'off'} onChange={e=>change({numbering:e.target.value==='on'})}><option value="on">标题左侧</option><option value="off">隐藏</option></select></label>
       <label className="coach-setting-row">大图解读<select value={design.direction??'top'} onChange={e=>change({direction:e.target.value as Design['direction']})}>
         {Object.entries(directions).map(([key,name])=><option key={key} value={key}>{name}</option>)}
       </select></label>
@@ -146,14 +147,14 @@ export function ProjectSettings({draft,edit,openEditor,disabled,folder,branch,re
       </>}
       {active==='表格'&&<>
       <label className="coach-setting-row">表宽<select value={design.table?.width??'auto'} onChange={e=>change({table:{...design.table,width:e.target.value==='auto'?'auto':Number(e.target.value)}})}>
-        <option value="auto">随内容调整</option>{Array.from(new Set([65,75,85,90,design.table?.width])).map(w=>typeof w==='number'?<option key={w} value={w}>{w}%</option>:null)}
+        <option value="auto">自适应</option>{Array.from(new Set([65,75,85,90,design.table?.width])).map(w=>typeof w==='number'?<option key={w} value={w}>{w}%</option>:null)}
       </select></label>
       <label className="coach-setting-row">行距<select value={design.table?.density??'standard'} onChange={e=>change({table:{...design.table,density:e.target.value as 'compact'|'standard'|'loose'}})}>
         <option value="compact">紧凑</option><option value="standard">标准</option><option value="loose">宽松</option>
       </select></label>
-      <label className="coach-setting-row">表格样式<select value={design.tableStyle??'three'} onChange={e=>change({tableStyle:e.target.value as Design['tableStyle']})}><option value="three">三线表</option><option value="rows">行分隔线</option></select></label>
+      <label className="coach-setting-row">样式<select aria-label="表格样式" value={design.tableStyle??'three'} onChange={e=>change({tableStyle:e.target.value as Design['tableStyle']})}><option value="three">三线表</option><option value="rows">行分隔线</option></select></label>
       {(['headerAlign','cellAlign'] as const).map(key=><label key={key} className="coach-setting-row">{key==='headerAlign'?'表头对齐':'内容对齐'}<select value={design[key]??(key==='headerAlign'?'follow':'auto')} onChange={e=>change({[key]:e.target.value})}>
-        {key==='cellAlign'?<option value="auto">自动 · 数值靠右</option>:<option value="follow">跟随列对齐</option>}<option value="left">左对齐</option><option value="center">居中</option><option value="right">右对齐</option>
+        {key==='cellAlign'?<option value="auto">自动 · 数值靠右</option>:<option value="follow">跟随列</option>}<option value="left">靠左</option><option value="center">居中</option><option value="right">靠右</option>
       </select></label>)}
       {(['firstBold','headerBold','emphasis'] as const).map(key=><label key={key} className="coach-setting-row">{({firstBold:'首列加粗',headerBold:'表头加粗',emphasis:'智能体强调关键数据'})[key]}<select value={(design[key]??key!=='firstBold')?'on':'off'} onChange={e=>change({[key]:e.target.value==='on'})}><option value="on">开启</option><option value="off">关闭</option></select></label>)}
       <label className="coach-setting-row">表后间距 · {design.tableGap??48} px<input type="range" min="0" max="96" value={design.tableGap??48} onChange={e=>change({tableGap:Number(e.target.value)})}/></label>
@@ -219,11 +220,13 @@ export function StorageSettings({project,draft,clearCache,disabled}:ProjectContr
         setMoved(projects.moved)
         const stats=await syncRecords(action==='migrate')
         measure()
-        confirm({text:'新增 '+projects.added+' 个项目、'+stats.added+' 场试讲，待检查 '+(stats.failed+projects.blocked)+' 项'})
+        const pending=stats.failed+projects.blocked
+        const added=[projects.added&&projects.added+' 个项目',stats.added&&stats.added+' 场试讲'].filter(Boolean)
+        confirm({text:[added.length?'新增 '+added.join('、'):'',pending&&pending+' 项待检查'].filter(Boolean).join('，')||'无新增内容'})
       }else{
         await configure(original,action!=='off',action==='audio')
         setScope(action)
-        confirm({text:action==='off'?'已停止共享，已有文件保留':'已更新试讲同步设置'})
+        confirm({text:action==='off'?'已停止同步，保留已有文件':'已更新'})
       }
     }catch(e){setError(e instanceof Error?e.message:'试讲归档失败')}
     finally{setOperation('');setBusy(false)}
@@ -266,11 +269,11 @@ export function StorageSettings({project,draft,clearCache,disabled}:ProjectContr
   const size=(bytes:number)=>bytes<104858?Math.ceil(bytes/1024)+' KiB':(bytes/1048576).toFixed(1)+' MiB'
   return <section className="coach-def-body coach-storage">
     <div className="storage-head">
-      <label htmlFor="coach-default-root">本机项目目录</label>
+      <label htmlFor="coach-default-root">项目目录</label>
       <button type="button" disabled={unavailable} title="扫描项目与试讲记录" aria-label="扫描目录" onClick={()=>void records('scan')}><Icon name="reflow"/></button>
     </div>
     <div className="storage-path">
-      <input id="coach-default-root" value={root} title={root} placeholder="输入本机路径" disabled={locked}
+      <input id="coach-default-root" aria-label="本机项目目录" value={root} title={root} placeholder="本机路径" disabled={locked}
         onKeyDown={e=>{if(e.nativeEvent.isComposing)return
           if(e.key==='Enter'&&changed&&root.trim()){e.preventDefault();void manage(false)}
           if(e.key==='Escape'&&changed){e.stopPropagation();setRoot(original)}
@@ -279,9 +282,9 @@ export function StorageSettings({project,draft,clearCache,disabled}:ProjectContr
       <button type="button" disabled={locked} aria-label="选择文件夹" title="选择文件夹" onClick={()=>void browse()}><Icon name="file" size={19}/></button>
       {changed&&<button type="button" disabled={locked||!root.trim()} aria-label="保存项目目录" title="保存项目目录" onClick={()=>void manage(false)}><Icon name="save" size={18}/></button>}
     </div>
-    {changed&&<div className="storage-line" role="status"><small>保存或取消后可同步。已有项目位置不变。</small>
-      <button type="button" disabled={locked} onClick={()=>setRoot(original)}>取消更改</button></div>}
-    {unlinked>0&&<div className="storage-line"><span>未关联目录的项目 · {unlinked}</span>
+    {changed&&<div className="storage-line" role="status"><small>保存或取消后可同步，已有项目不移动。</small>
+      <button type="button" disabled={locked} onClick={()=>setRoot(original)}>取消</button></div>}
+    {unlinked>0&&<div className="storage-line"><span>{unlinked} 个项目未关联目录</span>
       <button type="button" disabled={unavailable} title="复制到项目目录并保留原稿" onClick={()=>void manage(true)}>复制到此目录</button></div>}
     {moved.map(item=><div key={item.id} className="storage-line"><span>原目录 {item.previous}<br/>新目录 {item.path}</span>
       <button disabled={unavailable} onClick={async()=>{
@@ -305,7 +308,7 @@ export function StorageSettings({project,draft,clearCache,disabled}:ProjectContr
             onClick={()=>void records(id)}>{label}</button>)}
       </div>
     </div>
-    {scope!=='off'&&<small>写入项目目录的内容包括课件、讲稿、发言和追问{scope==='audio'?'，以及录音':'，不含录音'}。</small>}
+    {scope!=='off'&&<small>项目目录保存课件、讲稿、发言{scope==='audio'?'、追问和录音':'和追问，不含录音'}。</small>}
     {hasRecords&&<div className="storage-line"><span>历史试讲</span>
       <button type="button" disabled={unavailable} title="保留本机原记录" onClick={()=>void records('migrate')}>{scope==='off'?'全部归档到本机':'全部归档到项目目录'}</button></div>}
     <div className="storage-head"><strong>{total?'本机占用约 '+size(total):'本机存储'}</strong>
@@ -326,7 +329,7 @@ const views={
   calls:['AI 调用','暂无调用','AI 调用'],
   perf:['性能记录','暂无性能记录','性能'],
   host:['运行日志','暂无运行日志','运行'],
-  sync:['云端同步','本次运行暂无同步记录','同步'],
+  sync:['云端同步','暂无同步记录','同步'],
   feedback:['反馈记录','近期暂无反馈','反馈'],
 } as const
 const names:Record<string,string>={recorded:'已记录',rejected:'已拒绝','rate limited':'已限流',started:'启动',stopped:'停止',completed:'完成',failed:'失败',ready:'就绪',finished:'结束',forbidden:'禁止访问',import:'导入',preview:'预览',save:'保存',batch:'批量修改',layout:'排版',formula:'公式',
@@ -345,7 +348,7 @@ function fontReport(){
   }
   const absent=[typography.font,'Calibri','Times New Roman','Consolas'].filter(name=>
     ['serif','monospace','sans-serif'].every(base=>width('"'+name+'",'+base)===width(base)))
-  return absent.length?'可能缺少 '+absent.join('、')+'。换机后请核对换行与表格。':'常用字体均可用'
+  return absent.length?'可能缺少 '+absent.join('、')+'，请检查换行和表格。':'常用字体齐全'
 }
 
 export function Diagnostics({about,sessionId}:{about:boolean;sessionId?:string}){
@@ -381,13 +384,13 @@ export function Diagnostics({about,sessionId}:{about:boolean;sessionId?:string})
   }
   return <section className={about?'coach-def-body coach-about':'coach-def-body coach-diagnostics'}>
     {about?<>
-      <div className="coach-setting-row">PPT 演讲搭子<div className="coach-copy-value"><strong>v{renderer.version}</strong><CopyAction label="插件版本" value={renderer.version}/></div></div>
-      {snapshot&&<div className="coach-setting-row">课件转换<small>{capabilities(snapshot.platform).office?'优先尝试 Windows PowerPoint，失败后用内置预览':'内置 PPTX 预览，导出图片版 PDF。旧版 PPT 请先另存为 PPTX 或 PDF。'}</small></div>}
+      <div className="coach-setting-row">版本<div className="coach-copy-value"><strong>v{renderer.version}</strong><CopyAction label="插件版本" value={renderer.version}/></div></div>
+      {snapshot&&<div className="coach-setting-row">课件转换<small>{capabilities(snapshot.platform).office?'优先用 PowerPoint，失败时用内置预览':'内置 PPTX 预览，导出图片版 PDF。旧版 PPT 需转为 PPTX 或 PDF。'}</small></div>}
       <div className="coach-setting-row">本机字体<small>{fonts}</small></div>
-      <div className="coach-setting-row">项目地址<a href={homepage} target="_blank" rel="noreferrer">GitHub ↗</a></div>
-      <div className="coach-setting-row">构建版本<div className="coach-copy-value"><small title={renderer.build}>{renderer.build}</small><CopyAction label="构建版本" value={renderer.build}/></div></div>
-      <div className="coach-setting-row">提示词版本<div className="coach-copy-value"><small title={promptMeta.hash}>v{promptMeta.version} · {promptMeta.hash.slice(0,12)}</small><CopyAction label="提示词版本" value={`v${promptMeta.version} · ${promptMeta.hash}`}/></div></div>
-      {snapshot&&<div className="coach-setting-row">运行环境<small>{platforms[snapshot.platform]??snapshot.platform} {snapshot.arch} · Node {snapshot.node}</small></div>}
+      <div className="coach-setting-row">仓库<a href={homepage} target="_blank" rel="noreferrer">GitHub ↗</a></div>
+      <div className="coach-setting-row">构建<div className="coach-copy-value"><small title={renderer.build}>{renderer.build}</small><CopyAction label="构建版本" value={renderer.build}/></div></div>
+      <div className="coach-setting-row">提示词<div className="coach-copy-value"><small title={promptMeta.hash}>v{promptMeta.version} · {promptMeta.hash.slice(0,12)}</small><CopyAction label="提示词版本" value={`v${promptMeta.version} · ${promptMeta.hash}`}/></div></div>
+      {snapshot&&<div className="coach-setting-row">环境<small>{platforms[snapshot.platform]??snapshot.platform} {snapshot.arch} · Node {snapshot.node}</small></div>}
     </>:<>
       <div className="coach-log-tools">
         <div className="coach-rule-tabs" role="group" aria-label="诊断类型">

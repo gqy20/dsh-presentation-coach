@@ -61,7 +61,7 @@ export function TemplateSettings({draft,edit,children,category}:{draft:Deck;edit
   const label=templates.find(t=>t.id===design.template)?.name??(design.template?'个人模板':'未选择')
   if(category!=='封面'&&category!=='常规')return null
   return <>{category==='常规'&&<>
-    <div className="coach-setting-row"><span>设计模板</span><button type="button" aria-label="切换模板" title="切换模板" onClick={()=>show(true)}>{label} <Icon name="edit" size={15}/></button></div>
+    <div className="coach-setting-row"><span>模板</span><button type="button" aria-label="切换模板" title="切换模板" onClick={()=>show(true)}>{label} <Icon name="edit" size={15}/></button></div>
     {open&&<TemplatePicker draft={draft} close={()=>show(false)} apply={deck=>{edit?.(deck);show(false);status('')}}/>}
     {children}
     </>}
@@ -75,7 +75,7 @@ export function TemplateSettings({draft,edit,children,category}:{draft:Deck;edit
       <label className="coach-setting-row">章节编号<select aria-label="章节编号" value={defense.prefix??'number'} onChange={e=>updateDefense({prefix:e.target.value as Defense['prefix']})}>{Object.entries(headerModes).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
       <label className="coach-setting-row">答辩主题色<input type="color" key={defense.color} defaultValue={'#'+(defense.color??'206250')} onBlur={e=>updateDefense({color:e.target.value.slice(1)})}/></label>
     </>}
-      <label className="coach-setting-row">封面机构<input key={brand.organization} maxLength={80} defaultValue={brand.organization} placeholder="可选" onBlur={e=>{
+      <label className="coach-setting-row">机构<input aria-label="封面机构" key={brand.organization} maxLength={80} defaultValue={brand.organization} placeholder="可选" onBlur={e=>{
         const organization=e.target.value.trim()
         if(organization!==(brand.organization??''))edit?.(changeBrand(draft,{...brand,organization}))
       }}/></label>
@@ -101,15 +101,15 @@ export function TemplateSettings({draft,edit,children,category}:{draft:Deck;edit
     </>}
     {category==='常规'&&<>
     <label className="coach-design-rules">设计规则<textarea aria-label="项目设计规则" rows={2} maxLength={1800} value={rules}
-      placeholder="例如：标题左对齐，结论加粗" onChange={e=>write(e.target.value)} onBlur={()=>{if(rules!==(design.designRules??''))edit?.({design:{...design,designRules:rules}})}}/></label>
-    <div className="coach-setting-row coach-save-template"><input aria-label="个人模板名称" placeholder="个人模板名称" maxLength={36} value={name} onChange={e=>{setName(e.target.value);status('')}}/>
+      placeholder="标题左对齐，结论加粗" onChange={e=>write(e.target.value)} onBlur={()=>{if(rules!==(design.designRules??''))edit?.({design:{...design,designRules:rules}})}}/></label>
+    <div className="coach-setting-row coach-save-template"><input aria-label="个人模板名称" placeholder="个人模板名" maxLength={36} value={name} onChange={e=>{setName(e.target.value);status('')}}/>
       <button type="button" disabled={!name.trim()} onClick={()=>{
         try{
           const saved=personalTemplate(draft,name),list=readPersonal()
           if([...templates,...list].some(t=>t.name===saved.name))throw Error('模板名已存在')
           storePersonal([...list,saved]);setName('');status('已保存到本机')
         }catch(e){status((e as Error).message)}
-      }}><Icon name="save" size={15}/>另存为模板</button></div>
+      }}><Icon name="save" size={15}/>存为模板</button></div>
     </>}
     {message&&<small role="status">{message}</small>}
   </>

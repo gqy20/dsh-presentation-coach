@@ -20,7 +20,7 @@ const pages = [
 type FileRowProps = {
   label: string
   name?: string
-  hint: string
+  hint?: string
   accept: string
   disabled: boolean
   onSelect: (file: File) => void
@@ -33,7 +33,7 @@ function FileRow({label, name, hint, accept, disabled, onSelect, children}: File
   return <div className="coach-file-row">
     <div className="coach-file-info">
       <span>{label}</span>
-      <small title={name}>{name || hint}</small>
+      {(name||hint)&&<small title={name}>{name || hint}</small>}
     </div>
     <div className="coach-file-actions">
       <input ref={input} type="file" hidden aria-label={label} accept={accept} disabled={disabled}
@@ -82,17 +82,16 @@ export type SettingsProps = {
 function AgentPreferences({agent,project}:{agent:NonNullable<SettingsProps['agent']>;project:ProjectControls}){
   const current=project.readOnly?'view':agent.autoApply?'auto':'confirm'
   return <section className="coach-def-body">
-    <fieldset className="coach-ai-mode"><legend>AI 修改方式</legend>
-      {!project.onReadOnly&&<small>打开制作项目后可设置仅查看。</small>}
-      {([['view','仅查看','可分析和预览，不能改稿'],['confirm','先确认','确认后保存修改'],['auto','直接保存','授权范围内直接保存，可撤销']] as const).map(([mode,label,hint])=>
+    <fieldset className="coach-ai-mode"><legend>改稿权限</legend>
+      {([['view','仅查看',project.onReadOnly?'可分析、预览':'打开项目后可选'],['confirm','先确认','可接受或拒绝修改'],['auto','直接保存','限授权范围，可撤销']] as const).map(([mode,label,hint])=>
         <label key={mode}><input type="radio" name="coach-ai-mode" aria-label={label} aria-description={hint}
           checked={mode===current} disabled={mode==='view'&&!project.onReadOnly} onChange={()=>{
             if(mode!=='view')agent.onApply(mode==='auto')
             project.onReadOnly?.(mode==='view')
           }}/><span>{label}<small>{hint}</small></span></label>)}
     </fieldset>
-    <SessionToggle label="允许反馈" hint="允许 AI 在本机记录插件问题" checked={agent.feedback} change={agent.onFeedback}/>
-    <small>仅对当前会话生效</small>
+    <SessionToggle label="允许反馈" hint="AI 在本机记录插件问题" checked={agent.feedback} change={agent.onFeedback}/>
+    <small>仅限本次会话</small>
   </section>
 }
 
@@ -121,7 +120,7 @@ export function CoachSettings(props: SettingsProps) {
     <div key={active ?? 'materials'} className="coach-settings-scroll" data-modal-autofocus="" tabIndex={0} role="region"
       aria-label={heading}>
       {!props.open?null:props.definition==='deck'?<ProjectSettings {...props.project}/>:props.definition==='agent'?
-        props.agent?<AgentPreferences agent={props.agent} project={props.project}/>:<p>请在 DSH 会话右栏中设置智能体权限。</p>:
+        props.agent?<AgentPreferences agent={props.agent} project={props.project}/>:<p>请在 DSH 会话右栏设置权限</p>:
       props.definition==='storage'?<StorageSettings {...props.project} disabled={props.locked||props.project.disabled}/>:
       props.definition==='diagnostics'||props.definition==='about'?<Diagnostics sessionId={props.sessionId} about={props.definition==='about'}/>:
       props.definition==='speech'?<SpeechSettings locked={props.locked}/>:props.definition?<>
@@ -129,15 +128,14 @@ export function CoachSettings(props: SettingsProps) {
         <DefinitionPanel id={props.definition} rules={props.rules} locked={props.locked} edit={props.onRules}/>
       </> :
       <section className="coach-def-body">
-        <FileRow label="参考文献" name={props.reading ? '读取中…' : props.materialName} hint="PDF、Markdown 或文本"
+        <FileRow label="参考文献" name={props.reading ? undefined : props.materialName} hint={props.reading?undefined:'PDF、MD、TXT'}
           accept=".pdf,.md,.txt" disabled={props.locked} onSelect={props.onMaterial}/>
-        <Feedback progress={props.reading?'正在读取文献':''} error={props.materialError} dismiss={props.dismissMaterialError}/>
-        <FileRow label="示例音频" name={props.sample?.name} hint="本地录音" accept="audio/*"
+        <Feedback progress={props.reading?'读取文献中…':''} error={props.materialError} dismiss={props.dismissMaterialError}/>
+        <FileRow label="示例音频" name={props.sample?.name} accept="audio/*"
           disabled={props.locked} onSelect={props.onSample}>
           {props.sample && props.canPlay && <Button aria-label="播放样音" title="播放样音" icon={<IconPlayOutlineRegular/>}
             disabled={!props.canPlay} onClick={props.onPlay}/>}
         </FileRow>
-        <small>追问和研读使用 DSH 默认模型。</small>
       </section>}
     </div>
   </Modal>
