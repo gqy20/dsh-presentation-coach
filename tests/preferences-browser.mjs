@@ -176,14 +176,45 @@ try{
   assert.equal(await p.locator('details,summary').count(),0)
   await p.getByRole('button',{name:'事件钩子'}).click()
   assert.equal(await p.getByRole('button',{name:'事件钩子'}).getAttribute('aria-pressed'),'true')
+  const hooks=p.getByRole('table',{name:'事件钩子'})
+  assert.equal(await hooks.getByRole('rowheader').count(),4)
+  for(const width of [760,541,320]){
+    await p.setViewportSize({width,height:600})
+    await narrow()
+    const rows=await hooks.locator('tr').evaluateAll(rows=>rows.map(row=>[row.cells[1].offsetLeft,row.offsetHeight]))
+    assert.equal(new Set(rows.map(([left])=>left)).size,1)
+    assert.ok(rows.slice(1).every(([,height])=>height===40))
+    if(process.env.COACH_SCREENSHOTS)await p.getByRole('dialog').screenshot({path:`.build-tmp/hooks-${width}.png`})
+  }
+  const source=p.getByRole('button',{name:'查看源码'})
+  await source.press('Enter')
+  const detail=p.getByRole('dialog',{name:/事件钩子/})
+  await detail.waitFor()
+  await p.keyboard.press('Escape')
+  await detail.waitFor({state:'hidden'})
+  assert.ok(await source.evaluate(el=>el===document.activeElement))
   await shot('rules')
   await narrow()
-  for(const width of [320,760]){
+  for(const width of [320,541,760]){
     await p.setViewportSize({width,height:680})
     for(const [id,label] of Object.entries({deck:'演示文稿',agent:'智能体',materials:'试讲材料',speech:'语音识别',session:'试讲规则',storage:'存储与同步',diagnostics:'日志与诊断',about:'关于'})){
       if(width===320)await page(id)
       else await p.getByRole('navigation',{name:'设置导航'}).getByText(label).click()
       await p.getByRole('region',{name:label}).waitFor()
+      if(id==='session'||id==='deck'){
+        const tabs=p.getByRole('group',{name:id==='deck'?'文稿设置分类':'规则分类'}).getByRole('button')
+        for(const tab of await tabs.all()){
+          await tab.click()
+          await p.mouse.move(0,0)
+          await narrow()
+          const name=await tab.textContent()
+          if(name==='深入研读')assert.equal(await p.locator('.coach-rule-group ul').count(),2)
+          if(name==='排版')assert.ok(await p.locator('.coach-setting-row input[type=range]').evaluateAll(inputs=>inputs.every(input=>input.parentElement.offsetHeight===40)))
+          if(name==='事件钩子'||name==='引文核对')assert.ok(await p.locator('.coach-rule-footer > button').evaluate(button=>Math.abs(button.getBoundingClientRect().right-button.parentElement.getBoundingClientRect().right)<1))
+          if(process.env.COACH_SCREENSHOTS)await p.getByRole('dialog').screenshot({path:`.build-tmp/settings-${await tab.textContent()}-${width}.png`})
+        }
+        await tabs.first().click()
+      }
       assert.equal(await p.getByRole('heading',{name:label,exact:true}).count(),0)
       assert.equal(await p.locator('.coach-settings-modal > button[aria-label="关闭"]').count(),0)
       const project=p.locator('.coach-settings-project')
