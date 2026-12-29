@@ -178,8 +178,18 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
   const enhanced=deck.pages.flatMap((page,i)=>page.link||page.effect||page.animations?.length||gradients[i].size||routes[i].size?[i]:[])
   const vectors=sheets.some(sheet=>sheet.items.some(item=>item.kind==='image'&&item.svg))
   const charts=sheets.some(sheet=>sheet.items.some(n=>n.kind==='chart'))
-  if(!charts&&!vectors&&!covers.length&&!aliases.size&&!enhanced.length)return buffer
+  const audio=deck.pages.flatMap((page,i)=>page.clip&&/\.mp3$/i.test(page.clip)?[i+1]:[])
+  if(!audio.length&&!charts&&!vectors&&!covers.length&&!aliases.size&&!enhanced.length)return buffer
   const zip=await JSZip.loadAsync(buffer)
+  // PptxGenJS 4 writes a videoFile element even for an audio relationship.
+  for(const number of audio){
+    const path=`ppt/slides/slide${number}.xml`
+    zip.file(path,(await zip.file(path)!.async('string')).replaceAll('<a:videoFile ','<a:audioFile '))
+  }
+  if(audio.length){
+    const path='[Content_Types].xml'
+    zip.file(path,(await zip.file(path)!.async('string')).replaceAll('ContentType="audio/mp3"','ContentType="audio/mpeg"'))
+  }
   if(charts)await styleCharts(zip,sheets)
   if(vectors)await embedVectors(zip,sheets)
   for(const [index,refs] of aliases){

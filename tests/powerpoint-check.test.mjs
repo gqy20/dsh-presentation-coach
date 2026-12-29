@@ -5,6 +5,7 @@ import test from 'node:test'
 import {build} from 'esbuild'
 import JSZip from 'jszip'
 import PptxGenJS from 'pptxgenjs'
+import {renderPptx} from '../workspace-assets/studio.js'
 
 const result=await build({stdin:{resolveDir:process.cwd(),contents:`export * from './src/workspace/powerpoint-check';export * from './src/studio/powerpoint-check'`},
   bundle:true,format:'esm',platform:'node',write:false,banner:{js:`import {createRequire} from 'node:module';const require=createRequire(${JSON.stringify(import.meta.url)});`}})
@@ -19,6 +20,25 @@ p.addSlide().addChart('bar',[{name:'测试',labels:['选项'],values:[1]}])
 const bytes=Buffer.from(await p.write({outputType:'arraybuffer',compression:true}))
 const pdf=Buffer.from('%PDF-1.7\n%%EOF')
 const media={videos:1,audios:1,issues:[]}
+test('插件导出区分 MP3 与 MP4，隐藏页和中文讲稿保持独立',async()=>{
+  const pages=['test.mp3','test.mp4'].map((clip,i)=>({id:'p'+i,title:'中文测试',notes:'私有讲稿',clip,hidden:i===1}))
+  const assets={'test.mp3':{data:'data:audio/mpeg;base64,AABBCCDD'},'test.mp4':{data:'data:video/mp4;base64,AABBCCDD'}}
+  const file=Buffer.from(await renderPptx({pages,assets,name:'测试',theme:'jade'},pages.map(()=>({items:[],errors:[]}))))
+  const zip=await JSZip.loadAsync(file),xml=path=>zip.file(path).async('string')
+  assert.match(await xml('ppt/slides/slide1.xml'),/<a:audioFile /)
+  assert.match(await xml('ppt/slides/slide2.xml'),/<a:videoFile /)
+  assert.match(await xml('ppt/slides/slide2.xml'),/show="0"/)
+  assert.match(await xml('[Content_Types].xml'),/audio\/mpeg/)
+  assert.match(await xml('ppt/notesSlides/notesSlide1.xml'),/私有讲稿/)
+  assert.deepEqual(await inspectPptx(file),media)
+})
+test('Mac 原生转换报告失败阶段和错误码，不输出文件路径',async()=>{
+  for(const [stderr,match] of [['coach-open -9074 (-9074)',/打开测试副本.*-9074/],['coach-save -54 (-54)',/生成 PDF.*-54/],['(-1743)',/自动化/],['(-1712)',/超时/],['(-128)',/取消/]]){
+    await assert.rejects(checkPowerPoint(bytes,'darwin',async source=>{throw {stderr:source+' '+stderr}}),error=>{
+      assert.match(error.message,match);assert.doesNotMatch(error.message,/dsh-ppt-check/);return true
+    })
+  }
+})
 test('实际导出媒体按引用计数，两个关系只记一次，缺失标页码',async()=>{
   assert.deepEqual(await inspectPptx(bytes),media)
   const zip=await JSZip.loadAsync(bytes)

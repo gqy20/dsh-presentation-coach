@@ -1,6 +1,6 @@
 import {execFile} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
-import {lstat,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises'
+import {lstat,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {basename,join,posix} from 'node:path'
 import {promisify} from 'node:util'
@@ -86,25 +86,29 @@ export async function inspectPptx(bytes:Buffer):Promise<MediaCheck>{
 // A randomly named presentation is the only document we ever save or close.
 // In particular, never use the active document or quit the user's PowerPoint.
 const mac=`on run argv
-  set sourceFile to POSIX file (item 1 of argv)
+  set sourceFile to (POSIX file (item 1 of argv)) as alias
   set destFile to POSIX file (item 2 of argv)
   set copyName to item 3 of argv
   tell application id "com.microsoft.Powerpoint"
     with timeout of 100 seconds
+      set phase to "open"
       try
         open sourceFile
+        set phase to "locate"
         repeat 100 times
           if exists presentation copyName then exit repeat
           delay 0.1
         end repeat
         set copyDoc to presentation copyName
+        set phase to "save"
         save copyDoc in destFile as save as PDF
+        set phase to "close"
         close copyDoc saving no
       on error msg number n
         try
           close presentation copyName saving no
         end try
-        error msg number n
+        error ("coach-" & phase & " " & (n as text)) number n
       end try
     end timeout
   end tell
@@ -124,6 +128,16 @@ try {
   [void][Runtime.InteropServices.Marshal]::ReleaseComObject($app)
 }`
 const run=promisify(execFile)
+function macFailure(error:unknown){
+  const stderr=String((error as {stderr?:string})?.stderr??'')
+  const code=stderr.match(/\((-\d+)\)\s*$/)?.[1]
+  if(code==='-1743')return 'macOS 未授权自动化，请在系统设置 → 隐私与安全性 → 自动化中检查对 Microsoft PowerPoint 的控制权限'
+  if(code==='-1712')return 'PowerPoint 响应超时，请检查是否有首次启动、登录或文件访问提示'
+  if(code==='-128')return '已取消 PowerPoint 核对'
+  const phase=stderr.match(/coach-(open|locate|save|close) /)?.[1]
+  const step=phase==='open'?'打开测试副本':phase==='locate'?'定位已打开的副本':phase==='save'?'生成 PDF':phase==='close'?'关闭测试副本':'转换测试副本'
+  return `PowerPoint 未能${step}${code?`（${code}）`:''}。请检查桌面版是否已完成首次启动、是否有待处理的提示，以及文件访问权限。`
+}
 async function convert(source:string,dest:string,platform:'darwin'|'win32'){
   const options={timeout:120000,windowsHide:true,maxBuffer:65536}
   if(platform==='darwin')await run('/usr/bin/osascript',['-e',mac,source,dest,basename(source)],options)
@@ -137,12 +151,13 @@ export async function checkPowerPoint(bytes:Buffer,platform=process.platform,ren
   checking=true
   try{
     const media=await inspectPptx(bytes)
-    const directory=await mkdtemp(join(tmpdir(),'dsh-ppt-check-'))
+    const directory=await mkdtemp(join(await realpath(tmpdir()),'dsh-ppt-check-'))
     try{
       const source=join(directory,randomUUID()+'.pptx'),dest=join(directory,'render.pdf')
       await writeFile(source,bytes,{mode:0o600,flag:'wx'})
       try{await render(source,dest,platform)}catch(error){
         if((error as {killed?:boolean})?.killed)throw Error('PowerPoint 检查超时，请核对是否有等待响应的窗口')
+        if(platform==='darwin')throw Error(macFailure(error))
         throw Error('PowerPoint 未能转换临时副本，请检查桌面版安装、自动化授权和文件访问权限')
       }
       const stat=await lstat(dest).catch(()=>null)
