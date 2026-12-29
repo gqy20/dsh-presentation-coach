@@ -6,8 +6,12 @@ const bundle=await build({stdin:{contents:`
 import {createRoot} from 'react-dom/client'
 import {useState} from 'react'
 import {CoachSettings} from './src/workspace/settings'
+import {useDesignPreferences} from './src/workspace/design-preferences-client'
+import {normalizeDesignPreferences} from './src/workspace/design-preferences'
 import {blank} from './src/studio/model'
 function App(){
+  window.personal=useDesignPreferences()
+  window.normalizePrefs=normalizeDesignPreferences
   const [definition,onDefinition]=useState('deck')
   const [readOnly,onReadOnly]=useState(true)
   const [autoApply,onApply]=useState(true)
@@ -82,8 +86,47 @@ try{
   }
   await shot('general')
   assert.equal(await category('封面').count(),0)
+  const before=await p.evaluate(()=>window.state)
+  await category('偏好').click()
+  const notes=p.getByLabel('补充偏好')
+  const savePrefs=p.getByRole('button',{name:'保存偏好'})
+  await p.getByLabel('主要用途').selectOption('talk')
+  await p.getByLabel('视觉强度').selectOption('light')
+  await p.getByLabel('信息密度').selectOption('balanced')
+  await notes.fill('  大图优先，少用分隔线  ')
+  assert.equal(await p.evaluate(()=>window.personal),undefined)
+  await savePrefs.click()
+  const expected={purpose:'talk',weight:'light',density:'balanced',notes:'大图优先，少用分隔线'}
+  assert.deepEqual(await p.evaluate(()=>window.personal),expected)
+  assert.deepEqual(await p.evaluate(()=>window.state),before)
+  assert.ok(await p.evaluate(()=>[null,{},[],{weight:'loud'},{weight:'light',autoApply:true},{purpose:'__proto__'},{notes:'a'.repeat(361)},{notes:'x'+String.fromCharCode(0)}].every(v=>normalizePrefs(v)===undefined)))
+  await shot('personal-760')
   await open('course')
   assert.equal(await font.isVisible(),false)
+  await p.setViewportSize({width:320,height:600})
+  await category('偏好').click()
+  assert.equal(await notes.inputValue(),expected.notes)
+  assert.deepEqual(await p.evaluate(()=>window.personal),expected)
+  await narrow();await shot('personal-320')
+  assert.ok(await savePrefs.evaluate(el=>el.getBoundingClientRect().bottom<=el.closest('[role=region]').getBoundingClientRect().bottom))
+  await notes.fill('编辑后的偏好')
+  await p.evaluate(()=>{window.orig=Storage.prototype.setItem;Storage.prototype.setItem=()=>{throw Error('denied')}})
+  await savePrefs.click()
+  await p.getByText('未保存，请检查本机存储或输入内容').waitFor()
+  assert.deepEqual(await p.evaluate(()=>window.personal),expected)
+  await p.evaluate(()=>Storage.prototype.setItem=window.orig)
+  await savePrefs.click()
+  assert.equal(await p.evaluate(()=>personal.notes),'编辑后的偏好')
+  const clearPrefs=p.getByRole('button',{name:'清空',exact:true})
+  await clearPrefs.click()
+  await p.getByRole('button',{name:'取消',exact:true}).click()
+  assert.equal(await notes.inputValue(),'编辑后的偏好')
+  await clearPrefs.click();await savePrefs.click()
+  assert.equal(await p.evaluate(()=>window.personal),undefined)
+  await open('course');await category('偏好').click()
+  assert.equal(await notes.inputValue(),'')
+  assert.equal(await p.getByLabel('主要用途').inputValue(),'')
+  await category('常规').click()
   await p.setViewportSize({width:340,height:600})
   await p.getByLabel('个人模板名称').fill('临时名称')
   await category('封面').click()
@@ -186,5 +229,5 @@ try{
     }
   }
   assert.deepEqual(errors,[])
-  console.log('八页设置宽窄布局、文稿分类、个人模板、AI 权限、目录更改取消、项目参数、日志筛选、路径和完整 ID 复制及失败提示通过')
+  console.log('八页设置宽窄布局、文稿分类、个人模板与设计偏好、AI 权限、目录更改取消、项目参数、日志筛选、路径和完整 ID 复制及失败提示通过')
 }finally{await browser.close()}

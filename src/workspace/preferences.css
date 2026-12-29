@@ -1,5 +1,10 @@
 .coach-settings-modal :is(.coach-deck-categories,.coach-common-rules) {margin:6px 0 12px;gap:4px}
 .coach-settings-modal :is(.coach-deck-categories,.coach-common-rules) button {padding:6px 10px;min-height:32px}
+.coach-personal-design>small {display:block;font-size:12px;color:#58655e;margin-bottom:6px}
+.coach-personal-design .coach-setting-row {min-height:32px;padding:0;gap:4px}
+.coach-settings-modal .coach-personal-design .coach-setting-row :is(select,button) {padding-block:5px}
+.coach-personal-design .coach-design-rules {margin:4px 0}
+.coach-settings-modal .coach-personal-design .coach-design-rules textarea {min-height:48px;padding:4px 8px;margin-top:3px}
 .coach-settings-modal .coach-common-rules {display:grid;container:rule-menu / inline-size;grid-template-columns:repeat(6,minmax(0,1fr))}
 @container rule-menu (width < 470px) {
   .coach-settings-modal .coach-common-rules button {grid-column:span 2;padding-inline:4px}

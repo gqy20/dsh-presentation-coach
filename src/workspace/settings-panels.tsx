@@ -20,6 +20,8 @@ import {api} from './transport'
 import {Feedback,useConfirmation} from './progress'
 import {promptMeta} from './definitions'
 import {CallPanel,ms,type TraceRow} from './CallPanel'
+import {designChoices,type DesignPreferences} from './design-preferences'
+import {saveDesignPreferences,useDesignPreferences} from './design-preferences-client'
 
 export type ProjectControls={
   project?:string
@@ -47,21 +49,57 @@ function CitationTemplate({design,change}:{design:Design;change:(patch:Design)=>
     <small>{error||'{author} · {journal} · {short} · {year} · {figure}'}</small>
   </>
 }
+function PersonalDesign(){
+  const saved=useDesignPreferences()
+  const [pending,stage]=useState<DesignPreferences>()
+  const [message,report]=useState('')
+  const current=pending??saved??{}
+  function change(key:keyof DesignPreferences,value:string){
+    const next={...current,[key]:value}
+    if(!value)delete next[key]
+    stage(next);report('')
+  }
+  function save(){
+    try{
+      const result=saveDesignPreferences(current)
+      report(result?'已保存到本机':'已清空');stage(undefined)
+    }catch{report('未保存，请检查本机存储或输入内容')}
+  }
+  return <fieldset className="coach-personal-design" aria-label="个人设计偏好">
+    <small>本机各项目共用，关联对话的 AI 可读取。项目规则优先，保存偏好不会改稿。</small>
+    {(Object.keys(designChoices) as (keyof typeof designChoices)[]).map(key=>{
+      const {label,options}=designChoices[key]
+      return <label key={key} className="coach-setting-row">{label}<select aria-label={label} value={current[key]??''} onChange={e=>change(key,e.target.value)}>
+        <option value="">不限</option>
+        {Object.entries(options).map(([v,text])=><option value={v} key={v}>{text}</option>)}
+      </select></label>
+    })}
+    <label className="coach-design-rules">补充偏好<textarea rows={2} maxLength={360} aria-label="补充偏好" value={current.notes??''}
+      placeholder="保留大图，少用边框和装饰线" onChange={e=>change('notes',e.target.value)}/></label>
+    <div className="coach-setting-row">
+      <button type="button" disabled={!Object.keys(current).length} onClick={()=>{stage({});report('保存后清空')}}>清空</button>
+      <small role="status">{message}</small>
+      {pending&&<button type="button" onClick={()=>{stage(undefined);report('')}}>取消</button>}
+      <button type="button" disabled={!pending} onClick={save}>保存偏好</button>
+    </div>
+  </fieldset>
+}
 export function ProjectSettings({draft,edit,openEditor,disabled,folder,branch,readBranch}:ProjectControls){
   const [failed,setFailed]=useState(false)
   const [category,select]=useState('常规')
-  if(!draft)return <p>请先打开制作项目。外部课件只读。</p>
+  if(!draft)return <section className="coach-def-body"><strong>个人设计偏好</strong><PersonalDesign/></section>
   const design=draft.design??{}
   const hasCover=!!(design.defense||isCourse(draft)||design.brand)
-  const categories=hasCover?['常规','封面','排版','表格']:['常规','排版','表格']
+  const categories=['常规',...(hasCover?['封面']:[]),'排版','表格','偏好']
   const active=categories.includes(category)?category:'常规'
   const shape=design.bullets===false?'none':design.bulletShape??'circle'
   const change=(diff:Design)=>edit?.({design:{...design,...diff}})
   return <section className="coach-def-body">
-    <div className="coach-setting-row"><strong>{draft.name}</strong><small>{draft.pages.length} 页</small></div>
+    <div className="coach-setting-row">{active==='偏好'?<strong>个人设计偏好</strong>:<><strong>{draft.name}</strong><small>{draft.pages.length} 页</small></>}</div>
     <div className="coach-rule-tabs coach-deck-categories" role="group" aria-label="文稿设置分类">
       {categories.map(name=><button type="button" key={name} aria-pressed={active===name} onClick={()=>select(name)}>{name}</button>)}
     </div>
+    {active==='偏好'&&<PersonalDesign/>}
     <fieldset disabled={!edit||disabled}>
       <TemplateSettings draft={draft} edit={edit} category={active}>
       <label className="coach-setting-row">主题<select value={draft.theme} onChange={event=>edit?.({theme:event.target.value as Deck['theme']})}>
@@ -121,8 +159,8 @@ export function ProjectSettings({draft,edit,openEditor,disabled,folder,branch,re
       <label className="coach-setting-row">表后间距 · {design.tableGap??48} px<input type="range" min="0" max="96" value={design.tableGap??48} onChange={e=>change({tableGap:Number(e.target.value)})}/></label>
       </>}
     </fieldset>
-    {!edit&&<div className="coach-setting-row">试讲版本只读{openEditor&&<Button disabled={disabled} onClick={openEditor}>返回制作</Button>}</div>}
-    {folder&&<div className="coach-setting-row"><span>{folder}<small>{failed?'未找到可读的 Git 分支':branch}</small></span>
+    {active!=='偏好'&&!edit&&<div className="coach-setting-row">试讲版本只读{openEditor&&<Button disabled={disabled} onClick={openEditor}>返回制作</Button>}</div>}
+    {active!=='偏好'&&folder&&<div className="coach-setting-row"><span>{folder}<small>{failed?'未找到可读的 Git 分支':branch}</small></span>
       <Button disabled={disabled} onClick={()=>{setFailed(false);void readBranch?.().catch(()=>setFailed(true))}}>查看 Git 分支</Button></div>}
   </section>
 }
