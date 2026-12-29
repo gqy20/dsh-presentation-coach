@@ -96,7 +96,6 @@ export function ProjectSettings({draft,edit,openEditor,disabled,folder,branch,re
   const shape=design.bullets===false?'none':design.bulletShape??'circle'
   const change=(diff:Design)=>edit?.({design:{...design,...diff}})
   return <section className="coach-def-body">
-    <div className="coach-setting-row">{active==='偏好'?<strong>个人设计偏好</strong>:<><strong>{draft.name}</strong><small>{draft.pages.length} 页</small></>}</div>
     <div className="coach-rule-tabs coach-deck-categories" role="group" aria-label="文稿设置分类">
       {categories.map(name=><button type="button" key={name} aria-pressed={active===name} onClick={()=>select(name)}>{name}</button>)}
     </div>

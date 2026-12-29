@@ -103,7 +103,10 @@ export function CoachSettings(props: SettingsProps) {
     <button type="button" key={id} aria-pressed={props.definition===id} onClick={()=>props.onDefinition(id as DefinitionId)}>{label}</button>)
   return <Modal headless open={props.open} onClose={props.onClose} title="演讲搭子设置" className="coach-settings-modal">
     <h2 className="coach-settings-title">演讲搭子设置</h2>
-    <h3 className="coach-section-title">{heading}</h3>
+    {active==='deck'&&props.project.draft&&<div className="coach-settings-project">
+      <strong title={props.project.draft.name}>{props.project.draft.name}</strong>
+      <small>{props.project.draft.pages.length} 页</small>
+    </div>}
     <Button className="coach-settings-close" size="sm" icon={<IconCloseOutlineRegular size={16}/>}
       aria-label="关闭" title="关闭" onClick={props.onClose}/>
     <select className="coach-def-select" aria-label="设置页面" value={active ?? 'materials'}

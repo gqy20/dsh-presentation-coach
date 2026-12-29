@@ -299,8 +299,8 @@
   display:grid; position:relative; isolation:isolate; border-radius:var(--coach-surface,16px); overflow:hidden;
   --coach-control:9px; --coach-group:12px;
   grid-template-columns:164px minmax(0,1fr) 52px;
-  grid-template-rows:60px minmax(0,1fr);
-  grid-template-areas:"title heading close" "nav body body";
+  grid-template-rows:50px minmax(0,1fr);
+  grid-template-areas:"title project close" "nav body body";
   gap:0; padding:0; width:min(760px,100%); height:min(470px,100%);
   max-height: 100%;
   color-scheme: light;
@@ -316,10 +316,12 @@
   color: var(--dsw-alias-label-primary);
 }
 .coach-settings-modal::before { content:""; grid-column:1; grid-row:1/-1; background:#f5f6f5; z-index:-1; }
-.coach-settings-title, .coach-section-title { align-self:center; margin:0; line-height:24px; }
+.coach-settings-title { align-self:center; margin:0; line-height:24px; }
 .coach-settings-modal .coach-settings-title { grid-area:title; padding-left:22px; font-size:15px; font-weight:600; color:#343d38; }
-.coach-settings-modal .coach-section-title { grid-area:heading; padding-left:24px; font-size:17px; font-weight:600; color:#222923; }
-.coach-settings-modal .coach-settings-close { grid-area:close; place-self:center start; width:28px; height:28px; padding:0; background:transparent; color:#59625c; }
+.coach-settings-project {grid-area:project;display:flex;align-items:center;gap:12px;min-width:0;padding:0 16px 0 24px;color:#222923}
+.coach-settings-project strong {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:15px;font-weight:600}
+.coach-settings-project small {flex:none;margin-left:auto;font-size:12px;color:#617069;font-variant-numeric:tabular-nums}
+.coach-settings-modal .coach-settings-close { grid-area:close; place-self:center start; width:28px; height:28px; padding:0; border:0; background:transparent; color:#59625c; }
 .coach-settings-modal .coach-settings-close:hover { background:#f1f3f1; }
 .coach-settings-nav { grid-area:nav; display:flex; flex-direction:column; gap:3px; overflow-y:auto; padding:0 12px 16px; }
 .coach-settings-nav button { display:flex; align-items:center; flex:none; gap:10px; min-height:34px; padding:6px 10px; border:0; border-radius:8px; background:transparent; color:#4e5552; font:inherit; font-size:13px; text-align:left; cursor:pointer; }
@@ -403,6 +405,8 @@
 .coach-settings-modal :focus-visible { outline:2px solid #28614e; outline-offset:-2px; }
 .coach-def-select { display:none; }
 .coach-settings-scroll { grid-area:body; min-width:0; min-height:0; padding:4px 24px 20px; overflow:auto; overscroll-behavior:contain; }
+.coach-settings-project ~ .coach-settings-scroll {padding-top:0}
+.coach-settings-project ~ .coach-settings-scroll .coach-setting-row {box-sizing:border-box}
 .coach-def-body { min-width:0; color:#252b28; font-size:14px; line-height:1.7; }
 .coach-def-body > :first-child { margin-top:0; }
 .coach-def-body p { margin:10px 0 14px; }
@@ -431,8 +435,9 @@ dialog.coach-text-detail pre {max-height:55vh;overflow:auto;white-space:pre-wrap
 .coach-rule-list li + li { margin-top:8px; }
 .coach-rule-list li::marker { color:#74857a; }
 @media(max-width:540px) {
-  [role=dialog].coach-settings-modal { grid-template-columns:minmax(0,1fr) 48px; grid-template-rows:52px auto minmax(0,1fr); grid-template-areas:"title close" "select select" "body body"; }
-  .coach-settings-modal::before, .coach-settings-nav, .coach-section-title { display:none; }
+  [role=dialog].coach-settings-modal { grid-template-columns:minmax(0,1fr) 48px; grid-template-rows:48px auto auto minmax(0,1fr); grid-template-areas:"title close" "select select" "project project" "body body"; }
+  .coach-settings-modal::before, .coach-settings-nav { display:none; }
+  .coach-settings-project {padding:0 20px 4px}
   .coach-settings-modal .coach-settings-title { padding-left:20px; }
   .coach-def-select { appearance:none;cursor:pointer;grid-area:select; display:block; min-width:0; margin:0 20px 14px; padding:8px; font:inherit; color:#29332d; background:#f5f6f5; border:1px solid #dce2de; border-radius:8px; }
   .coach-settings-scroll { padding:0 20px 16px; }
