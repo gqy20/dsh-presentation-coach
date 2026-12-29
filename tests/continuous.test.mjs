@@ -180,7 +180,7 @@ test('整稿保存后暂时挂起不丢回执，慢恢复时只读新版，解�
   const paused=await f.call('status')
   assert.equal(paused.state,'sync_pending');assert.equal(paused.lastResult,'saved');assert.equal(paused.ref,undefined)
   const read=f.call('read',f.old,[1])
-  const timer=setTimeout(()=>f.resume({snapshots:[{...f.target.snapshots[0],title:'新版'}]}),2200)
+  const timer=setTimeout(()=>f.resume({snapshots:[{...f.target.snapshots[0],title:'新版'}]}),5700)
   try{assert.equal((await read)[0].title,'新版')}finally{clearTimeout(timer)}
   assert.equal(f.take(),undefined)
   const g=await duringSave('all');await g.finish()
@@ -220,6 +220,30 @@ test('热加载后再次断线可续期，恢复仅限原稿，不能访问项�
   t.mock.timers.tick(61000);assert.equal((await live.call('status')).linked,false)
   resume();const second=(await live.call('status')).ref;assert.ok(second);assert.notEqual(first,second)
   assert.equal((await live.call('read',second,[1]))[0].title,'开场')
+})
+test('长时间忙碌只续期挂起状态，恢复原范围后可核对新稿',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()})
+  const f=setup();f.focus();const ref=await f.send()
+  for(let i=0;i<8;i++){
+    f.bridge.focus({...f.base,suspend:true});t.mock.timers.tick(15000)
+    const s=await f.call('status');assert.equal(s.state,'suspended');assert.equal(s.ref,undefined)
+    assert.equal(f.bridge.focus(f.base).linked,false)
+  }
+  f.focus({...f.target,revision:'v2'},{resume:true})
+  assert.equal((await f.call('status')).ref,ref)
+  assert.equal((await f.call('read',ref,[1]))[0].title,'开场')
+})
+test('后台超过租约不发放权限，恢复后重读，主动解绑清除重连提示',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()})
+  const f=setup();f.focus();const ref=await f.send();await f.call('read',ref,[1])
+  t.mock.timers.tick(61000)
+  const s=await f.call('status');assert.equal(s.state,'reconnecting');assert.equal(s.ref,undefined)
+  await assert.rejects(f.call('batch',ref,update('拒绝')))
+  f.focus(f.target,{resume:true});const next=(await f.call('status')).ref
+  assert.ok(next&&next!==ref);await assert.rejects(f.call('batch',next,update('未读取')),/READ_REQUIRED/)
+  t.mock.timers.tick(61000);f.bridge.focus({...f.base,clear:true})
+  assert.equal((await f.call('status')).state,undefined)
+  assert.equal(f.focus(f.target,{resume:true}).linked,false)
 })
 test('仅查看可读不可写，授权收窄立即拒绝旧引用',async()=>{
   const {focus,call,send,target}=setup();focus();const ref=await send();await call('read',ref,[1]);focus({...target,readOnly:true})

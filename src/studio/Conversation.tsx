@@ -62,17 +62,26 @@ export function Hint({sessionId}:{sessionId:string}){
 
 // Serialize both focus and clear, including across unmount/remount of a session tab.
 const pending=new Map<string,Promise<unknown>>()
-function send(id:string,payload:object){
-  // A save can finish on the separate result channel while the suspend reply
-  // never arrives. Don't strand the new snapshot (or an explicit unlink)
-  // behind that reply. Only this one-way notice has no command to consume.
-  const start=()=>api('studio-focus',payload,'suspend' in payload?AbortSignal.timeout(1500):undefined)
+function send(id:string,payload:object,valid?:()=>boolean){
+  // Bound every turn in the queue. A timeout refreshes focus only; commands
+  // already claimed by the host are never reissued by the transport.
+  const timeout='suspend' in payload?1500:'target' in payload?5000:2500
+  const start=async()=>valid&&!valid()?undefined:api('studio-focus',payload,AbortSignal.timeout(timeout))
   const prior=pending.get(id)
   const task=prior?prior.then(start,start):start()
   pending.set(id,task)
   const done=()=>{if(pending.get(id)===task)pending.delete(id)}
   void task.then(done,done)
   return task
+}
+// Clear only the retired token. Don't wait behind a stalled snapshot or
+// re-enable the panel when the network comes back.
+async function revoke(base:{sessionId:string;token:string}){
+  for(const delay of [0,500,1500,4000,8000,16000,24000]){
+    if(delay)await new Promise<void>(resolve=>setTimeout(resolve,delay))
+    try{await api('studio-focus',{...base,clear:true},AbortSignal.timeout(2500));return}
+    catch{/* The host lease also expires if this tab closes. */}
+  }
 }
 export function useConversation(session:Session|undefined, target:Selection,disabled:boolean,
   receive:(suggestion:Suggestion)=>void,quotes:Quotes|undefined,control:LinkControl){
@@ -114,27 +123,40 @@ export function useConversation(session:Session|undefined, target:Selection,disa
     let currentTarget='',revision='',paused=true,hidden=false,started=false
     let holding=!navigator.locks,release:(()=>void)|undefined
     let label:Hint|undefined
-    const clear=(forget=true)=>{
+    let failures=0,retryAt=0,lastPause=0,instance=''
+    const failed=()=>{
+      retryAt=Date.now()+Math.min(8000,450*2**Math.min(failures++,5))
+      status('failed')
+      if(label&&hints.get(id)===label){
+        label={text:'PPT · 正在重连',unlink}
+        show(id,label)
+      }
+    }
+    const clear=()=>{
       if(label&&hints.get(id)===label)show(id)
-      if(forget)label=undefined
+      label=undefined
     }
     const unlink=()=>{
       if(disposed)return
       owned=false;allowed.current=false;serial++;clear()
       latestControl.current.toggle(false)
       quoteRef.current?.clear()
-      void send(id,{...base,clear:true}).catch(()=>{})
+      void revoke(base)
     }
     disconnect.current=unlink
     const suspend=()=>{
-      serial++;connecting=false;clear()
+      serial++;connecting=false;lastPause=Date.now()
+      if(!hidden&&!disposed&&owned&&label&&hints.get(id)===label){
+        label={text:'PPT · 暂停中',unlink};show(id,label)
+      }else clear()
       if(started&&owned)void send(id,{...base,suspend:true}).catch(()=>{})
     }
     const lost=()=>{
       owned=false;allowed.current=false;clear();status('other')
       latestControl.current.toggle(false)
     }
-    function handle(data:{answer?:Suggestion;consumed?:string[]}){
+    function handle(data:{answer?:Suggestion;consumed?:string[];instance?:string}){
+      if(data.instance&&instance!==data.instance){instance=data.instance;cursor=0}
       const keys=data.consumed
       if(keys?.length&&quoteRef.current?.references.some(ref=>ref.key&&keys.includes(ref.key)))quoteRef.current.consume(keys)
       if(data.answer && data.answer.cursor>cursor && data.answer.revision===revision){
@@ -145,7 +167,6 @@ export function useConversation(session:Session|undefined, target:Selection,disa
     const sync=()=>{
       if(disposed||!owned||paused||hidden||!holding||!currentTarget)return
       const data=currentTarget,resume=explicit.current!==token
-      explicit.current=undefined
       started=true;connecting=true
       const current=++serial,selection:Selection=JSON.parse(data)
       revision=selection.revision
@@ -155,10 +176,15 @@ export function useConversation(session:Session|undefined, target:Selection,disa
       // Navigation changes the host target, but not a project/selection badge.
       const stable=label&&hints.get(id)===label&&label.text===text&&
         label.quotes?.references===quoteRef.current?.references
-      if(!stable){clear();status('linking')}
-      void send(id,{...base,target:selection,cursor,resume}).then(resp=>{
+      if(!stable&&!failures){clear();status('linking')}
+      void send(id,{...base,target:selection,cursor,resume},()=>{
+        if(disposed||current!==serial)return false
+        if(!resume)explicit.current=undefined
+        return true
+      }).then(resp=>{
         if(disposed||current!==serial)return
-        if(!resp.linked){lost();return}
+        if(resp?.linked!==true){if(resp?.reason==='other')lost();else failed();return}
+        failures=retryAt=0
         allowed.current=true
         if(!stable){
           label={text,quotes:quoteRef.current,unlink}
@@ -166,7 +192,7 @@ export function useConversation(session:Session|undefined, target:Selection,disa
           status('active')
         }
         handle(resp)
-      }).catch(()=>{if(!disposed && current===serial){clear();status('failed')}})
+      }).catch(()=>{if(!disposed&&current===serial)failed()})
         .finally(()=>{if(current===serial)connecting=false})
     }
     push.current=(data,disabled)=>{
@@ -175,31 +201,41 @@ export function useConversation(session:Session|undefined, target:Selection,disa
       paused=disabled
       sync()
     }
-    const canPoll=()=>!disposed&&owned&&!paused&&!hidden&&!polling&&!connecting
+    const canPoll=()=>!disposed&&owned&&holding&&!paused&&!hidden&&!polling&&!connecting&&Date.now()>=retryAt
     const receive=async()=>{
       if(!canPoll())return
-      if(!label){sync();return}
+      if(!label||failures){sync();return}
       polling=true
       const current=serial
-      await send(id,{...base,cursor}).then(resp=>{
+      await send(id,{...base,cursor},()=>!disposed&&serial===current).then(resp=>{
         if(disposed||serial!==current)return
-        if(!resp.linked){
-          clear()
-          if(resp.reason==='missing' && currentTarget){
-            // A restarted Host has a fresh result cursor. Never take over a different tab.
-            cursor=0
+        if(resp?.linked!==true){
+          if(resp?.reason==='missing' && currentTarget){
+            if(!instance)cursor=0
             sync()
-          }else lost()
+          }else if(resp?.reason==='other')lost()
+          else failed()
           return
         }
         if(label&&hints.get(id)!==label){show(id,label);status('active')}
         handle(resp)
-      }).catch(()=>{if(!disposed && serial===current){clear(false);status('failed')}}).finally(()=>{polling=false})
+      }).catch(()=>{if(!disposed&&serial===current)failed()}).finally(()=>{polling=false})
     }
     const notices=listenCommands(id,token,()=>running.current&&!!label&&canPoll(),receive)
     // Keep renewing the authorization lease even without pending work.
     let ticks=0
-    const timer=setInterval(()=>{if((running.current&&!notices.listening())||++ticks%5===0)void receive()},450)
+    const timer=setInterval(()=>{
+      if(paused&&holding&&started&&owned&&!hidden&&Date.now()-lastPause>=15000){
+        lastPause=Date.now()
+        void send(id,{...base,suspend:true},()=>paused&&owned&&!disposed&&!hidden).catch(()=>{})
+      }
+      if(failures||(running.current&&!notices.listening())||++ticks%5===0)void receive()
+    },450)
+    function wake(){
+      if(document.visibilityState==='hidden'||hidden||disposed||!owned)return
+      retryAt=0
+      void receive()
+    }
     // Duplicating a tab clones sessionStorage. Only the original tab may
     // silently resume its token; a duplicate needs a fresh explicit click.
     function claim(){
@@ -216,11 +252,16 @@ export function useConversation(session:Session|undefined, target:Selection,disa
     claim()
     window.addEventListener('pagehide',hide)
     window.addEventListener('pageshow',restore)
+    window.addEventListener('online',wake)
+    window.addEventListener('focus',wake)
+    document.addEventListener('visibilitychange',wake)
     return ()=>{
+      disposed=true
       if(!hidden)suspend()
       release?.()
-      allowed.current=false;disposed=true;push.current=undefined;disconnect.current=undefined
+      allowed.current=false;push.current=undefined;disconnect.current=undefined
       notices.stop();clearInterval(timer);window.removeEventListener('pagehide',hide);window.removeEventListener('pageshow',restore)
+      window.removeEventListener('online',wake);window.removeEventListener('focus',wake);document.removeEventListener('visibilitychange',wake)
     }
   },[id,token,activated])
   useLayoutEffect(()=>push.current?.(identity,disabled),[id,token,activated,disabled,identity])

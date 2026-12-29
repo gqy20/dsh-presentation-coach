@@ -31,13 +31,16 @@ try{
   page.setDefaultTimeout(4000)
   const errors=[],commands=[]
   page.on('pageerror',error=>errors.push(error.message))
-  let response='ok',stallSuspend=false
+  let response='ok',stallSuspend=false,stallPoll=false,stallTarget=false,offline=false
   await page.route('**/*',route=>{
     if(route.request().isNavigationRequest())return route.fulfill({contentType:'text/html',body:'<div data-presentation-coach><div class="draft-studio"></div></div>'})
     if(!route.request().url().endsWith('/studio-focus'))return route.abort()
     const command=route.request().postDataJSON();commands.push(command)
     // The host has already paused the old snapshot. Its HTTP response is lost.
     if(stallSuspend&&command.suspend){stallSuspend=false;return}
+    if(stallPoll&&!command.target&&!command.suspend){stallPoll=false;return}
+    if(stallTarget&&command.target){stallTarget=false;return}
+    if(offline)return route.abort()
     const reason=response
     response='ok'
     return route.fulfill({json:reason==='ok'?{linked:true}:{linked:false,reason}})
@@ -93,6 +96,29 @@ try{
   await duplicate.close()
   assert.deepEqual(otherPosts,[])
   assert.equal(await link.getAttribute('data-link-state'),'active')
+  const reconnect=page.locator('.draft-binding[data-link-state=failed]')
+  stallPoll=true
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+  await reconnect.waitFor()
+  await page.getByText('PPT · 正在重连',{exact:true}).waitFor()
+  await active()
+  assert.equal(last().resume,true);assert.equal(last().token,token)
+  offline=true
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
+  await reconnect.waitFor()
+  const retry=page.waitForRequest(r=>r.url().endsWith('/studio-focus')&&r.postDataJSON()?.target)
+  await retry
+  offline=false
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')))
+  await active()
+  assert.equal(last().target.readOnly,true)
+  assert.deepEqual(last().target.snapshots.map(s=>s.number),[2,3])
+  stallTarget=true
+  await page.evaluate(()=>window.draw(true))
+  await page.locator('.draft-binding[data-link-state=idle]').waitFor()
+  await page.evaluate(()=>window.draw(false))
+  await reconnect.waitFor({timeout:7000});await active()
+  assert.equal(last().resume,true);assert.equal(last().token,token)
   await page.evaluate(()=>window.draw(true))
   await page.locator('.draft-binding[data-link-state=idle]').waitFor()
   await page.evaluate(()=>window.draw(false));await active()
@@ -123,8 +149,11 @@ try{
   await load();await active()
   assert.equal(last().target.pageId,'slide-1')
   assert.equal(last().token,token)
-  const clear=page.waitForRequest(r=>r.url().endsWith('/studio-focus')&&r.postDataJSON()?.clear)
-  await link.click();await action.click();await clear
+  const clear=page.waitForEvent('requestfailed',r=>r.url().endsWith('/studio-focus')&&r.postDataJSON()?.clear)
+  await link.click();offline=true;await action.click();await clear
+  const cleared=page.waitForRequest(r=>r.url().endsWith('/studio-focus')&&r.postDataJSON()?.clear)
+  offline=false
+  assert.equal((await cleared).postDataJSON().token,token)
   const count=commands.filter(c=>c.target).length
   await load()
   assert.equal(await link.getAttribute('data-link-state'),'idle')

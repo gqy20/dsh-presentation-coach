@@ -253,10 +253,15 @@ export class SlideBridge {
     return new CoachError(code,reasons[code],{next:code==='REF_REVOKED'?'stop':'check_status'})
   }
   private sequence=0
+  private readonly instance=randomUUID()
+  // A missed heartbeat drops access immediately. Keep a short-lived hint only,
+  // never a slide snapshot or permission to execute against an absent panel.
+  private reconnecting=new Map<string,{token:string;until:number}>()
   constructor(private readonly log?:Logger){}
   private prune(){
     const now=Date.now()
     for(const [ref,item] of this.retired)if(item.until<=now)this.retired.delete(ref)
+    for(const [id,item] of this.reconnecting)if(item.until<=now)this.reconnecting.delete(id)
     for(const [session,turn] of this.launchTurns){
       if(turn.agent.deref()?.status==='running')turn.expires=now+300000
       if(turn.expires<=now)this.launchTurns.delete(session)
@@ -267,6 +272,7 @@ export class SlideBridge {
   }
   private detach(id:string,token:string,reason:Reason='REF_REVOKED'){
     if(this.active.get(id)?.token!==token)return
+    if(reason==='PANEL_OFFLINE')this.reconnecting.set(id,{token,until:Date.now()+120000})
     if(reason!=='PANEL_OFFLINE'){
       const owner=this.owner(id)
       if(owner)stamps.delete(owner)
@@ -295,6 +301,7 @@ export class SlideBridge {
     if(typeof sessionId!=='string'||!sessionId||sessionId.length>256||!/^[a-f0-9-]{36}$/.test(token))throw Error('无效的会话或关联')
     const active=this.active.get(sessionId)
     if(clear){
+      if(this.reconnecting.get(sessionId)?.token===token)this.reconnecting.delete(sessionId)
       this.detach(sessionId,token)
       // A delayed explicit unlink can arrive after the sixty-second heartbeat lease.
       this.revoked.add(token)
@@ -302,7 +309,10 @@ export class SlideBridge {
       return {linked:false}
     }
     if(input.suspend){
-      if(active?.token===token){active.suspended=true;this.commands.revoke(sessionId)}
+      if(active?.token===token){
+        active.expires=Date.now()+60000
+        if(!active.suspended){active.suspended=true;this.commands.revoke(sessionId)}
+      }
       return {linked:false}
     }
     if(target){
@@ -328,18 +338,20 @@ export class SlideBridge {
       const consumed=active?.token===token?active.consumed:undefined
       if(consumed)selection.references=selection.references?.filter(ref=>!ref.key||!consumed.includes(ref.key))
       const same=active&&this.active.get(sessionId)===active&&scopeKey(active.target)===scopeKey(selection)
+      this.reconnecting.delete(sessionId)
       this.active.set(sessionId,{sessionId,token,target:selection,consumed,expires:Date.now()+60000,grantId:same?active.grantId:randomUUID()})
     }else if(active?.token!==token||active.suspended)return {linked:false,reason:active&&!active.suspended?'other':'missing'}
     else active.expires=Date.now()+60000
     const answer=this.answers.get(sessionId)
+    const connected={linked:true,instance:this.instance}
     if(answer?.cloud&&!this.active.get(sessionId)?.target.cloudEnabled){
       this.commands.revoke(sessionId)
-      return {linked:true}
+      return connected
     }
     const request=this.commands.take(sessionId,token)
-    if(request?.kind==='batch'&&answer?.batch||request?.kind==='cloud'&&answer?.cloud)return {linked:true,answer:{...answer,receipt:request.id,traceId:request.traceId}}
-    if(answer?.batch||answer?.cloud)return {linked:true}
-    return {linked:true,consumed:this.active.get(sessionId)?.consumed,answer:answer && answer.cursor>(cursor??0)?answer:undefined}
+    if(request?.kind==='batch'&&answer?.batch||request?.kind==='cloud'&&answer?.cloud)return {...connected,answer:{...answer,receipt:request.id,traceId:request.traceId}}
+    if(answer?.batch||answer?.cloud)return connected
+    return {...connected,consumed:this.active.get(sessionId)?.consumed,answer:answer && answer.cursor>(cursor??0)?answer:undefined}
   }
   private resolve(session:string|undefined,ref:unknown){
     if(!session||typeof ref!=='string')return
@@ -423,6 +435,7 @@ export class SlideBridge {
         if(!session)throw Error('请在当前用户会话中查询')
         this.restore(session,exec.agent)
         const live=this.active.get(session),linked=!!live&&!live.suspended
+        if(!live&&this.reconnecting.has(session))return JSON.stringify({linked:false,state:'reconnecting',next:'右栏心跳中断，正在等待自动重连。稍后再查 status，勿重复提交或要求重新授权。'})
         const current=[...this.turns.entries()].find(([,turn])=>turn.sessionId===session&&this.owner(session)===exec.agent&&turn.token===live?.token)
         if(current&&linked){
           const [ref,turn]=current
@@ -433,7 +446,7 @@ export class SlideBridge {
         const waiting=this.launchTurns.get(session)?.waiting??(live?.suspended&&current?.[1].submitted?current[1]:undefined)
         if(waiting&&live&&waiting.grantId===live.grantId&&this.owner(session)===exec.agent)
           return JSON.stringify({linked,state:waiting.result==='saved'?'sync_pending':'saving',lastResult:waiting.result,next:'等待右栏同步后再用 status 获取新引用，勿重放上一批'})
-        return JSON.stringify({linked,next:live?.suspended?'面板暂时挂起，恢复后用 status 继续':linked?'当前操作未绑定此项目，请在当前对话发起编辑':'请在右栏选择项目并关联对话'})
+        return JSON.stringify({linked,state:live?.suspended?'suspended':undefined,next:live?.suspended?'面板暂时挂起，恢复后用 status 继续，无需重新关联':linked?'当前操作未绑定此项目，请在当前对话发起编辑':'请在右栏选择项目并关联对话'})
       }
       if(action==='projects'||action==='examples'||action==='openProject'||action==='duplicate'){
         const turn=session&&this.launchTurns.get(session)
@@ -498,9 +511,8 @@ export class SlideBridge {
       const liveFocus=()=>this.active.get(t.sessionId)
       // A receipt can beat React's new snapshot. Never inspect or replay on the old one.
       if(liveFocus()?.suspended||t.result==='saved'){
-        // A suspended focus request can take 1.5 s to time out before the
-        // panel posts the new snapshot. Allow one heartbeat after that.
-        const attempts=t.result==='saved'?80:40
+        // Cover a lost suspend (1.5s), snapshot (5s) and first retry tick.
+        const attempts=t.result==='saved'?160:40
         for(let i=0;i<attempts&&this.resolve(session,ref)===t&&(liveFocus()?.suspended||t.result==='saved'&&liveFocus()?.target.revision===t.target.revision);i++)
           await delay(50,undefined,{signal:exec.signal})
         if(this.resolve(session,ref)!==t)throw this.invalid(session,ref)
