@@ -65,6 +65,25 @@ try{
   const category=name=>p.getByRole('group',{name:'文稿设置分类'}).getByRole('button',{name,exact:true})
   const font=p.getByLabel('科研西文字体')
   const narrow=async()=>assert.ok(await p.locator('.coach-settings-scroll').evaluate(el=>el.scrollWidth<=el.clientWidth))
+  const spacing=async id=>{
+    const sizes=await p.locator('.coach-settings-scroll').evaluate(root=>{
+      const metrics={}
+      for(const sel of ['.coach-setting-row','select','.coach-rule-tabs button','.coach-ai-mode label','.draft-preference','.coach-file-row','.coach-key-line','.storage-head','small','p','textarea']){
+        const nodes=[...root.querySelectorAll(sel)].filter(n=>n.getClientRects().length)
+        if(nodes.length)metrics[sel]=[...new Set(nodes.map(n=>`${n.offsetHeight}/${getComputedStyle(n).lineHeight}`))]
+      }
+      return metrics
+    })
+    if(process.env.COACH_METRICS)console.log(id,JSON.stringify(sizes))
+    for(const [selector,expected] of Object.entries({'.coach-setting-row':'40/22px','.coach-file-row':'40/22px',
+      '.coach-rule-tabs button':'34/20px','.coach-ai-mode label':'58/22px','.draft-preference':'58/22px',
+      '.coach-key-line':'34/22px','.storage-head':'34/22px'})){
+      if(sizes[selector])assert.deepEqual(sizes[selector],[expected],id+' '+selector)
+    }
+    for(const [selector,pattern] of [['select',/^32\//],['small',/\/18px$/],['textarea',/\/20px$/]]){
+      for(const value of sizes[selector]??[])assert.match(value,pattern,id+' '+selector)
+    }
+  }
   const shot=async name=>{if(process.env.COACH_SCREENSHOTS)await p.screenshot({path:'.build-tmp/prefs-'+name+'.png'})}
   const copy=async(name,value)=>{
     const button=p.getByRole('button',{name:'复制'+name,exact:true})
@@ -88,6 +107,7 @@ try{
   assert.equal(await category('封面').count(),0)
   const before=await p.evaluate(()=>window.state)
   await category('偏好').click()
+  await spacing('personal')
   const notes=p.getByLabel('补充偏好')
   const savePrefs=p.getByRole('button',{name:'保存偏好'})
   await p.getByLabel('主要用途').selectOption('talk')
@@ -171,15 +191,16 @@ try{
         assert.equal(box.x+box.width,width)
       }
       if(width===760){
+        await spacing(id)
         const region=await p.getByRole('region',{name:label}).boundingBox()
         const modal=await p.getByRole('dialog').boundingBox()
         assert.equal(region.y-modal.y,id==='deck'?50:0)
-        if(id==='materials'||id==='session'){
-          const row=await p.locator(id==='materials'?'.coach-file-row':'.coach-common-rules').first().boundingBox()
-          assert.ok(Math.abs(row.y+17-modal.y-25)<=1)
-        }
+        const first={deck:'.coach-settings-project',agent:'.coach-ai-mode legend',materials:'.coach-file-row',
+          speech:'.coach-key-line',session:'.coach-common-rules',storage:'.storage-head',diagnostics:'.coach-rule-tabs',about:'.coach-setting-row'}
+        const row=await p.locator(first[id]).first().boundingBox()
+        assert.ok(Math.abs(row.y+row.height/2-modal.y-25)<=1,id+' 首行居中')
       }
-      if(process.env.COACH_SCREENSHOTS&&['deck','session','materials'].includes(id))await p.getByRole('dialog').screenshot({path:`.build-tmp/aligned-${id}-${width}.png`})
+      if(process.env.COACH_SCREENSHOTS)await p.getByRole('dialog').screenshot({path:`.build-tmp/aligned-${id}-${width}.png`})
       if(id==='storage'){
         const path=p.getByLabel('本机项目目录')
         await p.getByText(mock['project-disk'].output).waitFor()
