@@ -68,15 +68,17 @@ try{
   const spacing=async id=>{
     const sizes=await p.locator('.coach-settings-scroll').evaluate(root=>{
       const metrics={}
-      for(const sel of ['.coach-setting-row','select','.coach-rule-tabs button','.coach-ai-mode label','.draft-preference','.coach-file-row','.coach-key-line','.storage-head','small','p','textarea']){
+      for(const sel of ['.coach-setting-row','select','.coach-rule-tabs button','.coach-ai-mode label','.draft-preference:not(.coach-output)','.coach-output','.coach-file-row','.coach-key-line','.storage-head','small','p','textarea']){
         const nodes=[...root.querySelectorAll(sel)].filter(n=>n.getClientRects().length)
         if(nodes.length)metrics[sel]=[...new Set(nodes.map(n=>`${n.offsetHeight}/${getComputedStyle(n).lineHeight}`))]
       }
       return metrics
     })
     if(process.env.COACH_METRICS)console.log(id,JSON.stringify(sizes))
+    // The loaded output row includes a 28px copy action instead of a plain hint.
+    if(id==='storage')assert.deepEqual(sizes['.coach-output'],['66/22px'],'storage output with copy action')
     for(const [selector,expected] of Object.entries({'.coach-setting-row':'40/22px','.coach-file-row':'40/22px',
-      '.coach-rule-tabs button':'34/20px','.coach-ai-mode label':'58/22px','.draft-preference':'58/22px',
+      '.coach-rule-tabs button':'34/20px','.coach-ai-mode label':'58/22px','.draft-preference:not(.coach-output)':'58/22px',
       '.coach-key-line':'34/22px','.storage-head':'34/22px'})){
       if(sizes[selector])assert.deepEqual(sizes[selector],[expected],id+' '+selector)
     }
@@ -224,6 +226,12 @@ try{
         const box=await project.boundingBox()
         assert.equal(box.x+box.width,width)
       }
+      if(id==='storage'){
+        await p.getByText(mock['project-disk'].output).waitFor()
+        await p.getByText(/不含录音/).first().waitFor()
+      }
+      if(id==='diagnostics')await p.getByText('本会话暂无 PPT 调用').waitFor()
+      if(id==='about')await p.getByText(/macOS/).waitFor()
       if(width===760){
         await spacing(id)
         const region=await p.getByRole('region',{name:label}).boundingBox()
@@ -237,8 +245,6 @@ try{
       if(process.env.COACH_SCREENSHOTS)await p.getByRole('dialog').screenshot({path:`.build-tmp/aligned-${id}-${width}.png`})
       if(id==='storage'){
         const path=p.getByLabel('本机项目目录')
-        await p.getByText(mock['project-disk'].output).waitFor()
-        await p.getByText(/不含录音/).first().waitFor()
         await copy('项目目录',root)
         await copy('导出目录',mock['project-disk'].output)
         assert.ok(await p.getByRole('switch',{name:/历史版本/}).isChecked())
@@ -251,7 +257,6 @@ try{
         assert.ok(await p.getByLabel('扫描目录').isEnabled())
       }
       if(id==='diagnostics'){
-        await p.getByText('本会话暂无 PPT 调用').waitFor()
         assert.equal(await p.getByRole('option',{name:'耗时排行'}).count(),0)
         const tabs=p.getByRole('group',{name:'诊断类型'}).locator('button')
         assert.equal(await tabs.evaluateAll(nodes=>new Set(nodes.map(n=>n.offsetTop)).size),1)
@@ -285,7 +290,6 @@ try{
         assert.equal(await p.locator('.coach-key-line').evaluate(el=>getComputedStyle(el).display),'flex')
       }
       if(id==='about'){
-        await p.getByText(/macOS/).waitFor()
         await p.evaluate(()=>window.denyCopy=true)
         await p.getByRole('button',{name:'复制构建版本'}).click()
         await p.getByText('复制失败',{exact:true}).waitFor()
