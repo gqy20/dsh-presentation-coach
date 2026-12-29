@@ -1,4 +1,5 @@
 import {existsSync} from 'node:fs'
+import {defaultViewing,viewingScale,type Viewing} from './viewing'
 import {setTimeout as delay} from 'node:timers/promises'
 import {join,delimiter} from 'node:path'
 import {arrangeGraphs,autoGraph} from './diagram-auto'
@@ -41,6 +42,7 @@ export type Suggestion=Pick<Selection,'project'|'revision'|'pageId'|'index'> & {
   grid?:{numbers:number[];columns:number}
   review?:boolean
   story?:boolean;rehearsal?:boolean
+  viewing?:Viewing
   choices?:DesignChoice[]
   taskId?:string
   cursor:number; traceId?:string; media?:Record<string,string>; pages:Editable[]; reason:string; autoApply?:string
@@ -411,7 +413,7 @@ export class SlideBridge {
       if(action==='capabilities')return JSON.stringify({actions,association:{resume:'status',continuousBatch:true,readOnly:true,taskUndo:true},environment:officeEnvironment(),readFields:readable,help:helpTopics,
         consistency:{categories,actions:['audit','preview','batch'],elementAlign:elementFields.align.values,elementFont:supports('text','font')},
         preview:{pages:['all','changed','number[]'],columns:[1,8],commit:true,review:true,help:'preview'},
-        audit:{story:true,rehearsal:true,help:'quality'},
+        audit:{story:true,rehearsal:true,viewing:{inches:120,meters:8,width:1920},help:'quality'},
         batch:{restyle:true,restyleOperations:Object.keys(operationLabels),reference:['style','layout','both'],compare:[2,3],transform:true,sections:true,renumber:true},
         cloud:{scope:'all',payload:{action:['status','check','sync']},sync:'仅当前项目，需用户明确要求、直接保存授权和本轮读取'},
         elementStyles:{fields:elementFields,diagramFrames,unit:'px'},
@@ -624,10 +626,17 @@ export class SlideBridge {
         const auditFormat=action==='audit'?params?.format??'both':undefined
         if(auditFormat!==undefined&&!['both','pdf','pptx'].includes(auditFormat))throw Error('请选择 pptx、pdf 或 both')
         const inspecting=action==='styles'||action==='audit'
-        const focused=params?.story!==undefined||params?.rehearsal!==undefined
-        if(focused&&(action!=='audit'||Object.keys(params).some(k=>!['pages','story','rehearsal'].includes(k))||
-          [params.story,params.rehearsal].some(v=>v!==undefined&&typeof v!=='boolean')||!(params.story||params.rehearsal)))
-          throw new CoachError('INVALID_FIELDS','叙事与试讲检查仅接受 audit 的 story、rehearsal 布尔值和可选 pages，至少开启一项',{help:'quality'})
+        const focused=params?.story!==undefined||params?.rehearsal!==undefined||params?.viewing!==undefined
+        if(focused&&(action!=='audit'||Object.keys(params).some(k=>!['pages','story','rehearsal','viewing'].includes(k))||
+          [params.story,params.rehearsal].some(v=>v!==undefined&&typeof v!=='boolean')||!(params.story||params.rehearsal||params.viewing)))
+          throw new CoachError('INVALID_FIELDS','专项检查仅接受 audit 的 story、rehearsal、viewing 和可选 pages，至少开启一项',{help:'quality'})
+        let viewing:Viewing|undefined
+        if(params?.viewing!==undefined){
+          const v=params.viewing
+          if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).some(k=>!['inches','meters','width'].includes(k)))throw Error('请提供幕布英寸、后排米数和投影宽度参数')
+          viewing={...defaultViewing,...v,mode:'far'} as Viewing
+          viewingScale(viewing)
+        }
         if(inspecting&&payload&&(!params||typeof params!=='object'||Array.isArray(params)))throw Error('检查参数须为对象')
         const auditPages=inspecting&&params?.pages!==undefined?params.pages:inspecting?access.numbers:undefined
         if(inspecting){
@@ -678,14 +687,14 @@ export class SlideBridge {
         timings.mediaMs=Date.now()-mediaStart
         prep?.guard()
         const answer:Suggestion={grid,auditFormat,elementOffset,project,revision,pageId,index,access,batch:candidate,media,compact:params?.compact===true,review:params?.review===true,...(auditPages?{auditPages}:{previewPage:number}),cursor:++this.sequence,pages:[],reason:'预览'}
-        if(focused){answer.story=!!params.story;answer.rehearsal=!!params.rehearsal}
+        if(focused){answer.story=!!params.story;answer.rehearsal=!!params.rehearsal;answer.viewing=viewing}
         this.answers.set(t.sessionId,answer)
         try{
           const reply=await this.commands.request(t.sessionId,{kind:'batch',token:t.token},exec.signal,traceId,timings)
           if(!current())throw this.invalid(session,ref)
           if(focused){
             const result=JSON.parse(reply)
-            if(answer.story&&!result?.story||answer.rehearsal&&!result?.rehearsal)throw Error('右栏尚未支持本次检查，请刷新后重试')
+            if(answer.story&&!result?.story||answer.rehearsal&&!result?.rehearsal||answer.viewing&&!result?.viewing)throw Error('右栏尚未支持本次检查，请刷新后重试')
           }
           if(auditPages||action==='elements'){t.read=true;return reply}
           const {png,review,totalElements,totalFindings,boxes,manual,tables,figures,findings,errors,warnings,checked,overview,cacheHits}=JSON.parse(reply)

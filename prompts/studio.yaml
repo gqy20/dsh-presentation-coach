@@ -70,12 +70,14 @@ tool:
       rules.consistency 给出 1280×720 上的有效规范。audit 的 consistency 独立列出偏差总数 count、可修复页 fixablePages 和最多 40 条 issues，截断时按 pages 分查。先预览 {"number":7,"standardize":{"categories":["rule","summary","typography"]}}。确认合适后 batch 传 {"standardize":{"pages":[7,8],"categories":["rule","summary","typography"]}}，独立提交，勿混用 updates。省略 pages 处理全部授权页，预览只处理目标页。省略 categories 检查所有类别，title 为标题位置，margin 为页边距，rule 为结论横线，summary 为结论位置与对齐，typography 为标题及结论字体字号。特殊构图及有风险的调整请人工复核。保存后再 audit。
       整稿授权下可单独用 batch 的 design.consistency 设置项目规范，如 {"design":{"consistency":{"margin":64,"ruleY":626,"summaryAlign":"center"}}}。查 rules 保留已有设置，旧页需另行预览和统一。局部改文字对齐用 elements，无需重建画布。
     quality: >-
+      远距检查用 audit {"viewing":{"inches":120,"meters":8,"width":1920},"pages":[1,2]}。viewing 传 {} 用上述预设，幕布 20–600 英寸，距离 0.5–100 米，宽度可选 640、960、1280、1600、1920。按授权可见页估算，字框低于 20 角分或 16 投影像素、线宽低于 1 角分或 1.5 投影像素仅作提醒。截图需目检，实际投影需现场核对。全稿对照可切换观看环境。
       查讲述主线用 audit {"story":true}，用户要结合本次试讲时用 {"rehearsal":true}，可合并为 {"story":true,"rehearsal":true,"pages":[2,3]}。省略 pages 检查全部授权页。专项检查不传 format，导出风险另查普通 audit。
       story.pages 按可见页串联标题，outlineOnly 表示仅有大纲标题。checks 用于核对开场、转场和收束，issues 提供标题、密度和重复构图线索。先用一句话概括主线，再按页核对论点和证据，指出最值得改的衔接并给出具体改法。partial 仅评价已读片段，不推断全稿。保留有意的逐步演示。
       rehearsal 仅汇总当前项目本次试讲的授权页。available 为 false 时说明 note，不猜测。plannedSeconds 是试讲时计划，currentSeconds 是当前计划，changed 表示页面内容或参数有变化。speechSeconds 估算发言，dwellSeconds 包含静默，openEnd 表示末次停留未计。缺失时长不能按零处理。先核对改稿和回看、演示、问答的影响，再结合 read 与 preview 建议精简、拆页或补证据。未解决追问和核查提示需回看原文，勿自行判定事实或关闭追问。只分析时不要写稿。
       audit 的 visualReview 列出低对比度、正文密集、相邻页面密度突增和构图重复提示，最多 60 项，完整数量见 visualReviewCount。按原页码核对相邻页，跳过非连续区间，保留有意的分步演示。局部修改前可查 capabilities.elementStyles.fields 核对字段、适用元素和范围。
       audit 默认检查全部授权页面，可传 {"pages":[1,2],"format":"pptx"}，format 可为 pptx、pdf 或 both。返回错误、警告、建议、字体可用性及兼容风险，超过 50 条按页分查。非连续选页不判断跨间隔的转场。改前用 preview 预检，saved 后沿用当前引用 audit 或 read，核对新版再继续修改。面板重连用无 ref 的 status 获取当前引用，勿要求用户重复授权。遇到版本冲突先 read 核对冲突字段，保留用户手动编辑，无法兼容才询问。
     compatibility: >-
+      在右栏「导出」选择「导出并核对排版」，可对照实际 PDF 或主动调用本机 PowerPoint 转换临时副本。普通 export 不触发该核对。制作阅读版也在导出菜单，摘录与录像帧由讲者选择，阅读版修改只存本机。
       capabilities 的 environment 只反映宿主系统与常见安装路径、PATH 的检测结果。unknown 不能判断是否安装。audit 为静态检查，未实际放映。PDF 不保留动画，PPTX 需在目标软件放映核对。字体检测来自编辑器所在设备。
     diagram: >-
       variant 选 defense-roadmap，body 传 JSON 字符串。示例 {"columns":[[{"id":"a","label":"输入"}],[{"id":"b","label":"处理"},{"id":"c","label":"复核"}]],"edges":[["a","b"],["a","c"]],"curve":true}。1–6 列，每列 1–5 个节点，连线从左到右且只跨一列。可设 headings 数组、lead、summary。有 lead 和 summary、2–3 列各一个带 details 的节点且无配图、附注、阶段标题和来源行时默认树状技术路线，tree:false 可改为横向。节点 details 为分栏要点数组，image 为配图索引（从 0 开始），note 为普通节点下方短注。复杂图创建或批量更新时显式指定 variant 与 auto:true 以按 ELK 结果排序。保留指定顺序时省略 auto。

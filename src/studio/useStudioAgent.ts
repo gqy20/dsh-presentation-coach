@@ -20,6 +20,7 @@ import {measured} from './performance'
 import {feedback,suggestions} from './rehearsal'
 import {rehearsalAudit} from './rehearsal-audit'
 import {storyAudit} from './story-audit'
+import {viewingReview} from './viewing'
 import {textOf,uid,footerOf,sectionPattern,themes,footers,continuation,checkedPage,changePage,type Deck} from './model'
 import type {Grant,LinkControl} from './Scope'
 import {visualRevisions} from './visual-revision'
@@ -96,14 +97,17 @@ export function useStudioAgent(state:DraftState,options:AgentOptions){
           if(pages.some(n=>access.scope==='page'?n!==answer.index+1:!access.numbers.includes(n)))throw Error('页面未授权')
           if(answer.auditFormat){
             const numbers=[...pages].sort((a,b)=>a-b)
-            if(answer.story||answer.rehearsal){
-              if(answer.story)await prepareFormulas(draft)
+            if(answer.story||answer.rehearsal||answer.viewing){
+              if(answer.story||answer.viewing)await prepareFormulas(draft)
               if(!canRead())throw Error('检查授权已改变')
-              const story=answer.story?storyAudit(draft,numbers.map(n=>layout(draft,n-1,sections[n-1])),numbers):undefined
+              const sheets=answer.story||answer.viewing?numbers.map(n=>layout(draft,n-1,sections[n-1])):[]
+              const story=answer.story?storyAudit(draft,sheets,numbers):undefined
+              const config=answer.viewing
+              const viewing=config?{config,note:'按 16:9 字框和线宽估算，截图内文字及实机效果需目检。',pages:sheets.flatMap((sheet,i)=>draft.pages[numbers[i]-1].hidden?[]:[{number:numbers[i],...viewingReview(sheet,config)}])}:undefined
               const original=answer.rehearsal&&report?.studio?.project===p.id?p.versions.find(v=>v.id===report.studio?.version)?.deck:undefined
               const rehearsal=answer.rehearsal?rehearsalAudit(draft,p.id,report,numbers,original):undefined
               if(!canRead())throw Error('检查授权已改变')
-              return JSON.stringify({numbers,story,rehearsal})
+              return JSON.stringify({numbers,story,rehearsal,viewing})
             }
             await prepareFormulas(draft)
             if(!canRead())throw Error('检查授权已改变')
