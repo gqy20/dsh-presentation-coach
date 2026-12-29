@@ -16,7 +16,15 @@
   .draft-section button[draggable=true] {cursor:grab}
   .draft-section button svg {flex:none}
   .draft-section strong {white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-weight:600}
-  .draft-section em {font-style:normal;font-size:12px;font-weight:400;color:var(--subtle);font-variant-numeric:tabular-nums}
+  .draft-section em {margin-left:auto;flex:none;font-style:normal;font-size:12px;font-weight:400;color:var(--subtle);font-variant-numeric:tabular-nums}
+  @container section-row (max-width:175px) {
+    .draft-section em span {display:none}
+  }
+  @container section-row (max-width:110px) {
+    .draft-pages .draft-section button:first-child {flex-direction:column;align-items:start;gap:1px}
+    .draft-section strong {max-width:100%}
+    .draft-section em {margin-left:0}
+  }
   .draft-section[data-active] button:first-child {color:var(--focus)}
   .draft-section input {width:100%;min-width:0;height:32px;padding:0 5px;font-size:13px}
   .draft-outline-options {display:flex;min-width:0}

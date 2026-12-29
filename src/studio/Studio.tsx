@@ -44,7 +44,7 @@ import {read,save,remove,stamp,type Report} from '../workspace/storage'
 import {Conflict,createProject,projects,getProject} from './library'
 import {
   type Page, type Deck, type Project, type Binding, type Layout,
-  themes,paragraphGaps,pageFonts,layouts,transitions,blank,bind,duration,splitPage,lines,noteSeconds,diffDecks,
+  themes,paragraphGaps,pageFonts,layouts,transitions,blank,bind,duration,splitPage,lines,noteSeconds,presentationSeconds,diffDecks,
   heading,continuation,checkpoint,taskCheckpoint,changePage,markdown,maxPages
 } from './model'
 import { layout, draftPlanner } from './layout'
@@ -462,7 +462,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
     return rehearsalAudit(draft,p.id,report,pages,recorded?.deck)
   },[report,p,tab,tools,draft,idx])
   const trialPage=trial?.pages.find(row=>row.number===idx+1)
-  const total=draft.pages.reduce((sum,x)=>sum+x.seconds,0)
+  const total=useMemo(()=>presentationSeconds(draft.pages),[draft.pages])
   const [planner]=useState(()=>draftPlanner())
   const mathReady=useFormulas(draft)
   const autoNow=useRef(autoApply)
@@ -839,11 +839,11 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
   const [copied,markCopied]=useState(false)
   useEffect(()=>{if(copied){const timer=setTimeout(()=>markCopied(false),1600);return ()=>clearTimeout(timer)}},[copied])
   const estimate=page.notes.trim()?noteSeconds(page):0
-  const notesHeading=<span className="draft-notes-head">讲稿
+  const notesHeading=<span className="draft-notes-head">
     <small title={'计划 '+clock(page.seconds)+' · 双击编辑时长'} data-over={estimate>page.seconds} onDoubleClick={()=>{
       inspectLayer(undefined);expand(true);setTab('edit');requestAnimationFrame(()=>fields.current?.querySelector<HTMLInputElement>('.draft-duration input')?.focus())
     }}>
-      {estimate?'预计 '+(estimate<60?estimate+' 秒':clock(estimate)):'计划 '+clock(page.seconds)}{estimate>page.seconds&&' · 超 '+(estimate-page.seconds)+' 秒'}
+      <Icon name="clock" size={13}/>{estimate?'预计 '+(estimate<60?estimate+' 秒':clock(estimate)):'计划 '+clock(page.seconds)}{estimate>page.seconds&&<span>· 超 {estimate-page.seconds} 秒</span>}
     </small>
   </span>
   const notesField=<label className="draft-notes">

@@ -1,7 +1,8 @@
 import {useLayoutEffect,useRef,useState,type RefObject,type MouseEvent,type KeyboardEvent,type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
 import {feedback} from './rehearsal'
-import {blank,changePage,maxPages,type Deck,type Page} from './model'
+import {blank,changePage,maxPages,presentationSeconds,speakingSeconds,type Deck,type Page} from './model'
+import {clock} from './EditorControls'
 import {batchPages} from './editor-ops'
 import {mergeSection,moveSection,preserveSections,sectionRanges,updateSection} from './sections'
 import type {Sheet} from './layout'
@@ -124,6 +125,9 @@ export function PageOutline({visible,reorder,onCommit,deck,sections,active,onSel
     }}>
     {ranges.flatMap(({id,start,end,name},index)=>{
       const label=`${name}（${end-start} 页）`
+      const pages=deck.pages.slice(start,end)
+      const time=clock(presentationSeconds(pages))
+      const timing=`预计 ${time}，无讲稿按计划时长计算，跳过隐藏页`
       return [<div className="draft-section" key={'section:'+id} data-section={id} data-range={index}
         data-drop={drop===index||undefined} data-active={activeRange?.id===id||undefined}>
         {editing===id&&onCommit?<input autoFocus aria-label="节名" maxLength={64} defaultValue={deck.pages[start].sectionName??name}
@@ -139,7 +143,7 @@ export function PageOutline({visible,reorder,onCommit,deck,sections,active,onSel
             if(e.key==='Escape')e.currentTarget.value=name
             e.currentTarget.blur()
             requestAnimationFrame(()=>row?.querySelector('button')?.focus())
-          }}/>:<><button draggable={!!onCommit} aria-label={label} data-tip={label+' · 跳到第 '+(start+1)+' 页'+(onCommit?' · 双击改名 · Alt + ↑ / ↓ 移动整节':'')}
+          }}/>:<><button draggable={!!onCommit} aria-label={label} aria-description={timing} data-tip={label+' · '+timing+' · 跳到第 '+(start+1)+' 页'+(onCommit?' · 双击改名 · Alt + ↑ / ↓ 移动整节':'')}
           aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown F2 Shift+F10" onBlur={cancelJump} onPointerDown={cancelJump}
           onClick={event=>{
             cancelJump()
@@ -155,16 +159,16 @@ export function PageOutline({visible,reorder,onCommit,deck,sections,active,onSel
             else if(event.altKey&&['ArrowUp','ArrowDown'].includes(event.key))move(index,index+(event.key==='ArrowUp'?-1:1))
             else return
             event.preventDefault();event.stopPropagation()
-          }}><strong>{name}</strong><em>{end-start} 页</em></button>
+          }}><strong>{name}</strong><em><span>{end-start} 页 · </span>{time}</em></button>
         <button aria-label={'管理分节 · '+name} data-tip="管理分节" aria-expanded={menu?.kind==='section'&&selected===index} disabled={!onCommit} onClick={e=>open(e,'section',index)}><More/></button></>}
-      </div>,...deck.pages.slice(start,end).map((page,j)=>{
+      </div>,...pages.map((page,j)=>{
       const i=start+j
       const {sheet,pending}=results[i]
       const state=!sheet?undefined:pending?'stale':sheet.errors.length?'error':undefined
       const speech=feedback(report,projectId,page.id).length
       const name='第 '+(i+1)+' 页 · '+(page.title||'未命名页')
       const description=[state==='stale'?'缩略图已过期，点击本页刷新':state==='error'?sheet?.errors.join('，'):'',
-        speech?speech+' 条发言':'',page.hidden?'已隐藏':'',view!=='preview'?stamp(page.seconds*1000):''].filter(Boolean).join(' · ')
+        speech?speech+' 条发言':'',page.hidden?'已隐藏':'',view!=='preview'?stamp(speakingSeconds(page)*1000):''].filter(Boolean).join(' · ')
       return <button data-range={index} aria-keyshortcuts="Shift+F10" onContextMenu={e=>open(e,'page',i)}
         onKeyDown={e=>{if(e.key==='ContextMenu'||e.shiftKey&&e.key==='F10')open(e,'page',i)}} draggable={!!reorder} onDragStart={event=>{
           event.dataTransfer.setData('application/x-coach-outline',page.id)
@@ -192,7 +196,7 @@ export function PageOutline({visible,reorder,onCommit,deck,sections,active,onSel
             {view==='titles'?<span className="draft-outline-title">{page.title||'未命名页'}</span>:sheet&&(visible.has(i)||page.id===active)?<Preview deck={deck} index={i} sheet={sheet}/>:<span className="draft-pending">{sections[i]}　{page.title||'未命名页'}</span>}
             {state&&<span className="draft-flag" aria-hidden="true"><Icon name={state==='stale'?'reflow':'warning'} size={14}/></span>}
           </span>
-          {view==='preview'&&<small>{stamp(page.seconds*1000)}{speech>0&&<Icon name="audio" size={14}/>}</small>}
+          {view==='preview'&&<small>{stamp(speakingSeconds(page)*1000)}{speech>0&&<Icon name="audio" size={14}/>}</small>}
         </span>
       </button>
       })]

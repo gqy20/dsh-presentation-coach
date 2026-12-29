@@ -178,8 +178,8 @@
   .draft-binding,.draft-expand {padding-inline:7px;gap:5px}
   .draft-association {display:flex;align-items:center}
   .draft-toolbar .draft-association .draft-binding {font-size:12px;border:0;border-radius:var(--coach-control,8px)}
-  .draft-binding[data-link-state=active] {color:#37463f;background:transparent}
-  .draft-binding i {width:6px;height:6px;border-radius:50%;background:#208361}
+  .draft-binding[data-link-state=active] {width:30px;min-width:30px;justify-content:center;background:transparent}
+  .draft-binding i {width:8px;height:8px;border-radius:50%;background:#208361;box-shadow:0 0 0 3px #20836118}
   .draft-scope {position:fixed;inset:auto;margin:0;padding:12px;width:min(258px,calc(100vw - 16px));max-height:calc(100dvh - 16px);color:var(--ink);background:white;border:1px solid var(--stroke);border-radius:12px;box-shadow:0 5px 20px #182d261c}
   .draft-scope:popover-open {display:grid;gap:10px}
   .draft-scope label,.draft-link-actions {display:flex;align-items:center;justify-content:space-between;font-weight:500}
@@ -673,11 +673,11 @@
     .draft-native .draft-theme span {display:none}
   }
   @container page-tools (max-width:410px) {
-    .draft-pagebar .draft-layout,.draft-pagebar .draft-notes-head small {display:none}
+    .draft-pagebar .draft-layout,.draft-pagebar .draft-notes-head small span {display:none}
     .draft-pagebar .draft-actions .draft-icon {width:25px;min-width:25px;padding:0}
     .draft-pagebar .draft-actions .tool-lower {margin-right:0}
   }
-  @container page-tools (max-width:300px) {
+  @container page-tools (max-width:255px) {
     .draft-pagebar .draft-notes-head {display:none}
   }
 }

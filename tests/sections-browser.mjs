@@ -7,7 +7,7 @@ import {useState,useRef} from 'react'
 import {PageOutline} from './src/studio/PageOutline'
 import {blank,numbers} from './src/studio/model'
 function App(){
-  const [deck,set]=useState({name:'分节',theme:'jade',pages:['甲','乙','丙','丁'].map((title,i)=>({...blank(title),id:'p'+i,...(!i&&{sectionName:'开场',section:'1.1'})}))})
+  const [deck,set]=useState({name:'分节',theme:'jade',pages:['甲','乙','丙','丁'].map((title,i)=>({...blank(title),id:'p'+i,...(!i&&{sectionName:'开场',section:'1.1',notes:'一二三四五六'})}))})
   const [active,go]=useState('p1')
   return <><div className="draft-outline-head"><span className="draft-outline-options"/></div><PageOutline outline={useRef(null)} deck={deck} sections={numbers(deck)} results={deck.pages.map(()=>({pending:false}))} visible={new Set()} active={active} onSelect={go} projectId="demo" onCommit={(pages,_,id)=>{set({...deck,pages});if(id)go(id)}}/></>
 }
@@ -28,6 +28,7 @@ try{
   for(const file of ['studio','sections'])await p.addStyleTag({path:`src/studio/${file}.css`})
   await p.addScriptTag({content:bundle.outputFiles[0].text})
   const action=name=>p.getByRole('button',{name,exact:true})
+  assert.match(await action('开场（4 页）').getAttribute('aria-description'),/预计 3:02/)
   await action('管理分节 · 开场').click()
   await action('从第 2 页新建节').click()
   await action('第 4 页 · 丁').click()
@@ -36,6 +37,8 @@ try{
   await input.fill('研究背景')
   await input.press('Enter')
   const first=action('开场（1 页）'),second=action('研究背景（3 页）')
+  assert.match(await first.locator('em').innerText(),/0:02$/)
+  assert.match(await second.locator('em').innerText(),/3:00$/)
   assert.equal(await action('第 4 页 · 丁').getAttribute('aria-current'),'page')
   assert.equal(await second.getAttribute('aria-expanded'),null)
   assert.equal(await second.locator('svg').count(),0)
@@ -95,6 +98,7 @@ try{
   await p.locator('button[data-index="0"]').click({button:'right'})
   assert.ok(await action('隐藏此页').isDisabled())
   assert.ok(await action('删除此页').isDisabled())
+  assert.deepEqual(await p.locator('.draft-section em').allInnerTexts(),['0:02','0:00'])
   await p.mouse.click(530,600)
   await p.locator('.draft-outline-menu').waitFor({state:'detached'})
   assert.deepEqual(errors,[])

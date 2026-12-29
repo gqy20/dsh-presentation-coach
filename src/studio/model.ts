@@ -89,6 +89,9 @@ export const noteSeconds = (p:Page) =>
   Math.ceil((p.notes.match(/[\u3400-\u9fff]|[a-zA-Z]+|\d+(?:\.\d+)?/g)?.length??0)/3)
 
 
+export const speakingSeconds=(p:Page)=>noteSeconds(p)||p.seconds
+export const presentationSeconds=(pages:Page[])=>pages.reduce((sum,p)=>p.hidden?sum:sum+speakingSeconds(p),0)
+
 export const sectionPattern=/^\d{1,3}\.\d{1,3}$/
 export function heading(title:string){
   const match=title.match(/^\s*(\d{1,3}\.\d{1,3})[\s　]+(.+)$/)
