@@ -30,7 +30,7 @@ export const transitions = {
   newsflash:{label:'新闻快报',xml:'<p:newsflash/>'},random:{label:'随机',xml:'<p:random/>'},
 } as const
 export type Transition=keyof typeof transitions
-export const pageFonts=['Microsoft YaHei','思源黑体 CN','Noto Serif SC','Arial','Georgia','Times New Roman','Consolas']
+export const pageFonts=['Microsoft YaHei','PingFang SC','思源黑体 CN','Noto Serif SC','Arial','Georgia','Times New Roman','Consolas']
 export const styleKeys=['hidden','figureNotes','headerTracking','headerMode','latinFont','latinScale','codeFont','bulletShape','bulletSize','bulletGap','figureLabel','table','pivot','chart','font','textSize','textColor','effect','link'] as const
 export function validLink(value:string){
   try{const url=new URL(value);return /^https?:$/.test(url.protocol)&&!url.username&&!url.password&&url.href.length<=1500

@@ -636,7 +636,7 @@ test('科研中西文混排保留强调、代码和单页覆盖',()=>{
   assert.equal(latin.bold,true)
   assert.equal(latin.size,t.size*105/100)
   assert.equal(t.runs.find(r=>r.text==='code').font,'Consolas')
-  assert.equal(t.font,'Microsoft YaHei')
+  assert.equal(t.font,process.platform==='darwin'?'PingFang SC':'Microsoft YaHei')
   const table=layout(deck,1).items.find(t=>t.kind==='table')
   assert.equal(table.cells[0][0].runs[0][0].font,'Times New Roman')
   const changed=applyBatch(deck,{updates:[{number:1,latinFont:'Arial',codeFont:'Courier New'}]},{scope:'page',numbers:[1]}).deck

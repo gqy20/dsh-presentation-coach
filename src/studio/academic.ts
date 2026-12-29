@@ -3,7 +3,7 @@ import {drawDiagram} from './diagram'
 import {px,scaleOf} from './type-scale'
 import {citation} from './citations'
 import {blocks,listEntry,richLines,tableNode} from './course-blocks'
-import {palettes,paperStyle,units,wrap,type Element} from './geometry'
+import {palettes,paperStyle,typography,units,wrap,type Element} from './geometry'
 import {footerOf,lines,type Deck,type Page} from './model'
 import type {MathPage} from './formula'
 import {mathFlow} from './math-layout'
@@ -18,7 +18,7 @@ export function defenseTitle(deck:Deck,page:Page,section:string){
     return academicTitle(page.title,false,mode==='none'?'':mode==='part'?part:section,brand?.logo?260:0,color,titleSize)
   }
   const summary=mode==='title',label=summary?page.title:part
-  const font=summary?'Microsoft YaHei':'Calibri',size=summary?titleSize:28/.75
+  const font=summary?typography.font:'Calibri',size=summary?titleSize:28/.75
   const mark=brand?.background,icon=mark&&deck.assets?.[mark]
   const left=icon?72:12
   const end=summary?Math.max(183,left+Math.ceil(units(label)*size)+24):189+Math.max(0,part.length-6)*20
@@ -36,7 +36,7 @@ export function defenseTitle(deck:Deck,page:Page,section:string){
     items.push({kind:'text',role:'chapterNumber',value:label,x:left,y:34-size*.66,w:end-left-10,h:size*1.32,
       size,font,color:'FFFFFF',bold:true,align:'right',runs:[{text:label,font,bold:true}]})
     rows.forEach(({value,runs},i)=>items.push({kind:'text',value,x,tracking,y:34-pitch/2+pitch*i,w:width,h:pitch,size:titleSize,role:"title",color,bold:true,
-      font:'Microsoft YaHei',runs:(runs??[{text:value,bold:true}]).map(r=>({...r,font:'Microsoft YaHei'}))}))
+      font:typography.font,runs:(runs??[{text:value,bold:true}]).map(r=>({...r,font:typography.font}))}))
   }}
 }
 export function academicTitle(value:string,cover=false,section='',reserve=0,ink:string=paperStyle.ink,override?:number){

@@ -210,9 +210,13 @@ function arcSlice(cx:number,cy:number,r:number,inner:number,start:number,end:num
   const minX=Math.min(...xs),minY=Math.min(...ys)
   return {x:minX,y:minY,w:Math.max(...xs)-minX,h:Math.max(...ys)-minY,path:points.map(p=>({...p,x:p.x-minX,y:p.y-minY,controls:p.controls?[p.controls[0]-minX,p.controls[1]-minY,p.controls[2]-minX,p.controls[3]-minY]:undefined}))}
 }
-export const {palettes,typography,academic:paperStyle,standard}=theme
+export const {palettes,academic:paperStyle,standard}=theme
+// Use the same platform in the editor, browser workers and native exports.
+// Never persist the resolved default into a project's font overrides.
+const platform=typeof navigator!=='undefined'&&navigator.platform||(typeof process!=='undefined'?process.platform:'')
+export const typography={...theme.typography,font:/^(mac|darwin|iphone|ipad)/i.test(platform)?'PingFang SC':theme.typography.font}
 const serifFaces=['Source Han Serif SC','华文中宋','Songti SC','SimSun']
-const sansFaces=['思源黑体','Source Han Sans CN','Microsoft YaHei','PingFang SC','Hiragino Sans GB']
+const sansFaces=[typography.font,typography.font==='PingFang SC'?'Microsoft YaHei':'PingFang SC','思源黑体','Source Han Sans CN','Hiragino Sans GB']
 export function fontFallbacks(face:string){
   if(face===typography.serif||/Songti|SimSun|Serif|宋体|宋體/i.test(face))return {names:serifFaces,generic:'serif'}
   if(/^(Georgia|Times New Roman)$/i.test(face))return {names:['Times New Roman','Georgia',...serifFaces],generic:'serif'}

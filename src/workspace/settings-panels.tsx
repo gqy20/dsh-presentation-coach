@@ -1,6 +1,7 @@
 import {capabilities} from './capabilities'
 import {CloudPanel,stages} from './CloudPanel'
 import {Icon} from '../studio/Tools'
+import {typography} from '../studio/geometry'
 import {pickDirectory} from './directory-picker'
 import {discoverProjects,migrateProjects,rebindProject,unlinkedCount} from '../studio/managed'
 import {useEffect,useId,useState} from 'react'
@@ -109,7 +110,7 @@ export function ProjectSettings({draft,edit,openEditor,disabled,folder,branch,re
         {Object.entries(footers).map(([id,name])=><option key={id} value={id}>{name}</option>)}
       </select></label>
       <label className="coach-setting-row" title="单页指定的字体优先">正文字体<select value={draft.defaultFont??''} onChange={event=>edit?.({defaultFont:event.target.value||undefined})}>
-        <option value="">跟随版式</option>{pageFonts.map(font=><option key={font}>{font}</option>)}
+        <option value="">默认 · {draft.design?.visual?.typography?.body??typography.font}</option>{pageFonts.map(font=><option key={font}>{font}</option>)}
       </select></label>
       <label className="coach-setting-row" title="单页指定的段距优先">段距<select value={draft.defaultGap??''} onChange={event=>edit?.({defaultGap:event.target.value===''?undefined:Number(event.target.value)})}>
         <option value="">跟随版式</option>{paragraphGaps.map(gap=><option key={gap} value={gap}>{gap} 磅</option>)}
@@ -343,7 +344,7 @@ function fontReport(){
     ctx.font='48px '+face
     return ctx.measureText('科研汇报 Wmi 012345').width
   }
-  const absent=['Microsoft YaHei','Calibri','Times New Roman','Consolas'].filter(name=>
+  const absent=[typography.font,'Calibri','Times New Roman','Consolas'].filter(name=>
     ['serif','monospace','sans-serif'].every(base=>width('"'+name+'",'+base)===width(base)))
   return absent.length?'可能缺少 '+absent.join('、')+'。换机后请核对换行与表格。':'常用字体均可用'
 }

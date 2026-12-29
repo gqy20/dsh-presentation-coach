@@ -3,7 +3,7 @@ import {routePath} from './route'
 import PptxGenJS from 'pptxgenjs'
 import JSZip from 'jszip'
 import {projectFiles,ignores} from './project-files'
-import { validLink, type Deck } from './model'
+import { pageFonts, validLink, type Deck } from './model'
 import {sectionRanges} from './sections'
 import { createPlanner,problems,type Sheet } from './layout'
 import { typography } from './geometry'
@@ -44,7 +44,8 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
   pptx.author='PPT 演讲搭子'
   pptx.title=deck.name
   const fontFace=typography.font
-  pptx.theme={headFontFace:fontFace,bodyFontFace:fontFace}
+  const bodyFace=deck.defaultFont&&pageFonts.includes(deck.defaultFont)?deck.defaultFont:fontFace
+  pptx.theme={headFontFace:fontFace,bodyFontFace:bodyFace}
   const ranges=sectionRanges(deck),used=new Set<string>()
   let sectionTitle:string|undefined
   for(const [i,page] of deck.pages.entries()){
@@ -179,8 +180,13 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
   const vectors=sheets.some(sheet=>sheet.items.some(item=>item.kind==='image'&&item.svg))
   const charts=sheets.some(sheet=>sheet.items.some(n=>n.kind==='chart'))
   const audio=deck.pages.flatMap((page,i)=>page.clip&&/\.mp3$/i.test(page.clip)?[i+1]:[])
-  if(!audio.length&&!charts&&!vectors&&!covers.length&&!aliases.size&&!enhanced.length)return buffer
   const zip=await JSZip.loadAsync(buffer)
+  // PptxGenJS only updates Latin fonts. Match the Simplified Chinese theme
+  // entries too, so new text added in Office follows the deck's defaults.
+  const themePath='ppt/theme/theme1.xml'
+  const themeXml=await zip.file(themePath)!.async('string')
+  zip.file(themePath,themeXml.replace(/<a:(major|minor)Font>[^]*?<\/a:\1Font>/g,(block,kind)=>
+    block.replace(/<a:font script="Hans" typeface="[^"]*"/,`<a:font script="Hans" typeface="${kind==='major'?fontFace:bodyFace}"`)))
   // PptxGenJS 4 writes a videoFile element even for an audio relationship.
   for(const number of audio){
     const path=`ppt/slides/slide${number}.xml`

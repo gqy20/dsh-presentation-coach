@@ -14,7 +14,7 @@ test('按实际文字、单元格与图表字体汇总页码，每种字体只�
     calls.push(name)
     return name==='Georgia'?'missing':'available'
   })
-  assert.deepEqual(calls,['Georgia','Times New Roman','Microsoft YaHei','Arial'])
+  assert.deepEqual(calls,['Georgia','Times New Roman',process.platform==='darwin'?'PingFang SC':'Microsoft YaHei','Arial'])
   assert.equal(report.fonts[0].alternative,'Times New Roman')
   assert.deepEqual(report.fonts[0].pages,[1,2])
   assert.equal(report.risks,1)

@@ -52,6 +52,7 @@ import {trimFigure} from './figure-trim'
 import {reconcile,repairs} from './reconcile'
 import { PageOutline } from './PageOutline'
 import {preserveSections} from './sections'
+import {typography} from './geometry'
 import { Preview,prefetchPreview } from './Preview'
 import { downloadSource,newDraft, readProject, courseFolders, attachImages, download, picture } from './actions'
 import {pageHeaders} from './design'
@@ -1244,7 +1245,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
                 <option value="left">靠左</option>{page.course?.kind!=='figure-grid'&&<option value="right">右下要点</option>}
               </select>}
             <select aria-label="正文字体" value={page.font??''} onChange={e=>update({font:e.target.value||undefined})}>
-              <option value="">默认字体</option>{pageFonts.map(font=><option key={font}>{font}</option>)}
+              <option value="">默认 · {draft.defaultFont??draft.design?.visual?.typography?.body??typography.font}</option>{pageFonts.map(font=><option key={font}>{font}</option>)}
             </select>
             {page.layout!=='cover'&&page.layout!=='compare'&&page.course?.kind!=='context'&&<select aria-label="正文字号" value={page.textSize??''} onChange={e=>update({textSize:Number(e.target.value)||undefined})}>
               <option value="">自动字号</option>{Array.from({length:19},(_,i)=><option key={i} value={14+i}>{14+i} 磅</option>)}
