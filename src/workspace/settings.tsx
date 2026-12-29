@@ -1,5 +1,5 @@
 import { useRef, type ReactNode } from 'react'
-import { Button, Modal, IconCloseOutlineRegular, IconPlayOutlineRegular, IconFolderOpenOutlineRegular, IconEditOutlineRegular, IconChecklistOutlineRegular, IconCodeOutlineRegular, IconMicrophoneOutlineRegular, IconSettingsOutlineRegular, IconClockOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, Modal, IconPlayOutlineRegular, IconFolderOpenOutlineRegular, IconEditOutlineRegular, IconChecklistOutlineRegular, IconCodeOutlineRegular, IconMicrophoneOutlineRegular, IconSettingsOutlineRegular, IconClockOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Feedback } from './progress'
 import { SpeechSettings } from './speech-settings'
 import { DefinitionPanel } from './definition-panel'
@@ -107,8 +107,6 @@ export function CoachSettings(props: SettingsProps) {
       <strong title={props.project.draft.name}>{props.project.draft.name}</strong>
       <small>{props.project.draft.pages.length} 页</small>
     </div>}
-    <Button className="coach-settings-close" size="sm" icon={<IconCloseOutlineRegular size={16}/>}
-      aria-label="关闭" title="关闭" onClick={props.onClose}/>
     <select className="coach-def-select" aria-label="设置页面" value={active ?? 'materials'}
       onChange={e => props.onDefinition(pages.find(page => page.id === e.currentTarget.value)?.id ?? null)}>
       {pages.map(page => <option key={page.label} value={page.id ?? 'materials'}>{page.label}</option>)}
@@ -120,7 +118,7 @@ export function CoachSettings(props: SettingsProps) {
         <Icon size={16}/><span>{label}</span>
       </button>)}
     </nav>
-    <div key={active ?? 'materials'} className="coach-settings-scroll" tabIndex={0} role="region"
+    <div key={active ?? 'materials'} className="coach-settings-scroll" data-modal-autofocus="" tabIndex={0} role="region"
       aria-label={heading}>
       {!props.open?null:props.definition==='deck'?<ProjectSettings {...props.project}/>:props.definition==='agent'?
         props.agent?<AgentPreferences agent={props.agent} project={props.project}/>:<p>请在 DSH 会话右栏中设置智能体权限。</p>:

@@ -31,7 +31,7 @@ createRoot(document.querySelector('main')).render(<App/>)
   b.onResolve({filter:/dsh-client-ui-primitives/},()=>({path:'ui',namespace:'host'}))
   b.onLoad({filter:/.*/,namespace:'host'},()=>({loader:'tsx',resolveDir:process.cwd(),contents:`
     export const Button=({icon,children,...props})=><button {...props}>{icon}{children}</button>,Modal=({className,children})=><div role="dialog" className={className}>{children}</div>
-    export const IconCloseOutlineRegular=()=><svg width="16" height="16" viewBox="0 0 16 16"><path stroke="currentColor" d="M3 3L13 13M13 3L3 13"/></svg>, IconPlayOutlineRegular=()=>null, IconFolderOpenOutlineRegular=()=>null, IconEditOutlineRegular=()=>null, IconChecklistOutlineRegular=()=>null, IconCodeOutlineRegular=()=>null, IconMicrophoneOutlineRegular=()=>null, IconSettingsOutlineRegular=()=>null, IconClockOutlineRegular=()=>null
+    export const IconPlayOutlineRegular=()=>null, IconFolderOpenOutlineRegular=()=>null, IconEditOutlineRegular=()=>null, IconChecklistOutlineRegular=()=>null, IconCodeOutlineRegular=()=>null, IconMicrophoneOutlineRegular=()=>null, IconSettingsOutlineRegular=()=>null, IconClockOutlineRegular=()=>null
   `}))
 }}],define:{coachBuild:'"test"',coachHookSource:'"hooks"',coachEvidenceSource:'"evidence"',coachProjectText:'"project"'},jsx:'automatic',bundle:true,write:false})
 const browser=await chromium.launch({channel:'chrome'})
@@ -162,12 +162,13 @@ try{
       else await p.getByRole('navigation',{name:'设置导航'}).getByText(label).click()
       await p.getByRole('region',{name:label}).waitFor()
       assert.equal(await p.getByRole('heading',{name:label,exact:true}).count(),0)
+      assert.equal(await p.locator('.coach-settings-modal > button[aria-label="关闭"]').count(),0)
       const project=p.locator('.coach-settings-project')
       assert.equal(await project.count(),id==='deck'?1:0)
       if(id==='deck'){
         assert.equal(await project.locator('strong').innerText(),'项目设置测试')
-        const box=await project.boundingBox(),close=await p.locator('.coach-settings-close').boundingBox()
-        assert.ok(width===320?box.y>=close.y+close.height:close.x+close.width<=box.x)
+        const box=await project.boundingBox()
+        assert.equal(box.x+box.width,width)
       }
       if(width===760){
         const region=await p.getByRole('region',{name:label}).boundingBox()
