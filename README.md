@@ -13,18 +13,20 @@
 
 </div>
 
+[![播放《PPT 演讲搭子》一分钟宣传片](docs/media/urban-film.png)](https://home.gqy20.top/portfolio/ppt-coach.mp4)
+
+<p align="center">
+  <a href="https://home.gqy20.top/portfolio/ppt-coach.mp4">观看宣传片</a> · 下载 <a href="https://github.com/gqy20/dsh-presentation-coach/releases/download/v0.5.3/Urban-1080p.mp4">1080p</a> / <a href="https://github.com/gqy20/dsh-presentation-coach/releases/download/v0.5.3/Urban-4K.mp4">4K</a>
+</p>
+
 <details>
-<summary><picture><img src="docs/media/urban-film.png" width="100%" alt="展开播放《PPT 演讲搭子》一分钟宣传片：从想清楚，到讲清楚。"></picture></summary>
+<summary>在 GitHub 内播放 · 60 秒</summary>
 
 https://github.com/user-attachments/assets/2b567ed4-34e6-4eb0-896e-23ee25856142
 
 片中使用模拟数据，部分界面与图表经过后期合成，改稿和追问为预设演示。
 
 </details>
-
-<p align="center">
-  点击封面展开播放器 · 下载 <a href="https://github.com/gqy20/dsh-presentation-coach/releases/download/v0.5.3/Urban-1080p.mp4">1080p</a> / <a href="https://github.com/gqy20/dsh-presentation-coach/releases/download/v0.5.3/Urban-4K.mp4">4K</a>
-</p>
 
 ## 先看案例
 
