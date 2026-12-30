@@ -2,6 +2,7 @@ export type UsageResponse={
   available:boolean;input?:number;cacheRead?:number;output?:number;total?:number;
   toolCalls?:number;cost?:number;currency?:string;model?:string;updatedAt?:number;reason?:string
   reported?:number;requests?:number
+  source?:'native'|'events'|'timeline';contextKind?:'estimate'|'last'
 }
 
 type Timeline={
@@ -66,14 +67,44 @@ export function usageFromEvents(events:readonly UsageEvent[],updatedAt=Date.now(
   return {available:true,input,output,cacheRead:hasCache?cacheRead:undefined,toolCalls,reported,requests,updatedAt}
 }
 
-export function sessionUsage(service:unknown,sessionId:string,events?:readonly UsageEvent[],updatedAt=Date.now()):UsageResponse{
+type SessionRef={id:string;inheritedEventCount?:number}
+export type ProjectionService={
+  stateOf?:(name:'contextTimeline',sessionId:string)=>unknown
+  getProjections?:(session:SessionRef,keys:string[])=>{
+    values:{tokenUsage?:{uncachedInputTokens:number;cacheReadTokens:number;cacheWriteTokens:number;outputTokens:number};contextPressure?:{projectedTokens?:number;pressureTokens?:number}}
+    meta?:Record<string,{error?:boolean}>;error?:unknown
+  }
+}
+
+export function sessionUsage(service:ProjectionService|undefined,sessionId:string,events?:readonly UsageEvent[],updatedAt=Date.now(),session?:SessionRef):UsageResponse{
+  let context:Pick<UsageResponse,'total'|'contextKind'>={}
+  const model=events?.reduceRight<unknown>((last,e)=>last??(e.type==='assistant/message'?e.data:undefined),undefined) as {message?:{source?:{model?:unknown}}}|undefined
+  const name=model?.message?.source?.model
+  const latest=typeof name==='string'&&name?{model:name}:{}
+  if(session?.id===sessionId&&service?.getProjections)try{
+    const {values,meta,error}=service.getProjections(session,['tokenUsage','contextPressure'])
+    const pressure=values.contextPressure
+    if(!meta?.contextPressure?.error&&(!error||meta?.contextPressure)){
+      if(count(pressure?.projectedTokens))context={total:pressure.projectedTokens,contextKind:'estimate'}
+      else if(count(pressure?.pressureTokens))context={total:pressure.pressureTokens,contextKind:'last'}
+    }
+    // Whole-log totals include inherited turns. Keep fork accounting scoped to ownEvents.
+    if(!session.inheritedEventCount&&values.tokenUsage&&!meta?.tokenUsage?.error&&(!error||meta?.tokenUsage)){
+      const {uncachedInputTokens:raw,cacheReadTokens:cacheRead,cacheWriteTokens:write,outputTokens:output}=values.tokenUsage
+      const input=raw+cacheRead+write
+      if([raw,cacheRead,write,output,input].every(count)&&(input||output)){
+        return {available:true,source:'native',input,cacheRead,output,updatedAt,...context,...latest,
+          toolCalls:events?.reduce((n,e)=>n+Number(e.type==='tool/call'),0)}
+      }
+    }
+  }catch{/* Continue with the optional legacy service or this session's events. */}
   let projected:UsageResponse|undefined
   try{projected=readUsage(service,sessionId,updatedAt)}catch{/* Optional projection may be offline. */}
-  if(projected?.available&&count(projected.input)&&count(projected.output))return projected
+  if(projected?.available&&count(projected.input)&&count(projected.output))return {...projected,source:'timeline',...context}
   if(events){
     const usage=usageFromEvents(events,updatedAt)
-    if(usage.available&&projected?.available)return {...projected,...usage}
-    if(usage.available||!projected?.available)return usage
+    if(usage.available)return {...(projected?.available?projected:{}),...usage,...latest,...context,source:'events'}
+    if(!projected?.available)return usage
   }
   return projected?.available?projected:{available:false,reason:'用量服务暂不可用'}
 }

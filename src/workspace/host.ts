@@ -6,7 +6,7 @@ import { SlideBridge, type ConversationHost } from '../studio/agent'
 import {CoachError} from '../issues'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname,join,isAbsolute } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { convertSlides } from './powerpoint'
 import {checkKeynote,checkPowerPoint} from './powerpoint-check'
@@ -14,7 +14,7 @@ import { questionLimit } from './definitions'
 import WebSocket from 'ws'
 import { evaluate, validateSources } from './evidence'
 import { askWithAgent, investigate, reviewWithAgent, type Native, type Study } from './agent'
-import { sessionUsage } from './usage'
+import { sessionUsage,type ProjectionService } from './usage'
 import {sessionAnalysis} from './call-analysis'
 import {performanceHistory} from './performance-history'
 
@@ -211,9 +211,18 @@ async function verifySpeech(key: string) {
   }
 }
 
-type Host = Native & Partial<ConversationHost> & {sessionProjections?:{
-  stateOf:(name:'contextTimeline',sessionId:string)=>unknown
-}} & { credentials: Credentials; effect: (setup: () => () => void) => void; webServer: { register: (route: {
+async function dshVersion(){
+  const entry=process.argv[1]
+  const root=entry&&isAbsolute(entry)?dirname(dirname(entry)):undefined
+  for(const dir of [root,process.env.DSH_INSTALL_DIR]){
+    if(!dir)continue
+    try{
+      const pkg=JSON.parse(await readFile(join(dir,'package.json'),'utf8'))
+      if(['@deepseek-ai/dsh','@deepseek-ai/dsh-desktop-host'].includes(pkg.name)&&typeof pkg.version==='string')return pkg.version
+    }catch{/* Older hosts may not expose the manifest. */}
+  }
+}
+type Host = Native & Partial<ConversationHost> & {sessionProjections?:ProjectionService} & { credentials: Credentials; effect: (setup: () => () => void) => void; webServer: { register: (route: {
   kind: string; path: string; auth:'required'; handler: (req: IncomingMessage, res: ServerResponse, peer?:{principal:{kind:string}}) => Promise<void>
 }) => () => void } }
 declare const coachBuild:string
@@ -299,9 +308,10 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
         const sessionId=typeof raw?.sessionId==='string'&&/^(?:session-)?[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(raw.sessionId)?raw.sessionId:undefined
         const agent=(sessionId?ctx.agents?.get?.(sessionId):undefined) as {id?:string;session?:{id:string;ownEvents?:()=>Parameters<typeof sessionAnalysis>[0]}}|undefined
         const session=agent?.session
-        const own=session&&session.id===sessionId&&(!agent?.id||agent.id===sessionId)?session.ownEvents?.():undefined
+        const current=session&&session.id===sessionId&&(!agent?.id||agent.id===sessionId)?session:undefined
+        const own=current?.ownEvents?.()
         const events=own&&!Array.isArray(own)?Array.from(own):own
-        const usage=sessionId?sessionUsage(projections,sessionId,events):{available:false,reason:'缺少 DSH 会话标识'}
+        const usage=sessionId?sessionUsage(projections,sessionId,events,Date.now(),current):{available:false,reason:'缺少 DSH 会话标识'}
         if(op==='call-analysis'){
           const traces=sessionId?log.recent?.(sessionTag(sessionId)) as Parameters<typeof sessionAnalysis>[1]:undefined
           const analysis=events?sessionAnalysis(events,traces):undefined
@@ -333,7 +343,7 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
       }
       if(op==='capabilities'){json(capabilities(process.platform));return}
       if(op==='diagnostics'){
-        json({level:log.level?.(),events:log.recent?.()??[],metrics:metrics.recent?.()??[],node:process.version,platform:process.platform,arch:process.arch});return
+        json({level:log.level?.(),events:log.recent?.()??[],metrics:metrics.recent?.()??[],node:process.version,platform:process.platform,arch:process.arch,dsh:await dshVersion()});return
       }
       if(op==='performance'){
         const events=JSON.parse((await body(req,32768)).toString())

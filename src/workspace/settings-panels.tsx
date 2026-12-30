@@ -322,7 +322,7 @@ export function StorageSettings({project,draft,clearCache,disabled}:ProjectContr
 }
 
 type EventRow=TraceRow&{stage?:string;http?:number;uploaded?:number;downloaded?:number;reused?:number;conflicts?:number;level:string;category:string;success?:boolean;requestId?:string;code?:string;page?:number}
-type Snapshot={level:string;events:EventRow[];metrics:EventRow[];platform:string;arch?:string;node:string}
+type Snapshot={level:string;events:EventRow[];metrics:EventRow[];platform:string;arch?:string;node:string;dsh?:string}
 const platforms:Record<string,string>={win32:'Windows',darwin:'macOS',linux:'Linux'}
 const levels:Record<string,string>={info:'信息',warn:'警告',error:'错误',debug:'调试'}
 const views={
@@ -378,13 +378,14 @@ export function Diagnostics({about,sessionId}:{about:boolean;sessionId?:string})
   async function copyDiagnostics(){
     try{
       await navigator.clipboard.writeText(JSON.stringify({pluginVersion:renderer.version,build:renderer.build,promptVersion:promptMeta.version,
-        platform:snapshot?.platform,arch:snapshot?.arch,node:snapshot?.node,events:rows},null,2))
+        platform:snapshot?.platform,arch:snapshot?.arch,node:snapshot?.node,dsh:snapshot?.dsh,events:rows},null,2))
       setCopyState('已复制')
     }catch{setCopyState('复制失败')}
   }
   return <section className={about?'coach-def-body coach-about':'coach-def-body coach-diagnostics'}>
     {about?<>
       <div className="coach-setting-row">版本<div className="coach-copy-value"><strong>v{renderer.version}</strong><CopyAction label="插件版本" value={renderer.version}/></div></div>
+      {snapshot?.dsh&&<div className="coach-setting-row">DSH<small>{snapshot.dsh}</small></div>}
       {snapshot&&<div className="coach-setting-row">课件转换<small>{capabilities(snapshot.platform).office?'优先用 PowerPoint，失败时用内置预览':'内置 PPTX 预览，导出图片版 PDF。旧版 PPT 需转为 PPTX 或 PDF。'}</small></div>}
       <div className="coach-setting-row">本机字体<small>{fonts}</small></div>
       <div className="coach-setting-row">仓库<a href={homepage} target="_blank" rel="noreferrer">GitHub ↗</a></div>

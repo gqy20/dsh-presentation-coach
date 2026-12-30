@@ -62,7 +62,21 @@ test('用量路由读取 dsh-context 正式 contextTimeline 投影',async t=>{
   }})
   const result=await host.request({sessionId:session},'usage')
   assert.equal(result.status,200)
-  assert.deepEqual(result.body,{available:true,input:12400,cacheRead:9200,output:9100,total:18432,toolCalls:8,cost:0.0136,currency:'USD',model:'DeepSeek-V3',updatedAt:result.body.updatedAt})
+  assert.deepEqual(result.body,{available:true,source:'timeline',input:12400,cacheRead:9200,output:9100,total:18432,toolCalls:8,cost:0.0136,currency:'USD',model:'DeepSeek-V3',updatedAt:result.body.updatedAt})
+})
+test('新版统计路由只向宿主传递匹配的当前会话',async t=>{
+  const sessionId='session-a53ccb42-d479-4cc4-bffe-781798501abb'
+  const session={id:sessionId,ownEvents:()=>[]},seen=[]
+  const host=harness(t,null,null,{getProjections(subject){
+    seen.push(subject)
+    return {values:{tokenUsage:{uncachedInputTokens:7,cacheReadTokens:1,cacheWriteTokens:2,outputTokens:3}}}
+  }},undefined,id=>({id,session}))
+  const result=await host.request({sessionId},'call-analysis')
+  assert.equal(result.body.usage.source,'native')
+  assert.equal(result.body.usage.input,10)
+  session.id='other'
+  assert.equal((await host.request({sessionId},'usage')).body.available,false)
+  assert.deepEqual(seen,[session])
 })
 test('调用分析与用量共享一次本会话读取，拒绝跨会话事件',async t=>{
   const sessionId='session-a53ccb42-d479-4cc4-bffe-781798501abb'

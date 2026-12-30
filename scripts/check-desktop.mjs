@@ -21,7 +21,7 @@ const cloudPassword='demo-cloud-'+crypto.randomUUID()
 await writeFile(join(home,'.credentials.yaml'),JSON.stringify({
   PRESENTATION_COACH_QIANWEN_API_KEY:speechKey,
   PRESENTATION_COACH_JIANGUOYUN:JSON.stringify({root:join(home,'talk-lab','projects'),account:'123456789@example.org',folder:'demo',password:cloudPassword,auto:false,personal:false}),
-}))
+}),{mode:0o600})
 // pnpm 12 exposes a native executable. Older releases expose a Node script.
 const runPnpm=(...args)=>/\.[cm]?js$/i.test(pnpm)
   ?execFileSync(process.execPath,[pnpm,...args],{stdio:'inherit'})
@@ -75,7 +75,7 @@ stub.listen(0,'127.0.0.1')
 await once(stub,'listening')
 
 let app
-try{
+desktop:try{
   await writeFile(join(profile,'cordis.patch.yml'),JSON.stringify([
     {id:'llm-deepseek',config:{baseURL:'http://127.0.0.1:'+stub.address().port+'/anthropic',apiKeyEnv:'COACH_TEST_STUB_KEY'}},
     {id:'agent-default-model',config:{provider:'deepseek-official',model:'deepseek-flash'}},
@@ -86,7 +86,9 @@ try{
   await assertWelcomeHidden(app)
   console.log('DSH',await app.evaluate(({app})=>app.getVersion()))
   const page=await waitForMain(app)
-  page.on('pageerror',error=>console.log('page error',error.message))
+  await page.setViewportSize({width:1500,height:920})
+  const errors=[]
+  page.on('pageerror',error=>{errors.push(error.message);console.log('page error',error.stack?.slice(0,450))})
   page.setDefaultTimeout(17000)
   const composer=page.locator('[data-composer-input][contenteditable="true"]:visible').first()
   // A new desktop profile briefly renders an inert composer before its default workspace loads.
@@ -128,25 +130,27 @@ try{
   pages[1].course={kind:'figure-top',images:[figure]}
   const assets={[figure.ref]:{ratio:1,data:await page.evaluate(()=>{const image=document.createElement('canvas');image.width=image.height=64;image.getContext('2d').fillRect(0,0,64,64);return image.toDataURL()})}}
   await send('直接新建二十页',[['create',{name:'批量测试',assets,pages}]])
-  await online()
-  assert.equal(await ui.getByLabel('选择幻灯片',{exact:true}).locator('option').count(),20)
-  const scope=ui.getByLabel('关联范围',{exact:true})
-  console.log('initial',await scope.inputValue())
-  assert.equal(await scope.inputValue(),'all')
   const toolbar=ui.locator('.draft-toolbar')
+  const scope=ui.getByLabel('关联范围',{exact:true})
+  const reconnect=toolbar.locator('.draft-binding')
+  async function authorize(){
+    await reconnect.click()
+    await ui.getByRole('dialog',{name:'对话关联设置'}).getByRole('button',{name:'关联对话',exact:true}).click()
+    await online()
+  }
+  await authorize()
+  assert.equal(await ui.getByLabel('选择幻灯片',{exact:true}).locator('option').count(),20)
+  assert.equal(await scope.inputValue(),'all')
   await page.getByText('PPT · 整份项目 · 20 页',{exact:true}).click()
   assert.ok(await hint.isVisible(),'点击关联文字不应解绑')
   await hint.click()
   await hint.waitFor({state:'hidden'})
-  const reconnect=toolbar.getByRole('button',{name:'关联对话',exact:true})
   assert.equal(await reconnect.innerText(),'关联对话')
-  await reconnect.click()
-  await online()
+  await authorize()
   assert.equal(await scope.inputValue(),'all')
   const preview=ui.locator('.draft-paper svg.draft-canvas:visible').first()
   await ui.locator('.draft-state[aria-label="已保存"]').waitFor()
   assert.equal(await toolbar.locator('.draft-state svg').count(),0)
-  assert.equal(await scope.evaluate(node=>getComputedStyle(node).appearance),'none')
   const position=await preview.boundingBox()
   async function captureToolbar(state){
     if(!process.env.COACH_TOOLBAR_PREVIEW||!position)return
@@ -158,6 +162,36 @@ try{
   const settings=page.getByRole('dialog',{name:'演讲搭子设置'})
   const category=name=>settings.getByRole('button',{name,exact:true}).click()
   await preferences.click()
+  await category('日志与诊断')
+  await category('AI 调用')
+  const usagePanel=settings.getByLabel('当前会话用量')
+  await usagePanel.waitFor()
+  console.log('桌面用量',await usagePanel.innerText())
+  if(process.env.COACH_CHECK_USAGE){
+    await usagePanel.getByText(/DSH 统计/).waitFor()
+    for(const [label,value] of [['输入（含缓存）','60'],['输出','16'],['工具调用','1 次']]){
+      assert.equal(await usagePanel.getByText(label,{exact:true}).locator('..').locator('dd').innerText(),value)
+    }
+  }
+  await category('关于')
+  const version=await app.evaluate(({app})=>app.getVersion())
+  await settings.getByText(version,{exact:true}).waitFor()
+  if(process.env.COACH_CHECK_USAGE){
+    await page.keyboard.press('Escape')
+    await settings.waitFor({state:'hidden'})
+    const numbers=Array.from({length:8},(_,i)=>i+5)
+    await send('批改并导出样稿',[['read',{pages:numbers,fields:['title']}],['batch',{updates:numbers.map(number=>({number,title:'批改'+number}))}],['export','pptx']])
+    const zip=await exportedDeck()
+    assert.equal(zip.file(/^ppt\/slides\/slide\d+\.xml$/).length,20)
+    for(let n=1;n<=20;n++){
+      const xml=await zip.file(`ppt/slides/slide${n}.xml`).async('string')
+      assert.ok(xml.replace(/<[^>]+>/g,'').includes((numbers.includes(n)?'批改':'示例')+n),`第 ${n} 页标题不符`)
+    }
+    assert.deepEqual(errors,[])
+    console.log('DSH 版本、关联、用量、批改与 20 页 PPTX 检查通过',version)
+    break desktop
+  }
+  await category('演示文稿')
   await settings.getByLabel('全稿页脚').waitFor({timeout:6000})
   assert.equal(await settings.getByLabel('科研西文字体').inputValue(),'Times New Roman')
   assert.equal(await settings.getByLabel('西文字号比例').inputValue(),'100')
@@ -303,10 +337,7 @@ try{
     await divider.dblclick()
     assert.ok(Math.abs((await divider.boundingBox()).y-bar.y)<2)
   }else assert.ok(!await divider.isVisible())
-  await ui.locator('.draft-tabs').getByText('用量',{exact:true}).click()
-  await ui.getByLabel('当前会话用量').waitFor()
-  await ui.locator('.draft-tabs').getByText('编辑',{exact:true}).click()
-  await ui.getByLabel('收起编辑',{exact:true}).click()
+  await ui.getByLabel('关闭编辑面板',{exact:true}).click()
   await editor.waitFor({state:'hidden'})
   await ui.getByLabel('编辑与版本',{exact:true}).click()
   await editor.waitFor()
@@ -490,6 +521,8 @@ try{
   await online()
   assert.equal(await ui.getByLabel('主题',{exact:true}).inputValue(),'academic')
   await send('导出为PPT',[['export','pptx']])
+  const zip=await exportedDeck()
+  async function exportedDeck(){
   const managed=join(home,'talk-lab','projects')
   let zip
   for(let attempt=0;attempt<120&&!zip;attempt++){
@@ -499,6 +532,8 @@ try{
     if(!zip)await page.waitForTimeout(250)
   }
   assert.ok(zip,'托管目录未生成可读的 PPTX')
+  return zip
+  }
   assert.equal(zip.file(/^ppt\/media\/math\d+\.svg$/).length,3)
   assert.equal(zip.file(/^ppt\/slides\/slide\d+\.xml$/).length,20)
   for(let n=1;n<=20;n++){

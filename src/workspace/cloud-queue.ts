@@ -15,7 +15,7 @@ type Job={project?:string;due:number;attempt:number;retryAfter:number;cancelled?
 // The caller checks current permissions and sync settings at dispatch time.
 // Only periodic work has an undefined project. A save never widens its scope.
 export function createCloudQueue(run:(project?:string)=>Promise<void>,options:Options={}){
-  const {clock={now:Date.now,setTimeout,clearTimeout},manualMs=10000,immediateMs=500,
+  const {clock={now:Date.now,setTimeout:(callback,ms)=>setTimeout(callback,ms),clearTimeout:handle=>clearTimeout(handle)},manualMs=10000,immediateMs=500,
     retryMs=[15000,60000,180000],onError}=options
   const pending=new Map<string|undefined,Job>()
   let timer:ReturnType<typeof setTimeout>|undefined,active:Job|undefined

@@ -86,12 +86,15 @@ export async function launchDesktop({
   if (!home || !userData) throw new Error('launchDesktop 需要 home 与 userData')
   await mkdir(home, { recursive: true })
   await mkdir(userData, { recursive: true })
+  // A shell opened inside DSH inherits the parent runtime and daily profile.
+  const inherited={...process.env}
+  for(const key of ['ELECTRON_RUN_AS_NODE','DSH_PROFILE_DIR','DSH_PROFILE','DSH_INSTALL_DIR','DSH_NODE_EXECUTABLE','DSH_WEB_URL','DSH_SESSION_ID','DSH_SHELL'])delete inherited[key]
   const app = await _electron.launch({
     executablePath: desktopExecutable(),
     cwd,
     args: ['--user-data-dir=' + userData],
     env: {
-      ...process.env,
+      ...inherited,
       DSH_HOME: home,
       CI: 'true',
       DSH_DESKTOP_OPEN_DEVTOOLS: '0',

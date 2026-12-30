@@ -49,7 +49,7 @@ test('缺少计费汇总时按请求统计，不把输入次数或压缩后的�
   assert.equal(usageFromTimeline({humanInputs:2,requests:[]}).available,false)
 })
 
-test('正式 sessionProjections.stateOf 读取当前会话并拒绝旧 get 兼容路径',()=>{
+test('兼容旧版 stateOf 读取当前会话并拒绝旧 get 兼容路径',()=>{
   const calls=[]
   const value=readUsage({stateOf:(name,id)=>{calls.push([name,id]);return timeline}},'session-1',456)
   assert.equal(value.available,true)
@@ -68,9 +68,31 @@ test('原生会话用量包含缓存和其他工具，缺失样本不推算费�
     message({inputTokens:1,outputTokens:2}),message(),message({inputTokens:-1,outputTokens:0}),
     {type:'tool/call',data:{name:'bash'}},{type:'tool/call',data:{name:'ppt_studio'}}]
   for(const service of [undefined,{stateOf:()=>undefined},{stateOf:()=>{throw Error('private')}}]){
-    assert.deepEqual(sessionUsage(service,'session',events,123),{available:true,input:851,output:12,cacheRead:800,toolCalls:2,reported:2,requests:4,updatedAt:123})
+    assert.deepEqual(sessionUsage(service,'session',events,123),{available:true,source:'events',input:851,output:12,cacheRead:800,toolCalls:2,reported:2,requests:4,updatedAt:123})
   }
-  assert.deepEqual(sessionUsage({stateOf:()=>timeline},'session',events,123),usageFromTimeline(timeline,123))
+  assert.deepEqual(sessionUsage({stateOf:()=>timeline},'session',events,123),{...usageFromTimeline(timeline,123),source:'timeline'})
+})
+
+const tokenUsage={uncachedInputTokens:30,cacheReadTokens:70,cacheWriteTokens:5,outputTokens:26}
+const sample=[{type:'assistant/message',data:{usage:{inputTokens:2,outputTokens:1},message:{source:{model:'demo'}}}},{type:'tool/call'}]
+test('新版投影使用真实会话对象，累计量与估算上下文独立，不重复加事件',()=>{
+  const session={id:'s'},calls=[]
+  const service={getProjections(subject,keys){calls.push([subject,keys]);return {values:{tokenUsage,contextPressure:{pressureTokens:31,projectedTokens:44}}}},stateOf:()=>timeline}
+  assert.deepEqual(sessionUsage(service,'s',sample,123,session),{available:true,source:'native',input:105,output:26,cacheRead:70,total:44,contextKind:'estimate',model:'demo',toolCalls:1,updatedAt:123})
+  sessionUsage(service,'other',[],123,session)
+  assert.deepEqual(calls,[[session,['tokenUsage','contextPressure']]])
+})
+
+test('投影报错、空值、损坏及分叉会话使用自身事件，独立保留有效的上下文数据',()=>{
+  const values={tokenUsage,contextPressure:{pressureTokens:31}}
+  for(const getProjections of [()=>{throw Error('offline')},()=>({values:{}}),()=>({values:{tokenUsage:{...tokenUsage,outputTokens:-1}}}),()=>({values,meta:{tokenUsage:{error:true}}})]){
+    const data=sessionUsage({getProjections},'s',sample,123,{id:'s'})
+    assert.equal(data.source,'events');assert.equal(data.input,2)
+  }
+  const fork=sessionUsage({getProjections:()=>({values})},'s',sample,123,{id:'s',inheritedEventCount:5})
+  assert.equal(fork.input,2);assert.equal(fork.total,31);assert.equal(fork.contextKind,'last')
+  const partial=sessionUsage({getProjections:()=>({values,meta:{contextPressure:{error:true}}})},'s',sample,123,{id:'s'})
+  assert.equal(partial.source,'native');assert.equal(partial.total,undefined)
 })
 
 test('区分统计服务不可用、空会话和模型未提供用量',()=>{
@@ -80,7 +102,8 @@ test('区分统计服务不可用、空会话和模型未提供用量',()=>{
 })
 
 test('本机 DSH 安装的 dsh-context 暴露正式投影契约',async t=>{
-  const root=process.env.DSH_PROFILE??join(process.env.DSH_HOME??join(homedir(),'.dsh'),'profiles/desktop/node_modules/dsh-context')
+  const profile=process.env.DSH_PROFILE_DIR||join(process.env.DSH_HOME||join(homedir(),'.dsh'),'profiles',process.env.DSH_PROFILE||'desktop')
+  const root=join(profile,'node_modules','dsh-context')
   try{await access(root)}catch{t.skip('未安装本机 dsh-context');return}
   const types=await readFile(root+'/lib/index.d.ts','utf8')
   const impl=await readFile(root+'/lib/index.js','utf8')
