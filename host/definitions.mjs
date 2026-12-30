@@ -111,6 +111,7 @@ export function applyDefinitions(ctx, log) {
 
   disposers.push(
     ctx.webServer.register({
+      auth: 'required',
       kind: 'exact',
       path: `${PREFIX}/definitions`,
       handler: traced(async (req, res, requestId) => {
@@ -124,6 +125,7 @@ export function applyDefinitions(ctx, log) {
 
   disposers.push(
     ctx.webServer.register({
+      auth: 'required',
       kind: 'exact',
       path: `${PREFIX}/rules`,
       handler: traced(async (req, res, requestId) => {
@@ -156,6 +158,7 @@ export function applyDefinitions(ctx, log) {
 
   disposers.push(
     ctx.webServer.register({
+      auth: 'required',
       kind: 'exact',
       path: `${PREFIX}/refs`,
       handler: traced(async (req, res, requestId) => {

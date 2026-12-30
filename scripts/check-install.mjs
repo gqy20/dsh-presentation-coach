@@ -7,6 +7,14 @@ import { unexpectedFiles } from './package-files.mjs';
 const dir = resolve(process.argv[2], 'node_modules', '@gqy20/dsh-presentation-coach');
 const manifest = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8'));
 assert.equal(manifest.name, '@gqy20/dsh-presentation-coach');
+assert.equal(manifest.license, 'MIT');
+assert.ok((await readFile(join(dir, 'LICENSE'), 'utf8')).startsWith('MIT License'));
+for (const locale of ['zh', 'en']) {
+  const { meta } = JSON.parse(await readFile(join(dir, 'locale', locale + '.json'), 'utf8'));
+  assert.equal(meta.description, manifest.dsh.catalog.summary[locale]);
+  await access(join(dir, meta.detail));
+}
+await access(join(dir, manifest.icon));
 const patch = await readFile(join(dir, manifest.dsh.bundle.patch), 'utf8');
 assert.ok(patch.includes('name: ' + JSON.stringify(manifest.name)));
 const host = await import(pathToFileURL(join(dir, manifest.exports['.'])));

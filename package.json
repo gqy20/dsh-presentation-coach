@@ -1,13 +1,27 @@
 {
   "name": "@gqy20/dsh-presentation-coach",
-  "version": "0.5.4",
+  "version": "0.5.5",
+  "license": "MIT",
+  "icon": "./icon.png",
+  "description": "DeepSeek Harness (DSH) plugin for editable PowerPoint slides, rehearsal, live captions and AI follow-up questions. PPT 演讲搭子：制作、试讲、追问与改稿。",
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "pptx",
+    "powerpoint",
+    "presentation",
+    "rehearsal",
+    "speaker-notes",
+    "live-captions"
+  ],
   "type": "module",
-  "description": "DeepSeek Harness 的 PPT 制作与演讲助手，支持从文字生成数据简报、编辑原生图表、批量改稿、试讲追问、回听和引文核查，可导出 PPTX 与 PDF。",
   "exports": {
     ".": "./index.js",
+    "./package.json": "./package.json",
     "./client": "./workspace-assets/client.js",
     "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg"
+    "./icon": "./icon.svg",
+    "./icon.png": "./icon.png"
   },
   "files": [
     "index.js",
@@ -19,7 +33,10 @@
     "locale/*.json",
     "docs/DETAIL.md",
     "icon.svg",
-    "workspace-assets"
+    "workspace-assets",
+    "LICENSE",
+    "README.en.md",
+    "icon.png"
   ],
   "dsh": {
     "bundle": {
@@ -36,6 +53,25 @@
         "@deepseek-ai/dsh-client-ui-sidebar-right",
         "@deepseek-ai/dsh-client-ui-conversation",
         "@deepseek-ai/dsh-api-session-controller"
+      ]
+    },
+    "catalog": {
+      "category": "tool",
+      "summary": {
+        "zh": "从文字生成可编辑的 PPTX 和逐页讲稿。试讲时，AI 根据已展示的页面和你的发言追问。回听后，把问题带回对话修改原页。",
+        "en": "Create editable PowerPoint slides and speaker notes from text. Rehearse with live captions, then use questions grounded in your slides and speech to revise the deck in chat."
+      },
+      "capabilities": [
+        "webServer",
+        "credentials",
+        "agents",
+        "agentDefaultModel",
+        "tools",
+        "sessionProjections",
+        "fs",
+        "workingDirectory",
+        "llm",
+        "attachments"
       ]
     }
   },

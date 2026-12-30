@@ -69,6 +69,7 @@ export function applyReports(ctx, log) {
 
   disposers.push(
     ctx.webServer.register({
+      auth: 'required',
       kind: 'exact',
       path: `${PREFIX}/report`,
       handler: traced(async (req, res, requestId) => {
@@ -110,6 +111,7 @@ export function applyReports(ctx, log) {
 
   disposers.push(
     ctx.webServer.register({
+      auth: 'required',
       kind: 'exact',
       path: `${PREFIX}/sessions`,
       handler: traced(async (req, res, requestId) => {
@@ -148,6 +150,7 @@ export function applyReports(ctx, log) {
 
   disposers.push(
     ctx.webServer.register({
+      auth: 'required',
       kind: 'prefix',
       path: `${PREFIX}/session`,
       handler: traced(async (req, res, requestId) => {
@@ -168,6 +171,7 @@ export function applyReports(ctx, log) {
 
   disposers.push(
     ctx.webServer.register({
+      auth: 'required',
       kind: 'prefix',
       path: `${PREFIX}/audio`,
       handler: traced(async (req, res, requestId) => {

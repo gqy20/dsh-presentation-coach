@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "PPT presentation coach",
-    "description": "Build slides from an outline, revise them in chat, and export a PPTX. Rehearse with live captions and questions, then review recordings and check citations.",
-    "detail": "docs/DETAIL.md"
+    "title": "PPT Presentation Coach",
+    "description": "Create editable PowerPoint slides and speaker notes from text. Rehearse with live captions, then use questions grounded in your slides and speech to revise the deck in chat.",
+    "detail": "README.en.md"
   }
 }

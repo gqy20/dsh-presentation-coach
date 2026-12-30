@@ -9,7 +9,7 @@
 
 在 DeepSeek Harness 里用一段文字生成可编辑的 PPT。试讲时，AI 根据课件和你的原话追问。讲完后，按页回听，把问题带回对话改稿。
 
-[使用指南](docs/GUIDE.md) · [排版与模板](docs/LAYOUT.md) · [更新日志](CHANGELOG.md)
+[English](README.en.md) · [使用指南](docs/GUIDE.md) · [排版与模板](docs/LAYOUT.md) · [更新日志](CHANGELOG.md)
 
 </div>
 
@@ -26,12 +26,21 @@ https://github.com/user-attachments/assets/2b567ed4-34e6-4eb0-896e-23ee25856142
 
 ## 安装
 
-当前源码版本为 `0.5.4`。已发布的安装包见 [GitHub Releases](https://github.com/gqy20/dsh-presentation-coach/releases)。从旧版升级前，建议先用「导出 → 项目备份」保存正在编辑的项目。
+当前源码版本为 `0.5.5`。已发布的安装包见 [GitHub Releases](https://github.com/gqy20/dsh-presentation-coach/releases)。从旧版升级前，建议先用「导出 → 项目备份」保存正在编辑的项目。
 
 在 DeepSeek Harness 桌面端打开「插件 → 添加插件」，安装后启用。
 
 - **npm 安装**　选择官方源，输入 `@gqy20/dsh-presentation-coach`。
 - **本地安装**　从 [GitHub Releases](https://github.com/gqy20/dsh-presentation-coach/releases/latest) 下载 `.tgz`，填入文件的本机绝对路径。
+
+使用 DSH Web 时，在终端运行以下命令安装并启动。已安装的用户重启对应宿主后生效。
+
+```sh
+dsh plugin --profile web add @gqy20/dsh-presentation-coach
+dsh web
+```
+
+请用 npm 或 Release 安装包。Git 仓库不包含编译后的 `workspace-assets/`，直接安装 Git 提交可能缺少运行文件。自行构建请先按[开发说明](CONTRIBUTING.md)打包，再安装生成的 `.tgz`。
 
 旧版升级、桌面与 Web 的差异见 [使用指南](docs/GUIDE.md#安装) 和 [宿主兼容性](docs/COMPATIBILITY.md)。
 
@@ -44,6 +53,8 @@ https://github.com/user-attachments/assets/2b567ed4-34e6-4eb0-896e-23ee25856142
 > 用 PPT 演讲搭子做一份 5 页、两分钟的中文研究简报，每页写好讲稿。以下是模拟数据。8、10、12、14、16、18 时，广场地表温度分别为 29、34、41、46、42、35°C，林荫步道分别为 28、31、35、38、36、32°C。14 时两地气温分别为 34°C 和 33°C。请用可编辑的图表说明地表温差何时最大、到傍晚缩小了多少，以及地表温差能否代表气温差。最后说明证据局限和复测建议。
 
 在这六次读数中，14 时地表温差最大，为 8°C；到 18 时缩小到 3°C。14 时的气温差只有 1°C。可以用这三个数字核对生成结果。详见[数据简报与选图](docs/GUIDE.md#从文字生成数据简报)。
+
+![演讲搭子编辑器里的逐时温差、讲稿和分步动画，使用模拟数据](docs/media/brief-chart.png)
 
 ### 制作与改稿
 
@@ -94,3 +105,7 @@ https://github.com/user-attachments/assets/2b567ed4-34e6-4eb0-896e-23ee25856142
 | 科研排版和答辩模板 | [排版设置](docs/LAYOUT.md) · [模板与设计规则](docs/GUIDE.md#模板与设计规则) |
 | 模型、数据与排障 | [数据与模型](docs/GUIDE.md#数据与模型) · [日志](docs/LOGGING.md) |
 | 开发、验证和发布 | [贡献指南](CONTRIBUTING.md) · [真实模型测试](docs/LIVE-TESTING.md) · [路线图](docs/ROADMAP.md) |
+
+## 许可
+
+本项目自有代码和文档采用 [MIT 许可证](LICENSE)。第三方依赖和素材沿用各自许可。

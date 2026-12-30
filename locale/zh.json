@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "PPT 演讲搭子",
-    "description": "从大纲制作 PPT，在会话里逐页改稿，导出 PPTX。试讲时查看实时字幕和追问，结束后回听并核查引文。",
+    "description": "从文字生成可编辑的 PPTX 和逐页讲稿。试讲时，AI 根据已展示的页面和你的发言追问。回听后，把问题带回对话修改原页。",
     "detail": "docs/DETAIL.md"
   }
 }

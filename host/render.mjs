@@ -188,6 +188,7 @@ export function applyHost(ctx, log) {
 
   disposers.push(
     ctx.webServer.register({
+      auth: 'required',
       kind: 'exact',
       path: `${PREFIX}/deck`,
       handler: traced(async (req, res, requestId) => {
@@ -219,6 +220,7 @@ export function applyHost(ctx, log) {
 
   disposers.push(
     ctx.webServer.register({
+      auth: 'required',
       kind: 'exact',
       path: `${PREFIX}/render`,
       handler: traced(async (req, res) => {
@@ -241,6 +243,7 @@ export function applyHost(ctx, log) {
 
   disposers.push(
     ctx.webServer.register({
+      auth: 'required',
       kind: 'prefix',
       path: `${PREFIX}/slide`,
       handler: traced(async (req, res, requestId) => {

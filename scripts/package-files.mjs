@@ -6,13 +6,14 @@ import { join, relative, sep } from 'node:path';
 // into a release unnoticed. Keep in sync with package.json "files".
 const allowed = [
   /^package\.json$/,
-  /^README\.md$/,
+  /^README(?:\.en)?\.md$/,
+  /^LICENSE$/,
   /^CHANGELOG\.md$/,
   /^AGENTS\.md$/,
   /^index\.js$/,
   /^cordis\.patch\.yml$/,
   /^definitions\.json$/,
-  /^icon\.svg$/,
+  /^icon\.(?:svg|png)$/,
   /^docs\/DETAIL\.md$/,
   /^locale\/[\w-]+\.json$/,
   /^host\/[\w-]+\.(mjs|ps1)$/,
