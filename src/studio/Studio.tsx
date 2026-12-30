@@ -416,10 +416,6 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
     saveStatus,saveError,pendingSave,fail,conflict,choices,pick,settle,change,flush,
     directory,folderName,branch,showBranch,incoming,reviewDirectory,syncDraft,syncError}=state
   const fields=useRef<HTMLDivElement>(null)
-  useEffect(()=>{
-    if(session)return
-    fields.current?.parentElement?.querySelector('.draft-pages [aria-current=page]')?.scrollIntoView({block:'nearest',inline:'nearest'})
-  },[id,session])
   const [tab,setTab]=useState<'edit'|'review'|'versions'>(!revisionLine&&report?.studio?.project===initial.id?'review':'edit')
   const nameInput=useRef<HTMLInputElement>(null)
   const focusName=useRef(renameId===initial.id)
@@ -841,6 +837,18 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
   const [copied,markCopied]=useState(false)
   useEffect(()=>{if(copied){const timer=setTimeout(()=>markCopied(false),1600);return ()=>clearTimeout(timer)}},[copied])
   const estimate=page.notes.trim()?noteSeconds(page):0
+  function switchPanel(next:typeof tab|'notes'){
+    if(next!=='notes')setTab(next)
+    expand(next!=='notes')
+    if(session)requestAnimationFrame(()=>binding.anchor.current?.querySelector<HTMLButtonElement>('.draft-panels [aria-pressed=true]')?.focus({preventScroll:true}))
+  }
+  const panels=<div className="draft-tabs draft-panels" role="group" aria-label="页面面板">
+    {session&&<button aria-pressed={!expanded} onClick={()=>switchPanel('notes')}>讲稿</button>}
+    <button aria-pressed={expanded&&tab==='edit'} onClick={()=>switchPanel('edit')}>编辑</button>
+    <button aria-label="试讲反馈" aria-pressed={expanded&&tab==='review'} onClick={()=>switchPanel('review')}>反馈{!!speech.length&&<span> · {speech.length}</span>}</button>
+    <button aria-pressed={expanded&&tab==='versions'} onClick={()=>switchPanel('versions')}>版本</button>
+    {session&&expanded&&<button className="draft-expand" aria-label="关闭编辑面板" title="关闭编辑面板" onClick={()=>switchPanel('notes')}><Icon name="close"/></button>}
+  </div>
   const notesHeading=<span className="draft-notes-head">
     <small title={'计划 '+clock(page.seconds)+' · 双击编辑时长'} data-over={estimate>page.seconds} onDoubleClick={()=>{
       inspectLayer(undefined);expand(true);setTab('edit');requestAnimationFrame(()=>fields.current?.querySelector<HTMLInputElement>('.draft-duration input')?.focus())
@@ -849,7 +857,6 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
     </small>
   </span>
   const notesField=<label className="draft-notes">
-          {session&&expanded&&notesHeading}
           <textarea aria-label="讲者备注" value={page.notes} maxLength={16000} rows={4} placeholder="写下这页要讲的话" onChange={e=>update({notes:e.target.value})}/>
         </label>
   const managed=directory.current?.root.kind==='managed'
@@ -889,6 +896,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
     {tools&&tools!=='consistency'&&tools!=='gallery'&&!proposal&&<EditorTools openView={openTools} mode={tools} deck={draft} id={page.id} close={()=>openTools(undefined)} go={(target,hit)=>{
       go(target)
       if(hit?.elementId)inspectLayer({page:target,object:hit.elementId})
+      if(hit?.field==='notes'&&session&&binding.anchor.current!.clientWidth<=880)expand(false)
       if(hit?.field==='notes')requestAnimationFrame(()=>{
         const el=binding.anchor.current?.querySelector<HTMLTextAreaElement>('.draft-notes textarea')
         el?.focus();el?.setSelectionRange(hit.at,hit.end)
@@ -1118,10 +1126,9 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
               setSelection({deck:draft,refs})
             }} apply={adjust}/>}
         <div className="draft-pagebar">
-          {session?!expanded&&<button className="draft-expand" aria-label="编辑与版本" title="编辑、试讲反馈与版本"
-            onClick={()=>expand(true)}><Icon name="edit"/></button>:
+          {!session&&
             <span className="draft-layout"><Icon name="slide"/>{free?'自由画布':page.layout==='course'&&page.course?courseKinds[page.course.kind]:layouts[page.layout]}</span>}
-          {(!session||!expanded)&&notesHeading}
+          {notesHeading}
           <div className="draft-actions" role="group" aria-label="页面操作">
             <Tool label={page.hidden?'取消隐藏页':'隐藏此页'} icon={page.hidden?'hidden':'shown'} disabled={!page.hidden&&draft.pages.filter(item=>!item.hidden).length===1} onClick={()=>update({hidden:!page.hidden})}/>
             <Tool label="上移" icon="up" disabled={idx===0} onClick={()=>move(-1)}/>
@@ -1134,6 +1141,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
         </div>
         </div>
         {session&&!expanded&&<NotesResize/>}
+        {session&&!expanded&&panels}
         {notesField}
         {shownErrors.length>0&&<p role="alert">{shownErrors.join(' · ')}</p>}
         {audit.warnings.length>0&&<small className="draft-warning">{audit.warnings.join(' · ')}</small>}
@@ -1146,14 +1154,9 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
       <div ref={fields} className="draft-side" onKeyDown={event=>{
         if(event.key!=='Escape'||event.defaultPrevented||event.nativeEvent.isComposing||!targetLayer||tab!=='edit')return
         if((event.target as Element).matches('input,textarea,select'))return
-        event.stopPropagation();chooseLayer('');fields.current?.querySelector<HTMLButtonElement>('.draft-tabs button')?.focus()
+        event.stopPropagation();chooseLayer('');fields.current?.querySelector<HTMLButtonElement>('.draft-tabs [aria-pressed=true]')?.focus()
       }}>
-        <div className="draft-tabs">
-          <button aria-pressed={tab==='edit'} onClick={()=>setTab('edit')}>编辑</button>
-          <button aria-label="试讲反馈" aria-pressed={tab==='review'} onClick={()=>setTab('review')}>反馈{speech.length?' · '+speech.length:''}</button>
-          <button aria-pressed={tab==='versions'} onClick={()=>setTab('versions')}>版本</button>
-          {session&&expanded&&<button className="draft-expand" aria-label="关闭编辑面板" title="关闭编辑面板" onClick={()=>expand(false)}><Icon name="close"/></button>}
-        </div>
+        {expanded&&panels}
         {tab==='edit'?<>
           {page.canvas&&<CanvasFields changeLayer={changeLayer} items={page.canvas.items} drawing={audit.items} disabled={lockedTools} multiple={multiple}
             linked={page.canvas.diagram&&{diagram:page.canvas.diagram,revise}}

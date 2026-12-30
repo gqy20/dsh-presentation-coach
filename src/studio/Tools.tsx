@@ -46,8 +46,10 @@ export function Icon({name,size=16}:{name:keyof typeof glyph;size?:number}){
 }
 
 export function Tool({label,icon,disabled,onClick}:{label:string;icon:keyof typeof glyph;disabled?:boolean;onClick:()=>void}){
-  return <button type="button" className={'draft-icon tool-'+icon} data-tip={label} aria-label={label} disabled={disabled} onClick={onClick}>
+  const tip=icon==='gallery'?'全稿对照 · 浏览缩略图和讲述主线':icon==='align'?'统一排版 · 检查版式差异并预览修改':label
+  return <button type="button" className={'draft-icon tool-'+icon} data-tip={tip} aria-label={label} disabled={disabled} onClick={onClick}>
     <Icon name={icon}/>
+    {icon==='reflow'&&<span>{label}</span>}
   </button>
 }
 

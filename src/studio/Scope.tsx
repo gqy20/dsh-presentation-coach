@@ -67,7 +67,7 @@ export function ScopePicker({binding,draft,grant,change,autoApply,onAuto}:{bindi
     <button type="button" ref={trigger} className="draft-binding" data-link-state={binding.linkState} popoverTarget={id}
       aria-haspopup="dialog" aria-expanded={open} aria-label={binding.enabled?'对话关联设置 · '+label:'关联对话'}
       data-tip={open?undefined:binding.linked?'已关联 · '+label:'设置当前对话的访问范围和修改权限'}>
-      {binding.linked?<i aria-hidden="true"/>:<><Icon name={binding.linkState==='failed'?'warning':'link'} size={15}/>{label}</>}
+      {binding.linked?<><i aria-hidden="true"/>{range} · {mode==='直接保存'?'自动':mode}</>:<><Icon name={binding.linkState==='failed'?'warning':'link'} size={15}/>{label}</>}
     </button>
     <div className="draft-scope" ref={panel} id={id} popover="auto" role="dialog" aria-label="对话关联设置" onToggle={e=>{
       const visible=e.currentTarget.matches(':popover-open');setOpen(visible);if(!visible)choose(false)

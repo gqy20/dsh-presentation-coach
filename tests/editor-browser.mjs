@@ -26,7 +26,7 @@ window.openCloud=()=>{
   const sample=project({name:'项目演练',theme:'jade',pages:[{...blank('研究进展'),body:'完成首轮访谈',notes:'介绍本次访谈的范围和主要发现。'},{...blank('下一步'),body:'整理访谈记录'}]})
   root.render(<Editor key="mock-cloud" {...editorProps} p={sample} folder={{root:{kind:'managed',id:sample.id,name:'/mock/p'},deck:sample.draft,stamp:'s'}} session={{sessionId:'mock-cloud',open(){},publish(){return ()=>{}},watch(){return ()=>{}}}}/>)
 }
-window.openNative=()=>root.render(<Editor key="native" {...editorProps} session={{sessionId:'browser-test',open(){},publish(){return ()=>{}},watch(){return ()=>{}}}}/>)
+window.openNative=async()=>root.render(<Editor key="native" {...editorProps} p={await window.openSaved()} session={{sessionId:'browser-test',open(){},publish(){return ()=>{}},watch(){return ()=>{}}}}/>)
 }
 void start()
 `,loader:'tsx',resolveDir:process.cwd()},plugins:[{name:'editor-entry',setup(b){
@@ -87,7 +87,7 @@ try{
   for(const name of ['全稿对照','页面管理','统一排版','查找替换']){
     const button=tools.getByRole('button',{name,exact:true})
     assert.equal(await button.locator('svg').count(),1)
-    assert.equal(await button.getAttribute('data-tip'),name)
+    assert.equal(await button.getAttribute('data-tip'),({'全稿对照':'全稿对照 · 浏览缩略图和讲述主线','统一排版':'统一排版 · 检查版式差异并预览修改'})[name]??name)
     assert.equal(await p.locator('.draft-pagebar').getByRole('button',{name}).count(),0)
   }
   await tools.getByRole('button',{name:'查找替换'}).click()
@@ -239,7 +239,7 @@ try{
   await p.locator('.draft-native.expanded').waitFor()
   await p.getByRole('button',{name:'关闭编辑面板',exact:true}).click()
   assert.equal(await p.locator('.draft-native .draft-outline-toolbar-toggle').count(),0,'侧栏模式不应显示折叠入口')
-  await p.getByRole('button',{name:'编辑与版本',exact:true}).click()
+  await p.locator('.draft-panels').getByRole('button',{name:'编辑',exact:true}).click()
   await p.locator('.draft-native.expanded').waitFor()
   assert.equal(await p.locator('.draft-native .draft-main').isVisible(),true,'侧栏展开编辑后应保留主画布')
   assert.notEqual(await p.locator('.draft-native .draft-grid').evaluate(el=>getComputedStyle(el).gridTemplateRows),'none','侧栏展开网格行高应生效')
@@ -276,10 +276,28 @@ try{
   await notes.fill('讲稿段落\n'.repeat(120))
   assert.ok(await notes.evaluate(el=>el.scrollHeight>el.clientHeight&&el.closest('.draft-main').scrollHeight<=el.closest('.draft-main').clientHeight+1),'长讲稿应在框内滚动')
   await p.setViewportSize({width:576,height:800})
-  await p.getByRole('button',{name:'编辑与版本',exact:true}).click()
+  await p.locator('.draft-panels').getByRole('button',{name:'编辑',exact:true}).click()
   await p.getByRole('separator',{name:'调整预览与编辑区高度'}).waitFor({timeout:5000})
   assert.ok((await p.locator('.draft-native .draft-main').boundingBox()).width>320)
-  await p.getByRole('button',{name:'关闭编辑面板',exact:true}).click()
+  await p.locator('.draft-panels').getByText('讲稿').click()
+  const panels=p.locator('.draft-panels')
+  for(const [width,height] of [[585,780],[585,450],[360,700],[320,530]]){
+    await p.setViewportSize({width,height})
+    for(const label of ['编辑','反馈','版本','讲稿']){
+      await panels.getByText(label,{exact:true}).click()
+      await panels.locator('[aria-pressed=true]').filter({hasText:label}).waitFor()
+      assert.equal(await panels.locator('button:visible').count(),4)
+      assert.ok(await p.locator('.draft-paper').evaluate(el=>{
+        const box=el.getBoundingClientRect(),main=el.closest('.draft-main').getBoundingClientRect()
+        return box.width>0&&box.height>0&&box.bottom<=main.bottom+1
+      }),`${width} ${label} 预览应完整可见`)
+      for(const selector of ['.draft-toolbar','.draft-tools','.draft-panels']){
+        assert.ok(await p.locator(selector).evaluate(el=>el.scrollWidth<=el.clientWidth+1),`${width} ${label} ${selector}`)
+      }
+      if(process.env.COACH_SCREENSHOTS&&label==='编辑')await p.screenshot({path:`.build-tmp/panels-${width}-${height}.png`})
+    }
+    assert.equal(await notes.inputValue(),'讲稿段落\n'.repeat(120))
+  }
   await p.setViewportSize({width:360,height:700})
   assert.equal((await tools.boundingBox()).height,64)
   if(process.env.COACH_SCREENSHOTS)await p.screenshot({path:'.build-tmp/editor-narrow.png'})

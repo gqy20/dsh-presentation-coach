@@ -86,7 +86,7 @@ desktop:try{
   await assertWelcomeHidden(app)
   console.log('DSH',await app.evaluate(({app})=>app.getVersion()))
   const page=await waitForMain(app)
-  await page.setViewportSize({width:1500,height:920})
+  await page.setViewportSize(process.env.COACH_CHECK_USAGE?{width:1300,height:820}:{width:1500,height:920})
   const errors=[]
   page.on('pageerror',error=>{errors.push(error.message);console.log('page error',error.stack?.slice(0,450))})
   page.setDefaultTimeout(17000)
@@ -158,6 +158,27 @@ desktop:try{
     await page.screenshot({path:resolve('.build-tmp/toolbar-'+state+'.png'),clip:{...bounds,height:position.y-bounds.y}})
   }
   await captureToolbar('enabled')
+  if(process.env.COACH_CHECK_USAGE){
+    assert.match(await reconnect.innerText(),/整稿 · 自动/)
+    const pages=ui.locator('.draft-pages')
+    for(const index of [19,0]){
+      await ui.getByLabel('选择幻灯片',{exact:true}).selectOption({index})
+      const current=pages.locator(`[data-index="${index}"][aria-current=page]`)
+      await current.waitFor()
+      assert.ok(await current.evaluate(el=>{
+        const box=el.getBoundingClientRect(),list=el.closest('.draft-pages').getBoundingClientRect()
+        return box.top>=list.top-1&&box.bottom<=list.bottom+1
+      }),'大纲应跟随翻页')
+    }
+    const panels=ui.locator('.draft-panels')
+    for(const name of ['讲稿','编辑','反馈','版本','讲稿']){
+      await panels.getByText(name,{exact:true}).click()
+      await panels.locator('[aria-pressed=true]').filter({hasText:name}).waitFor()
+      await preview.waitFor({state:'visible'})
+      assert.ok(await preview.evaluate(el=>el.getBoundingClientRect().bottom<=el.closest('.draft-main').getBoundingClientRect().bottom+1),'预览应完整可见')
+      if(process.env.COACH_TOOLBAR_PREVIEW)await ui.locator('.draft-native').screenshot({path:resolve('.build-tmp/desktop-'+name+'.png')})
+    }
+  }
   const preferences=toolbar.getByRole('button',{name:'设置',exact:true})
   const settings=page.getByRole('dialog',{name:'演讲搭子设置'})
   const category=name=>settings.getByRole('button',{name,exact:true}).click()
@@ -311,7 +332,7 @@ desktop:try{
   await page.keyboard.press('Escape')
   assert.equal(await toolbar.getByRole('switch').count(),0)
   if(process.env.COACH_TOOLBAR_PREVIEW)await ui.screenshot({path:resolve('.build-tmp/studio-summary.png')})
-  await ui.getByLabel('编辑与版本',{exact:true}).click()
+  await ui.locator('.draft-panels').getByRole('button',{name:'编辑',exact:true}).click()
   await ui.getByLabel('内容版式').waitFor()
   const properties=ui.locator('.draft-fields')
   assert.ok(await properties.evaluate(node=>node.scrollWidth<=node.clientWidth&&
@@ -337,9 +358,9 @@ desktop:try{
     await divider.dblclick()
     assert.ok(Math.abs((await divider.boundingBox()).y-bar.y)<2)
   }else assert.ok(!await divider.isVisible())
-  await ui.getByLabel('关闭编辑面板',{exact:true}).click()
+  await ui.locator('.draft-panels').getByText('讲稿').click()
   await editor.waitFor({state:'hidden'})
-  await ui.getByLabel('编辑与版本',{exact:true}).click()
+  await ui.locator('.draft-panels').getByRole('button',{name:'编辑',exact:true}).click()
   await editor.waitFor()
   assert.equal(await currentPage.inputValue(),selectedPage)
   await ui.locator('.draft-tabs').getByText('版本',{exact:true}).click()
@@ -348,7 +369,7 @@ desktop:try{
   assert.doesNotMatch(await ui.locator('.draft-version').first().innerText(),/渲染器|主题 v/)
   if(process.env.COACH_TOOLBAR_PREVIEW)await ui.screenshot({path:resolve('.build-tmp/studio-versions.png')})
   await ui.locator('.draft-tabs').getByText('编辑',{exact:true}).click()
-  await ui.getByLabel('收起编辑',{exact:true}).click()
+  await ui.locator('.draft-panels').getByText('讲稿').click()
   await online()
   {
     // Exercise the rendered SVG, not just the layout model.

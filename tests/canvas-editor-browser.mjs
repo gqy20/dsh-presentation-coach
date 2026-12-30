@@ -156,7 +156,7 @@ try{
   for(const name of ['workspace/client','studio/studio','studio/fields'])await p.addStyleTag({path:`src/${name}.css`})
   await p.addStyleTag({content:'body{margin:0;font:14px system-ui}[data-presentation-coach]{height:100vh;container-type:size}'})
   await p.addScriptTag({content:bundle.outputFiles[0].text})
-  await p.getByLabel('编辑与版本',{exact:true}).click()
+  await p.locator('.draft-panels').getByRole('button',{name:'编辑',exact:true}).click()
   const side=p.locator('.draft-side')
   await editor.getByLabel('选择画布图层').selectOption('image-canvas-picture')
   await editor.getByLabel('锁定',{exact:true}).click()

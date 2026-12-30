@@ -70,6 +70,9 @@ export function PageOutline({visible,reorder,onCommit,deck,sections,active,onSel
   const targetPage=deck.pages[selected]
   const current=deck.pages.findIndex(p=>p.id===active)
   const activeRange=ranges.find(r=>r.start<=current&&current<r.end)
+  useLayoutEffect(()=>{
+    outline.current?.querySelector('[aria-current=page]')?.scrollIntoView({block:'nearest',inline:'nearest'})
+  },[outline,active,current,view])
   useLayoutEffect(()=>setSlot(outline.current?.closest('.draft-nav')?.querySelector<HTMLElement>('.draft-outline-options')??null),[outline])
   useLayoutEffect(()=>{show(undefined);edit(undefined)},[deck,!!onCommit])
   function open(event:MouseEvent<HTMLElement>|KeyboardEvent<HTMLElement>,kind:Target['kind'],index=-1){

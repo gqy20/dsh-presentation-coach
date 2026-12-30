@@ -44,7 +44,7 @@ try{
   const open=p.getByRole('button',{name:'全稿对照',exact:true}),dialog=p.getByRole('dialog',{name:'全稿对照'})
   const list=dialog.locator('.gallery-grid button[data-number]'),images=dialog.locator('svg.draft-canvas')
   await open.waitFor()
-  const collapse=p.getByRole('button',{name:'关闭编辑面板'})
+  const collapse=p.getByRole('button',{name:'讲稿',exact:true})
   if(await collapse.isVisible())await collapse.click()
   await open.click()
   await dialog.getByRole('button',{name:/有提示 3/}).waitFor()
@@ -71,7 +71,7 @@ try{
   await headings.filter({hasText:'发言 82 秒'}).click()
   await dialog.waitFor({state:'hidden'})
   // The feedback panel can collapse while the gallery is narrow. Open it as a user would.
-  const expand=p.getByRole('button',{name:'编辑与版本',exact:true})
+  const expand=p.locator('.draft-panels').getByRole('button',{name:'试讲反馈',exact:true})
   if(await expand.isVisible())await expand.click()
   await p.getByLabel('本页试讲建议').getByText(/发言 82 秒/).first().waitFor()
   await p.setViewportSize({width:1160,height:780})
