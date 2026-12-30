@@ -8,6 +8,13 @@
 - `theme.json` 在构建时提供调色板、课程字体和边距、常规字号回退档位、学术图文间距；改变排版默认值时同步递增 version。页面显式样式优先。
 - `Studio.tsx` 组合编辑器和交互。`useProjectDraft` 管理保存、恢复和冲突，`useFolderSync` 管理目录监听与切换，`useStudioAgent` 校验会话候选，`useStudioExport` 管理导出缓存、权限复查及交付。试讲反馈映射位于 `rehearsal.ts`，不进入编译器。
 
+### 数据简报与图表
+
+- `agent.ts` 从当前用户消息判断是否需要简报接口说明。未关联的新建请求可直接使用 `ppt_studio.create`，`brief.ts` 将简报编译成常规项目页面。创建回执包含讲稿时长、已选图表和风险摘要，无需再查询项目列表。新稿后续改动沿用对话关联与版本校验。
+- `brief.ts` 使用 `model.ts` 的讲稿估时规则，先预留每页所需时间，再分配剩余秒数。超出总时长时返回压缩建议。模拟数据措辞检查使用规则匹配，不执行统计检验。自动修复限于新建简报保存前的候选，`design-pass.ts` 重新排版并检查结果。
+- `chart-story.ts` 负责意图选图、列校验和统计计算，`chart-drawing.ts` 生成预览及标注几何，`chart-native.ts` 写入原生图表、缓存和工作簿。跨页差值在创建时生成独立表格。反向导入外部 PPTX 使用独立的解析器，支持范围见[兼容矩阵](COMPATIBILITY.md)。
+- `story-motion.ts` 为图表和图解编排入场。预览与导出复用标注角色，试讲只向现场判断提供已经显示的文字。标题初始可见，需延后揭晓的结论应放在标注中。
+
 ### 模板、字号与排版诊断
 
 - `prompts/templates.yaml` 定义随包发布的模板，构建时写入 `definitions.json`。`src/studio/templates.ts` 应用模板并管理本机个人模板。答辩项目保存 `design.scale` 快照，字段和范围由 `type-scale.ts` 定义。
