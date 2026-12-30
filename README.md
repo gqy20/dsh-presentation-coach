@@ -7,26 +7,18 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/gqy20/dsh-presentation-coach/release.yml?branch=main&label=CI)](https://github.com/gqy20/dsh-presentation-coach/actions/workflows/release.yml)
 [![npm](https://img.shields.io/npm/v/%40gqy20%2Fdsh-presentation-coach)](https://www.npmjs.com/package/@gqy20/dsh-presentation-coach)
 
-在 DeepSeek Harness 里制作和修改 PPT，也可以带着现有课件试讲。边讲边看实时字幕和现场追问，讲完按页回听，再把问题带回对话改稿。
+在 DeepSeek Harness 里用一段文字生成可编辑的 PPT。试讲时，AI 根据课件和你的原话追问。讲完后，按页回听，把问题带回对话改稿。
 
 [使用指南](docs/GUIDE.md) · [排版与模板](docs/LAYOUT.md) · [更新日志](CHANGELOG.md)
 
 </div>
 
-[![播放《PPT 演讲搭子》一分钟宣传片](docs/media/urban-film.png)](https://home.gqy20.top/portfolio/ppt-coach.mp4)
-
-<p align="center">
-  <a href="https://home.gqy20.top/portfolio/ppt-coach.mp4">观看宣传片</a> · 下载 <a href="https://github.com/gqy20/dsh-presentation-coach/releases/download/v0.5.3/Urban-1080p.mp4">1080p</a> / <a href="https://github.com/gqy20/dsh-presentation-coach/releases/download/v0.5.3/Urban-4K.mp4">4K</a>
-</p>
-
-<details>
-<summary>在 GitHub 内播放 · 60 秒</summary>
-
 https://github.com/user-attachments/assets/2b567ed4-34e6-4eb0-896e-23ee25856142
 
-片中使用模拟数据，部分界面与图表经过后期合成，改稿和追问为预设演示。
-
-</details>
+<p align="center">
+  <a href="https://home.gqy20.top/portfolio/ppt-coach.mp4">单独播放</a> · <a href="https://github.com/gqy20/dsh-presentation-coach/releases/download/v0.5.3/Urban-1080p.mp4">下载 1080p</a> · <a href="https://github.com/gqy20/dsh-presentation-coach/releases/download/v0.5.3/Urban-4K.mp4">下载 4K</a><br>
+  <sub>片中使用模拟数据，部分画面经过后期合成，改稿和追问为预设演示。</sub>
+</p>
 
 ## 先看案例
 
