@@ -13,6 +13,19 @@
 
 </div>
 
+<details>
+<summary><picture><img src="docs/media/urban-film.png" width="100%" alt="展开播放《PPT 演讲搭子》一分钟宣传片：从想清楚，到讲清楚。"></picture></summary>
+
+https://github.com/user-attachments/assets/2b567ed4-34e6-4eb0-896e-23ee25856142
+
+片中使用模拟数据，部分界面与图表经过后期合成，改稿和追问为预设演示。
+
+</details>
+
+<p align="center">
+  点击封面展开播放器 · 下载 <a href="https://github.com/gqy20/dsh-presentation-coach/releases/download/v0.5.3/Urban-1080p.mp4">1080p</a> / <a href="https://github.com/gqy20/dsh-presentation-coach/releases/download/v0.5.3/Urban-4K.mp4">4K</a>
+</p>
+
 ## 先看案例
 
 在首页或会话右栏项目选择页的「演示案例」中点击封面即可放映。用《图书馆的四季》按系列或类别比较数据，用《一粒种子的旅程》体验入场、强调和退出。点「创建副本」可编辑、试讲或导出，原稿保持不变。
