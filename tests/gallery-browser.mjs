@@ -44,8 +44,10 @@ try{
   const open=p.getByRole('button',{name:'全稿对照',exact:true}),dialog=p.getByRole('dialog',{name:'全稿对照'})
   const list=dialog.locator('.gallery-grid button[data-number]'),images=dialog.locator('svg.draft-canvas')
   await open.waitFor()
-  const collapse=p.getByRole('button',{name:'讲稿',exact:true})
-  if(await collapse.isVisible())await collapse.click()
+  // Start with the feedback panel closed. The wide layout uses the close
+  // button; the notes tab is only visible in the narrow layout.
+  await p.getByRole('button',{name:'关闭编辑面板',exact:true}).click()
+  await p.locator('.draft-side').waitFor({state:'hidden'})
   await open.click()
   await dialog.getByRole('button',{name:/有提示 3/}).waitFor()
   await images.first().waitFor()
@@ -70,10 +72,11 @@ try{
   assert.ok(await headings.count()<99)
   await headings.filter({hasText:'发言 82 秒'}).click()
   await dialog.waitFor({state:'hidden'})
-  // The feedback panel can collapse while the gallery is narrow. Open it as a user would.
-  const expand=p.locator('.draft-panels').getByRole('button',{name:'试讲反馈',exact:true})
-  if(await expand.isVisible())await expand.click()
-  await p.getByLabel('本页试讲建议').getByText(/发言 82 秒/).first().waitFor()
+  // Wait for navigation before activating the newly mounted panel controls.
+  await p.locator('.draft-number span').filter({hasText:/^2$/}).waitFor()
+  await p.locator('.draft-panels').getByRole('button',{name:'试讲反馈',exact:true}).click()
+  const feedback=p.locator('.draft-side:visible').getByLabel('本页试讲建议')
+  await feedback.getByText('发言 82 秒',{exact:true}).waitFor()
   await p.setViewportSize({width:1160,height:780})
   await open.click();await dialog.getByRole('button',{name:/有提示 3/}).waitFor()
   const slider=dialog.getByRole('slider')
