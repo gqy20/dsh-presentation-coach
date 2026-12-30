@@ -1,3 +1,5 @@
+import {supportsParts} from './chart-story'
+import {systemFor} from './systems'
 import {inspectLayout} from './quality'
 import { validLink, footerOf, numbers, sectionPattern, lines, noteSeconds, type Deck } from './model'
 
@@ -17,6 +19,7 @@ import { drawCourse } from './course-layout'
 export type {Element} from './geometry'
 const {ink,muted}=typography
 export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
+  const system=systemFor(deck.design?.visual)
   const pageStyle=deck.pages[index], [accent,wash,dark,light]=palettes[deck.theme]
   const p={...pageStyle,font:pageStyle.font??deck.defaultFont,paragraphGap:pageStyle.paragraphGap??deck.defaultGap}
   const items:Element[]=[], errors:string[]=[], warnings:string[]=[]
@@ -69,6 +72,8 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
     rect(192,84,896,504,wash)
     label(/\.mp4$/i.test(p.clip)?'▶  视频':'▶  音频',576,314,240,28,accent,true)
     block(body.join(' · '),68,592,1144,22,1)
+  }else if(system&&p.layout==='cover'&&!defense){
+    drawCourse(deck,{...p,course:{kind:'cover',images:[]}},section,items,errors,warnings)
   }else if(academic){
     if(!front){
       const special=kind==='defense-columns'||kind==='defense-feasibility'
@@ -93,7 +98,10 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
       y+=block(text,76,y,1100,30,Math.max(1,Math.floor((601-y)/41)),'E1EBEA')+(p.paragraphGap??standard.coverGap)/.75
     }
   }else{
-    if(deck.theme==='academic'){
+    if(system){
+      const width=1280-2*system.margin
+      block((deck.design?.numbering?section+'　':'')+p.title,system.margin,44,width,system.title,2,ink,true)
+    }else if(deck.theme==='academic'){
       const title=academicTitle(p.title)
         if(title.overflow)invalid('标题超出区域 · 精简标题','TEXT_OVERFLOW','title')
       title.draw(items)
@@ -178,20 +186,32 @@ export function layout(deck:Deck,index:number,section=numbers(deck)[index]) {
   const footer=front||free?'none':footerOf(deck)
   if(footer==='ruled')rect(68,637,1144,2,p.layout==='cover'?light:wash)
   if((footer==='ruled'||footer==='source')&&!(academic&&deck.design?.topSource&&p.layout!=='cover'&&!['paper-cover','paper-header'].includes(p.course?.kind??''))){
-    block(p.source.trim() || (footer==='ruled'&&p.layout!=='cover'?deck.name:''),70,651,1040,17,2,color)
+    block(p.source.trim() || (footer==='ruled'&&p.layout!=='cover'?deck.name:''),system?.margin??70,system?656:651,system?1160-2*system.margin:1040,17,2,color)
   }
   if(footer==='page'&&!(p.layout==='course'&&['cover','poster'].includes(p.course?.kind??''))){
     label(String(index+1),academic?1150:1170,656,66,deck.design?.scale?.pageNumber?deck.design.scale.pageNumber/.75:typography.page,color)
     const counter=items.at(-1)
     if(counter?.kind==='text'){counter.role='pageNumber';if(academic)counter.align='right'}
   }
-  if(footer==='ruled'||footer==='source')label(page+' / '+String(deck.pages.length).padStart(2,'0'),1118,656,98,19,color,true)
+  if(footer==='ruled'||footer==='source'){
+    const right=system?1280-system.margin:1216
+    label(page+' / '+String(deck.pages.length).padStart(2,'0'),right-98,656,98,19,color,true)
+    const count=items.at(-1)
+    if(system&&count?.kind==='text'){count.align='right';count.role='pageNumber'}
+  }
   const footerEnd=items.length
   if(p.canvas)drawCanvas(p.canvas,deck.assets,items,errors,p.adjustments)
   const adjustments=compose(deck,index,items,errors)
-  for(const item of items)if(item.kind==='chart')item.font=p.font??deck.design?.visual?.typography?.body??typography.font
-  for(const animation of deck.pages[index].animations??[])
-    if(!items.some(item=>item.id===animation.target))errors.push('动画目标已不存在，请重新选择元素')
+  for(const item of items)if(item.kind==='chart'){
+    item.font=p.font??deck.design?.visual?.typography?.body??typography.font
+    if(item.story&&(item.h<260||item.w<(item.chartType==='slope'?600:440)))errors.push('分析图表空间不足，请增大图表或拆页')
+  }
+  for(const animation of deck.pages[index].animations??[]){
+    const item=items.find(item=>item.id===animation.target)
+    if(!item)errors.push('动画目标已不存在，请重新选择元素')
+    if(item?.kind==='chart'&&!supportsParts(item)&&(animation.build==='series'||animation.build==='category'))
+      errors.push('组合图的辅助系列不能单独播放，请切换到整图或先图表后结论')
+  }
   if(academic||deck.theme==='academic'&&p.layout!=='course'){
     const options={latinFont:p.latinFont??deck.design?.latinFont,latinScale:p.latinScale??deck.design?.latinScale,codeFont:p.codeFont??deck.design?.codeFont}
     for(const item of items)if(item.kind==='text'&&!item.id?.startsWith('text-canvas-')){

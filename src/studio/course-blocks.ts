@@ -5,6 +5,15 @@ import { units, type Cell, type Element } from './geometry'
 import type {Design,TableAlign} from './design'
 export type Group={heading:string;lines:string[]}
 
+export function chartSource(body:string){
+  return body.split('\n').map(row=>{
+    const s=row.trim()
+    if(!s||s.startsWith('|')||s.startsWith('>')||s.startsWith('**'))return row
+    if(row.includes('\t'))return '|'+row.split('\t').map(v=>v.replaceAll('|','\\|')).join('|')+'|'
+    return s.includes('|')?'|'+s+'|':row
+  }).join('\n')
+}
+
 export function blocks(input:string,context=false){
   const groups:Group[]=[], intro:string[]=[], code:string[]=[], table:string[][]=[]
   let alignments:(TableAlign|undefined)[]=[]

@@ -4,6 +4,7 @@ import {vector,vectorPrefix,sourceOf,type NodeEdit} from './vectors'
 import {canvasOf,canvasId,type CanvasItem} from './canvas'
 import {elementFields,invalid,validate,validateTarget,type Adjustment} from './element-contract'
 import {editLinked} from './diagram-edit'
+import {systemPaint} from './systems'
 import {checkPaint,paintItems} from './semantic'
 
 export type Box={x:number;y:number;w:number;h:number}
@@ -102,7 +103,7 @@ export function compose(deck:Deck,index:number,items:Element[],errors:string[]){
       if(units(item.value)*item.size>item.w+item.size||item.y+item.h>721||item.h<item.size)errors.push('调整后文字溢出 · 缩小字号或拆页')
     }
   }
-  paintItems(page,deck.design?.visual?.paint,items,aliases,errors)
+  paintItems(page,systemPaint(deck.design?.visual,page),items,aliases,errors)
   if(page.layerOrder){
     const rank=new Map(page.layerOrder.map((id,n)=>[id,n]))
     const background=items[0]

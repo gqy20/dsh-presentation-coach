@@ -25,6 +25,7 @@ import {useFolderSync} from './useFolderSync'
 import {useProjectCloud} from '../workspace/useProjectCloud'
 import {MultiExport} from './MultiExport'
 import {PivotFields} from './PivotFields'
+import {systems,type SystemId} from './systems'
 import {ChartFields} from './ChartFields'
 import {AnimationPanel} from './AnimationPanel'
 import type {PreviewPlayback} from './preview-animations'
@@ -923,11 +924,17 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
         <fieldset className="draft-tools" disabled={busy}>
           <div className="draft-actions">
             <Tool label="重新排版" icon="reflow" onClick={formatAll}/>
-            <label className="draft-theme" title="主题">
-              <i data-theme={draft.theme} aria-hidden="true"/>
-              <span>{themes[draft.theme]}</span>
-              <select aria-label="主题" value={draft.theme} onChange={e=>edit({theme:e.target.value as Deck['theme']})}>
+            <label className="draft-theme" title={'整稿主题 · '+(draft.design?.visual?.system?systems[draft.design.visual.system].name:themes[draft.theme])}>
+              <i data-theme={draft.theme} style={draft.design?.visual?.system?{background:'#'+systems[draft.design.visual.system].palette.accent}:undefined} aria-hidden="true"/>
+              <span>{draft.design?.visual?.system?'专业':themes[draft.theme]}</span>
+              <select aria-label="主题" value={draft.design?.visual?.system?'system-'+draft.design.visual.system:draft.theme} onChange={e=>{
+                const value=e.target.value,system=value.startsWith('system-')?value.slice(7) as SystemId:undefined
+                const design={...draft.design,visual:{...draft.design?.visual,system}}
+                if(!system)delete design.visual.system
+                edit(system?{design}:{theme:value as Deck['theme'],...(draft.design?.visual?.system&&{design})})
+              }}>
                 {Object.entries(themes).map(([k,v])=><option value={k} key={k}>{v}</option>)}
+                <optgroup label="专业视觉系统">{Object.entries(systems).map(([k,v])=><option value={'system-'+k} key={k}>{v.name}</option>)}</optgroup>
               </select>
             </label>
           </div>
@@ -1185,7 +1192,7 @@ function Editor({renameId,list,folder,source,detach,session,autoApply,onAuto,set
           {!free&&page.layout==='course'&&page.course?.kind==='pivot'&&
             <PivotFields key={page.id+JSON.stringify(page.pivot)} page={page} update={update} fail={fail}/>}
           {!free&&page.layout==='course'&&page.course?.kind==='chart'&&
-            <ChartFields key={page.id+JSON.stringify(page.chart)} page={page} update={update} fail={fail}/>}
+            <ChartFields system={!!draft.design?.visual?.system} items={audit.items} key={page.id+JSON.stringify(page.chart)} page={page} update={update} fail={fail}/>}
           <AnimationPanel key={page.id} page={page} items={audit.items} update={update} playing={!!playback&&!playback.done}
             manual={!!playback?.manual&&!playback.done}
             step={()=>playback?.manual&&!playback.done?advance.current?.():setPlayback({animations:page.animations??[],token:Date.now(),done:false,manual:advance})}

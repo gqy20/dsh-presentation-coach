@@ -43,6 +43,7 @@ export function roleOf(item:Element){
 }
 export function token(item:Element,role:string):keyof Colors{
   if(role==='background')return 'background'
+  if(role==='contourHighlight')return 'highlight'
   if(/^(bar|flow|edge|message|link|arrow|from|time|action|condition|accent|step|index|number)(-|$)/i.test(role))return 'accent'
   if(/^(summary|to|highlight|eyebrow|result|conclusion)(-|$)/i.test(role)&&item.kind==='text')return 'highlight'
   if(item.kind==='rect'){

@@ -47,7 +47,7 @@ export function Preview({deck,index,sheet,playable,play,onPlayEnd}:{deck:Deck;in
   const canvas=sheetNow&&<Canvas sheet={sheetNow} title={page?.title??''} index={index}/>
   useLayoutEffect(()=>{
     const token=play?.token
-    if(!play?.animations.length||token===undefined)return
+    if(!play?.animations.length||token===undefined||!sheetNow)return
     const svg=root.current?.querySelector('svg.draft-canvas') as SVGSVGElement|null
     if(!svg){onPlayEnd?.();return}
     const run=runPreviewAnimations(svg,play.animations,!!play.manual,play.onVisible,play.resume)
@@ -55,7 +55,7 @@ export function Preview({deck,index,sheet,playable,play,onPlayEnd}:{deck:Deck;in
     let live=true
     run.finished.then(()=>{if(live)onPlayEnd?.()})
     return ()=>{live=false;if(play.manual)play.manual.current=null;run.cancel()}
-  },[play?.token,index,deck,sheetNow?.mathPending])
+  },[play?.token,index,deck,sheetNow])
   if(!page)return <PreviewPending index={index} error="页面不存在" retry={()=>{}}/>
   if(!sheetNow)return <div ref={root}><PreviewPending index={index} error={rendered.key===renderKey?rendered.error:undefined} retry={()=>{previewCache.get(deck)?.delete(index);setAttempt(value=>value+1)}}/></div>
   const data=playable&&page?.clip&&deck.assets?.[page.clip]?.data
@@ -84,7 +84,7 @@ const Canvas=memo(function Canvas({sheet,title,index}:{sheet:Sheet;title:string;
 export function Drawing({items}:{items:Item[]}){
   const prefix=useId()
   return <>{drawables(items).map((n,i)=>{
-      const id=n.id?{'data-coach-id':n.id,'data-series':n.seriesIndex,'data-category':n.categoryIndex}:{}
+      const id=n.id?{'data-coach-id':n.id,'data-focus':n.role==='chartFocus'?1:0,'data-series':n.seriesIndex,'data-category':n.categoryIndex}:{}
       if(n.kind==='image'&&n.crop)return <svg key={i} {...id} x={n.x} y={n.y} width={n.w} height={n.h} overflow="hidden">
         <image x={-n.crop.x*n.w/n.crop.size} y={-n.crop.y*n.h/n.crop.sizeY} width={n.w/n.crop.size} height={n.h/n.crop.sizeY} href={n.data}/>
       </svg>

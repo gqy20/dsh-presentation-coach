@@ -1,6 +1,6 @@
 import {CoachError} from '../issues'
 
-export const chartTypes={bar:'条形图',column:'柱状图',line:'折线图',pie:'饼图',donut:'环形图',stacked:'堆积条形'} as const
+export const chartTypes={bar:'条形图',column:'柱状图',line:'折线图',pie:'饼图',donut:'环形图',stacked:'堆积条形',auto:'按数据与标题选择',combo:'柱线组合',difference:'差值带',dumbbell:'哑铃图',slope:'坡度图',scatter:'散点图',bubble:'气泡图',error:'误差线',confidence:'置信区间',waterfall:'瀑布图'} as const
 export type ChartType=keyof typeof chartTypes
 export const chartSorts={none:'原序',desc:'降序',asc:'升序'} as const
 export type ChartSort=keyof typeof chartSorts
@@ -8,13 +8,16 @@ export const chartLabelPos={outEnd:'条尾',inEnd:'条内',ctr:'居中',none:'�
 export type ChartLabelPos=keyof typeof chartLabelPos
 export const chartFormats={general:'原始',comma:'千分位',percent:'百分比',scientific:'科学计数'} as const
 export type ChartFormat=keyof typeof chartFormats
-export type ChartOptions={type?:ChartType;sort?:ChartSort;colors?:string[];labelPos?:ChartLabelPos;format?:ChartFormat;digits?:number;gap?:number;grid?:boolean}
+export const intents={trend:'时间趋势',gap:'两组差距',paired:'前后对比',rank:'排名变化',relation:'变量关系',contribution:'增减贡献',uncertainty:'不确定性',compare:'数值比较',combo:'柱线对照'} as const
+export const highlights={peak:'最大值',gap:'最大差距',change:'最大相邻变化',last:'最后一项',none:'无'} as const
+export type StoryOptions={intent?:keyof typeof intents;highlight?:keyof typeof highlights|number;interval?:[number,number];reference?:number;unit?:string}
+export type ChartOptions=StoryOptions&{type?:ChartType;sort?:ChartSort;colors?:string[];labelPos?:ChartLabelPos;format?:ChartFormat;digits?:number;gap?:number;grid?:boolean}
 
 export function checkChart(input:unknown):ChartOptions{
   if(!input||typeof input!=='object'||Array.isArray(input))throw new CoachError('INVALID_CHART','图表参数须为对象',{field:'chart'})
   const c=input as Record<string,unknown>
-  if(Object.keys(c).some(k=>!['type','sort','colors','labelPos','format','digits','gap','grid'].includes(k)))
-    throw new CoachError('INVALID_CHART','图表参数只接受 type、sort、colors、labelPos、format、digits、gap、grid',{field:'chart'})
+  if(Object.keys(c).some(k=>!['type','sort','colors','labelPos','format','digits','gap','grid','intent','highlight','reference','interval','unit'].includes(k)))
+    throw new CoachError('INVALID_CHART','图表含未知参数，见 help chart',{field:'chart'})
   if(c.type!==undefined&&(typeof c.type!=='string'||!Object.hasOwn(chartTypes,c.type)))throw new CoachError('INVALID_CHART','图表类型可选 '+Object.keys(chartTypes).join('、'),{field:'chart'})
   if(c.sort!==undefined&&(typeof c.sort!=='string'||!Object.hasOwn(chartSorts,c.sort)))throw new CoachError('INVALID_CHART','排序可选 '+Object.keys(chartSorts).join('、'),{field:'chart'})
   if(c.colors!==undefined&&(!Array.isArray(c.colors)||c.colors.length>8||c.colors.some(v=>typeof v!=='string'||!/^[a-f\d]{6}$/i.test(v))))throw new CoachError('INVALID_CHART','colors 须为最多 8 个六位十六进制颜色',{field:'chart'})
@@ -23,7 +26,15 @@ export function checkChart(input:unknown):ChartOptions{
   if(c.digits!==undefined&&(typeof c.digits!=='number'||!Number.isInteger(c.digits)||c.digits<0||c.digits>10))throw new CoachError('INVALID_CHART','小数位须为 0–10 的整数',{field:'chart'})
   if(c.gap!==undefined&&(typeof c.gap!=='number'||!Number.isInteger(c.gap)||c.gap<0||c.gap>200))throw new CoachError('INVALID_CHART','gap 须为 0–200 的整数',{field:'chart'})
   if(c.grid!==undefined&&typeof c.grid!=='boolean')throw new CoachError('INVALID_CHART','grid 须为布尔值',{field:'chart'})
-  return {...(c.digits!==undefined?{digits:c.digits as number}:{}),...(c.type!==undefined?{type:c.type as ChartType}:{}),...(c.sort!==undefined?{sort:c.sort as ChartSort}:{}),
+  const index=(v:unknown)=>typeof v==='number'&&Number.isInteger(v)&&v>=1&&v<=20
+  const invalid=(message:string)=>{throw new CoachError('INVALID_CHART',message,{field:'chart'})}
+  if(c.intent!==undefined&&(typeof c.intent!=='string'||!Object.hasOwn(intents,c.intent)))invalid('未知图表意图')
+  if(c.highlight!==undefined&&!index(c.highlight)&&(typeof c.highlight!=='string'||!Object.hasOwn(highlights,c.highlight)))invalid('高亮用 peak、gap、change、last、none 或从 1 开始的行号')
+  if(c.reference!==undefined&&(typeof c.reference!=='number'||!Number.isFinite(c.reference)||Math.abs(c.reference)>1e100))invalid('参考值须为有限数值')
+  if(c.interval!==undefined&&(!Array.isArray(c.interval)||c.interval.length!==2||!c.interval.every(index)||c.interval[0]>=c.interval[1]))invalid('区间须为递增的两个行号')
+  if(c.unit!==undefined&&(typeof c.unit!=='string'||c.unit.length>12||/[\x00-\x1f]/.test(c.unit)))invalid('单位最多 12 字')
+  const extra=Object.fromEntries(['intent','highlight','reference','interval','unit'].filter(k=>c[k]!==undefined).map(k=>[k,c[k]]))
+  return {...extra,...(c.digits!==undefined?{digits:c.digits as number}:{}),...(c.type!==undefined?{type:c.type as ChartType}:{}),...(c.sort!==undefined?{sort:c.sort as ChartSort}:{}),
     ...(c.colors!==undefined?{colors:c.colors as string[]}:{}),...(c.labelPos!==undefined?{labelPos:c.labelPos as ChartLabelPos}:{}),
     ...(c.format!==undefined?{format:c.format as ChartFormat}:{}),...(c.gap!==undefined?{gap:c.gap}:{}),...(c.grid!==undefined?{grid:c.grid}:{})}
 }
@@ -95,7 +106,7 @@ export function chartStyle(node:ChartNode){
   const colors=pie?node.labels.map((_,i)=>palette[i%palette.length]):node.series.map(s=>s.color)
   const inside=type==='donut'||pos==='ctr'||pos==='inEnd'
   const peak=type==='stacked'?Math.max(...node.labels.map((_,i)=>node.series.reduce((sum,s)=>sum+s.values[i],0))):Math.max(...node.series.flatMap(s=>s.values))
-  const unit=10**Math.max(-307,Math.floor(Math.log10((peak||1)/5)))
+  const unit=10**Math.max(-307,Math.floor(Math.log10((Math.abs(peak)||1)/5)))
   const step=([1,2,2.5,5,10].find(n=>n*unit*5>=peak)??10)*unit
   // Leave room for extrema labels above columns and to the right of bars.
   const headroom=pos==='outEnd'?1.12:1

@@ -1,3 +1,4 @@
+import {systemFor} from './systems'
 import type {Design} from './design'
 
 // Coordinates refer to the editable 1280 × 720 canvas, in CSS pixels.
@@ -42,7 +43,8 @@ export function checkConsistency(value:unknown):void{
 
 export function consistencySpec(design?:Design):ConsistencySpec{
   const visual=design?.visual
-  return {...defaults,margin:visual?.composition?.margin??defaults.margin,
-    titleFont:visual?.typography?.display??defaults.titleFont,
+  const s=systemFor(visual)
+  return {...defaults,margin:visual?.composition?.margin??s?.margin??defaults.margin,
+    titleFont:visual?.typography?.display??s?.display??defaults.titleFont,
     summaryFont:visual?.typography?.body??defaults.summaryFont,...design?.consistency}
 }

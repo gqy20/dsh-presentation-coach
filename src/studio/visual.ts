@@ -1,3 +1,4 @@
+import {systems,type SystemId} from './systems'
 import type {Design} from './design'
 import {checkPaint,type Paint} from './semantic'
 
@@ -5,6 +6,7 @@ const roles=['cover','comparison','architecture','content','chart'] as const
 type Role=typeof roles[number]
 type Values<K extends string>=Partial<Record<K,string>>
 export type Visual={
+  system?:SystemId
   paint?:Paint
   style?:string;audience?:string;preferences?:string
   palette?:Values<'background'|'text'|'secondary'|'accent'|'highlight'>
@@ -21,8 +23,9 @@ function text(value:unknown,max:number){
   return typeof value==='string'&&!!value.trim()&&value.length<=max&&!/[\x00-\x1f]/.test(value)
 }
 export function checkVisual(value:Visual){
-  const valid=fields(value,['style','audience','preferences','palette','typography','composition','references','roles','paint'],(item,key)=>{
+  const valid=fields(value,['system','style','audience','preferences','palette','typography','composition','references','roles','paint'],(item,key)=>{
     switch(key){
+      case 'system':return typeof item==='string'&&Object.hasOwn(systems,item)
       case 'paint':return checkPaint(item as Paint)
       case 'palette':return fields(item,['background','text','secondary','accent','highlight'],v=>typeof v==='string'&&/^[\da-f]{6}$/i.test(v))
       case 'typography':return fields(item,['display','body','code'],v=>typeof v==='string'&&/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,63}$/u.test(v))

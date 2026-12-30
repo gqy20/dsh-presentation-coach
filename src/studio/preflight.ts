@@ -53,7 +53,10 @@ export function preflight(deck:Deck,sheets:Sheet[],format:'pptx'|'pdf'|'both',pr
     let motion=false
     for(const item of sheet.items){
       if(item.kind==='text')line(item.value,item.font,item.runs)
-      if(item.kind==='chart')font(item.font)
+      if(item.kind==='chart'){
+        font(item.font)
+        if(item.story&&format!=='pdf')add('suggestion','分析图表的标注与坐标文字是独立对象。在 PowerPoint 里改数据后请复核，或在制作页改表格后重新导出。')
+      }
       if(item.kind==='image'&&item.data.startsWith('data:image/gif'))motion=true
       if(item.kind==='table')for(const row of item.cells)for(const cell of row)
         cell.lines.forEach((text,j)=>line(text,item.font,cell.runs?.[j]))

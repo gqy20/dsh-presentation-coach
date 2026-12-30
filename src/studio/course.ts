@@ -13,7 +13,7 @@ export const paperKinds={
 export const courseKinds={
   ...paperKinds,
   cover:'课程封面',agenda:'课程大纲',divider:'章节过渡',columns:'并列图文',flow:'步骤流程',
-  cycle:'循环流程',branch:'判断分支',summary:'架构概览',chart:'条形图',table:'表格',pivot:'数据透视表',code:'代码示例',
+  cycle:'循环流程',branch:'判断分支',summary:'架构概览',chart:'图表',table:'表格',pivot:'数据透视表',code:'代码示例',
   plate:'图文展示',context:'记录对照',closing:'讨论',poster:'整页海报',text:'分组正文'
 }
 const roles=['logo','background','title','icon','figure','inset'] as const

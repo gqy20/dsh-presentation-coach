@@ -1,3 +1,5 @@
+import {chartDrawing} from './chart-drawing'
+import type {Chart} from './chart-story'
 import {chartFrame,barLabels} from './chart-labels'
 import {routePath} from './route'
 import PptxGenJS from 'pptxgenjs'
@@ -10,6 +12,15 @@ import { typography } from './geometry'
 import {styleCharts} from './chart-xml'
 import {chartStyle} from './chart-options'
 import { enhanceSlide } from './slide-xml'
+
+function chartLayers(n:Chart){
+  const {under,over,plot,nativeBand}=chartDrawing(n)
+  const base=under.filter(item=>!nativeBand||item.kind!=='rect'||!item.solid)
+  const pieces=[...base,...over.filter(item=>item.role!=='nativeValue')].map((row,k)=>({...row,id:n.id+'-key-'+k}))
+  const w=plot.w/.96,h=plot.h/.96
+  const items=[...pieces.slice(0,base.length),{...n,w,h,x:plot.x-.02*w,y:plot.y-.02*h},...pieces.slice(base.length)]
+  return {items,pieces}
+}
 
 async function embedVectors(zip:JSZip,sheets:Sheet[]){
   const files=new Map<string,string>()
@@ -61,6 +72,7 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
     if(page.hidden)slide.hidden=true
     const items=sheets[i].items.flatMap((item):Sheet['items']=>{
       if(item.kind!=='chart')return [item]
+      if(item.story)return chartLayers(item).items
       const {chart,key}=chartFrame(item)
       return [chart,...key.map((row,k)=>({...row,id:item.id+'-key-'+k}))]
     })
@@ -103,6 +115,10 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
           slide.addImage({...box,objectName,w,h,data:node.data,sizing:{type:'crop',x:x*w,y:y*h,w:box.w,h:box.h}})
         }else slide.addImage({...box,objectName,data:node.data})
       }else if(node.kind==='chart'){
+        if(node.story){
+          slide.addChart(pptx.ChartType.line,node.series.map(s=>({name:s.name,labels:[...node.labels],values:[...s.values]})),{...box,objectName})
+          continue
+        }
         const fontFace=node.font??typography.font
         const chartType=node.chartType??'bar'
         const isBar=chartType==='bar'||chartType==='stacked',isColumn=chartType==='column',isLine=chartType==='line',isPie=chartType==='pie'||chartType==='donut'
@@ -112,16 +128,16 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
         const bars=isBar||isColumn?barLabels(node,gap,max):undefined
         const axis={valAxisMinVal:0,valAxisMaxVal:max,valAxisMajorUnit:step,valAxisLabelFormatCode:axisFormat,valAxisLabelFontFace:fontFace}
         const gridStyle=node.grid?{style:'solid' as const,color:'D9D9D9',size:.5}:{style:'none' as const}
-        const base={...box,objectName,chartColors:colors,showTitle:!!node.name,title:node.name,titleFontFace:fontFace,titleFontSize:16,titleColor:typography.ink,
+        const base={...box,objectName,...(node.ink&&{legendColor:node.ink,valAxisLabelColor:node.ink}),chartColors:colors,showTitle:!!node.name,title:node.name,titleFontFace:fontFace,titleFontSize:16,titleColor:node.ink??typography.ink,
           showLegend:node.series.length>1,legendPos:'b' as const,legendFontSize:12,legendFontFace:fontFace,
-          dataLabelFontFace:fontFace,dataLabelFontSize:bars?.size===14?10.5:isPie&&node.labels.length>=5?11:16,dataLabelColor:typography.ink,dataLabelFormatCode:formatCode,showValue:showLabels&&!isPie,showPercent:isPie&&showLabels,showLabel:isPie&&showLabels}
+          dataLabelFontFace:fontFace,dataLabelFontSize:bars?.size===14?10.5:isPie&&node.labels.length>=5?11:16,dataLabelColor:node.ink??typography.ink,dataLabelFormatCode:formatCode,showValue:showLabels&&!isPie,showPercent:isPie&&showLabels,showLabel:isPie&&showLabels}
         if(isBar||isColumn){
           slide.addChart(pptxType,data,{...base,...axis,barDir:isBar?'bar':'col',barGrouping:chartType==='stacked'?'stacked':'clustered',barGapWidthPct:gap,
-            catAxisLabelFontFace:fontFace,catAxisLabelFontSize:14,catAxisLabelColor:typography.ink,catAxisLineShow:false,catGridLine:{style:'none'},
+            catAxisLabelFontFace:fontFace,catAxisLabelFontSize:14,catAxisLabelColor:node.ink??typography.ink,catAxisLineShow:false,catGridLine:{style:'none'},
             valAxisHidden:!node.grid,valAxisLineShow:false,valGridLine:gridStyle,dataLabelPosition:pos==='inEnd'?'inEnd':'ctr'})
         }else if(isLine){
           slide.addChart(pptxType,data,{...base,...axis,lineSize:2,lineSmooth:false,lineDataSymbol:'circle',lineDataSymbolSize:6,
-            catAxisLabelFontFace:fontFace,catAxisLabelFontSize:14,catAxisLabelColor:typography.ink,catAxisLineShow:false,catGridLine:{style:'none'},
+            catAxisLabelFontFace:fontFace,catAxisLabelFontSize:14,catAxisLabelColor:node.ink??typography.ink,catAxisLineShow:false,catGridLine:{style:'none'},
             valAxisHidden:!node.grid,valAxisLineShow:false,valGridLine:gridStyle,dataLabelPosition:'t'})
         }else{
           slide.addChart(pptxType,data,{...base,...(chartType==='donut'?{holeSize:55}:{}),firstSliceAng:0,dataLabelPosition:'outEnd'})
@@ -213,7 +229,7 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
     if(page.link&&!validLink(page.link))throw Error('请使用有效的 HTTP 或 HTTPS 链接')
     zip.file(path,enhanceSlide(await zip.file(path)!.async('string'),{title:page.title,link:page.link,gradients:gradients[i],routes:routes[i],
       charts:new Map(sheets[i].items.flatMap(n=>n.kind==='chart'&&n.id?[[n.id,{series:n.series.length,category:n.labels.length,
-        reverse:n.chartType==='bar'||n.chartType==='stacked',keyRows:chartFrame(n).key.map(row=>row.categoryIndex!)}] as const]:[])),
+        reverse:n.chartType==='bar'||n.chartType==='stacked',keyRows:n.story?[]:chartFrame(n).key.map(row=>row.categoryIndex!),pieces:n.story?chartLayers(n).pieces:undefined}] as const]:[])),
       transition:page.effect&&page.effect!=='appear'?page.effect:undefined,animations:page.animations,legacyAppear:page.effect==='appear'}))
     if(page.link){
       const relPath='ppt/slides/_rels/slide'+(i+1)+'.xml.rels'
@@ -234,6 +250,11 @@ export async function renderPptx(deck:Deck,prepared?:Sheet[],includeNotes=true) 
     zip.file(path,academic?xml.replaceAll('<a:ea typeface="'+western+'"','<a:ea typeface="'+east+'"'):
       xml.replaceAll('<a:ea typeface="'+typography.latin+'"','<a:ea typeface="'+typography.sans+'"'))
   }
+  // PptxGenJS may declare a master for every slide while emitting only one.
+  const types='[Content_Types].xml'
+  const source=await zip.file(types)!.async('string')
+  zip.file(types,source.replace(/<Override\b[^>]*PartName="\/(ppt\/slideMasters\/slideMaster\d+\.xml)"[^>]*\/>/g,
+    (entry,file)=>zip.file(file)?entry:''))
   return zip.generateAsync({type:'arraybuffer',compression:'DEFLATE'})
 }
 
@@ -255,10 +276,10 @@ export type Job={deck:Deck;sheets:Sheet[];previous?:Blob;changed?:number[];pdf:b
 export async function compile(job:Job){
   const {deck,sheets,previous,changed}=job
   let buffer:ArrayBuffer
-  if(previous&&changed?.length){
+  if(previous&&changed?.length&&!changed.some(i=>sheets[i].items.some(n=>n.kind==='chart'))){
     // Preserve page numbers and relationship ids. Only media-stable edits qualify.
     const subset=sheets.map((sheet,i)=>changed.includes(i)?sheet:{adjustments:sheet.adjustments,items:[],findings:[],warnings:[],errors:[],problems:new Map()})
-    const partial={...deck,pages:deck.pages.map((p,i)=>changed.includes(i)?p:{...p,link:undefined,effect:undefined,notes:''})}
+    const partial={...deck,pages:deck.pages.map((p,i)=>changed.includes(i)?p:{...p,link:undefined,effect:undefined,animations:undefined,notes:''})}
     const delta=await JSZip.loadAsync(await renderPptx(partial,subset))
     const base=await JSZip.loadAsync(await previous.arrayBuffer())
     for(const i of changed){

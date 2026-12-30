@@ -1,3 +1,4 @@
+import {hasFocus} from './story-motion'
 import type {Element} from './geometry'
 import {CoachError} from '../issues'
 
@@ -8,7 +9,7 @@ export type AnimationTrigger=keyof typeof animationTriggers
 export const animationDirections={left:'从左',right:'从右',top:'从上',bottom:'从下'} as const
 export type AnimationDirection=keyof typeof animationDirections
 // target is a composed element id (text-…, image-…, chart-…, table-…, rect-…, vector-…).
-export type Animation={target:string;effect:AnimationEffect;trigger?:AnimationTrigger;direction?:AnimationDirection;duration?:number;delay?:number;repeat?:number;build?:'one'|'series'|'category'}
+export type Animation={target:string;effect:AnimationEffect;trigger?:AnimationTrigger;direction?:AnimationDirection;duration?:number;delay?:number;repeat?:number;build?:'one'|'series'|'category'|'focus'}
 
 export const directional=(effect:AnimationEffect)=>['fly','wipe','flyOut','wipeOut'].includes(effect)
 
@@ -22,6 +23,7 @@ export function compatibleEffect(list:Animation[],index:number,effect:AnimationE
 export function pageTimeline(list:Animation[],items:Element[]){
   return timeline(list,a=>{
     const item=items.find(i=>i.id===a.target)
+    if(a.build==='focus')return item?.kind==='chart'&&hasFocus(item)?2:1
     return item?.kind==='chart'?(a.build==='series'?item.series.length:item.labels.length):1
   })
 }
@@ -59,7 +61,7 @@ export function checkAnimations(input:unknown):Animation[]{
     if(a.duration!==undefined&&(typeof a.duration!=='number'||!Number.isFinite(a.duration)||a.duration<.25||a.duration>3))throw new CoachError('INVALID_ANIMATION','时长须为 0.25–3 秒',{field})
     if(a.delay!==undefined&&(typeof a.delay!=='number'||!Number.isFinite(a.delay)||a.delay<0||a.delay>30))throw new CoachError('INVALID_ANIMATION','延迟须为 0–30 秒',{field})
     if(a.repeat!==undefined&&(typeof a.repeat!=='number'||!Number.isInteger(a.repeat)||a.repeat<1||a.repeat>20))throw new CoachError('INVALID_ANIMATION','重复次数须为 1–20',{field})
-    if(a.build!==undefined&&!['one','series','category'].includes(a.build as string))throw new CoachError('INVALID_ANIMATION','build 可选 one、series、category',{field})
+    if(a.build!==undefined&&!['one','series','category','focus'].includes(a.build as string))throw new CoachError('INVALID_ANIMATION','build 可选 one、series、category、focus',{field})
     const stage=phase(effect)
     if((seen.get(a.target)??-1)>=stage&&!(stage===1&&seen.get(a.target)===1))throw new CoachError('INVALID_ANIMATION','同一元素请按入场、强调、退出排列，可连续添加多个强调效果',{field})
     if(a.build&&a.build!=='one'&&(stage!==0||!a.target.startsWith('chart-')))throw new CoachError('INVALID_ANIMATION','只有图表入场可按系列或类别播放',{field})
@@ -67,6 +69,6 @@ export function checkAnimations(input:unknown):Animation[]{
     // PowerPoint's main sequence must start with a click effect.
     const trigger=index===0?'click':(a.trigger as AnimationTrigger|undefined)??'click'
     return {target:a.target,effect,trigger,...(a.delay!==undefined&&{delay:a.delay}),...(a.repeat!==undefined&&{repeat:a.repeat}),...(a.direction!==undefined?{direction:a.direction as AnimationDirection}:{}),
-      ...(a.duration!==undefined?{duration:a.duration}:{}),...(a.build!==undefined?{build:a.build as 'one'|'series'|'category'}:{})}
+      ...(a.duration!==undefined?{duration:a.duration}:{}),...(a.build!==undefined?{build:a.build as 'one'|'series'|'category'|'focus'}:{})}
   })
 }

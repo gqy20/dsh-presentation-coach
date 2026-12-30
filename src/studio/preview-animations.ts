@@ -56,7 +56,7 @@ export function runPreviewAnimations(svg:Element,list:Animation[],manual=false,o
   let index=Math.min(resume?.from??0,batches.length)
   function report(playing:boolean){
     const upcoming=steps.find(s=>s.group===index+1)
-    const next=upcoming?animationEffects[upcoming.effect]+(upcoming.part===undefined?'':' · 第 '+(upcoming.part+1)+' 组'):''
+    const next=upcoming?upcoming.build==='focus'?(upcoming.part===1?'揭晓标注':'展示图表'):animationEffects[upcoming.effect]+(upcoming.part===undefined?'':' · 第 '+(upcoming.part+1)+' 组'):''
     resume?.report({current:index,total:batches.length,next,playing})
   }
   for(let i=0;i<index;i++)for(const effect of batches[i])effect.finish()
@@ -90,7 +90,11 @@ function apply(svg:Element,a:Animation&{part?:number},delay:number):Running[]{
   const nodes=Array.from(svg.querySelectorAll('[data-coach-id="'+a.target+'"]')) as SVGElement[]
   if(!nodes.length)return []
   const duration=Math.round((a.duration??.5)*1000),dir=a.direction??'left'
-  return nodes.flatMap(node=>{
+  // A focus entrance sweeps across the plot once, not once per line segment.
+  const sweep=a.build==='focus'&&a.part===0&&a.effect==='wipe'&&dir==='left'
+  const boxes=sweep?nodes.map(node=>node.getBoundingClientRect()):[]
+  const left=Math.min(...boxes.map(box=>box.left)),right=Math.max(...boxes.map(box=>box.right))
+  return nodes.flatMap((node,k)=>{
     if(a.part!==undefined){
       const index=node.getAttribute('data-'+a.build)
       if(index===null&&a.build==='category'&&node.tagName==='path'&&node.hasAttribute('data-series')){
@@ -105,6 +109,13 @@ function apply(svg:Element,a:Animation&{part?:number},delay:number):Running[]{
           {duration,delay,iterations:a.repeat??1,fill:a.part===1?'both':'forwards'})]
       }
       if(Number(index)!==a.part)return []
+    }
+    if(sweep&&right>left){
+      const box=boxes[k],offset=(box.left-left)/(right-left)
+      const span=Math.min(1-offset,Math.max(.06,box.width/(right-left)))
+      node.style.transformBox='fill-box'
+      return [node.animate([{clipPath:'inset(0 100% 0 0)',opacity:0},{clipPath:'inset(0)',opacity:1}],
+        {duration:duration*span,delay:delay+duration*offset,fill:'both',easing:'ease-out'})]
     }
     node.style.transformBox='fill-box'
     node.style.transformOrigin='center'

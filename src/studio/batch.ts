@@ -1,3 +1,6 @@
+import {creationReview} from './brief'
+import {systemFor} from './systems'
+import {storyMotion} from './story-motion'
 import {prune} from './project-files'
 import {updateSection,preserveSections} from './sections'
 import {validateStyle,applyStyle,type Restyle,type Transform} from './style-batch'
@@ -65,6 +68,7 @@ function settings(input:Settings){
 const editable=[...styleKeys,'animations','paragraphGap','layout','title','body','notes','seconds']
 const newFields=[...editable,'source','clip','section','sectionName','picture','course','canvas']
 function newPage({image,svg,variant,images,canvas,layout:layoutName,...fieldsIn}:CreationPage,index:number,design?:Deck['design']){
+  if(!variant&&!fieldsIn.course&&fieldsIn.chart&&(!layoutName||layoutName==='course'))variant='chart'
   const input:NewPage={...fieldsIn,...(layoutName!==undefined&&{layout:layoutName as Page['layout']})}
   if(canvas!==undefined)input.canvas=canvasOf(canvas,design?.visual?.palette,design)
   const shorthand=layoutName&&layoutName!=='cover'&&Object.hasOwn(courseKinds,layoutName)?layoutName as Course['kind']:undefined
@@ -119,11 +123,20 @@ export function createDeck(input:Creation){
   const preset=template===undefined?undefined:templateSettings(templateById(template),deck.design)
   const options=settings(input)
   if(preset)options.design={...preset.design,...options.design,...(options.design?.scale&&{scale:{...preset.design.scale,...options.design.scale}}),...(options.design?.defense&&{defense:{...preset.design.defense,...options.design.defense}})}
-  return parseBackup(JSON.stringify({footer:'page',...deck,...preset,...options,assets:input.assets}))
+  const result=parseBackup(JSON.stringify({footer:'page',...deck,...preset,...options,assets:input.assets}))
+  const system=systemFor(input.design?.visual)
+  if(system&&input.pages){
+    result.pages=result.pages.map((page,i)=>{
+      if(Object.hasOwn(input.pages![i],'animations')||page.course?.kind!=='chart'&&!page.canvas?.diagram)return page
+      const sheet=layout(result,i)
+      return sheet.errors.length?page:storyMotion(page,sheet.items,system.seconds)
+    })
+  }
+  return result
 }
 export function creationReceipt(deck:Deck,state:'saved'|'pending'){
   return JSON.stringify({state,name:deck.name,total:deck.pages.length,notes:deck.pages.filter(page=>page.notes.trim()).length,
-    theme:deck.theme,layoutErrors:0,initialVersion:state==='saved',next:state==='saved'?'done':'wait_user'})
+    theme:deck.theme,layoutErrors:0,...(deck.design?.visual?.system&&{review:creationReview(deck),instruction:state==='saved'?'已保存，直接向用户汇报，结束本轮。不要再调用工具或查询项目。':'请等待用户确认，勿重复提交。'}),initialVersion:state==='saved',next:state==='saved'?'done':'wait_user'})
 }
 export function checkDeck(deck:Deck,indices?:number[]){
   const errors:Detail[]=[]

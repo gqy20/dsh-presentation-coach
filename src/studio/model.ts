@@ -85,7 +85,7 @@ export const project = (draft:Deck): Project => ({ id:uid(), revision:0, draft, 
 export const empty = ():Deck => ({name:'未命名汇报',theme:'jade',footer:'page',pages:[blank('','cover')]})
 export const duration = (s:number) => Math.floor(s/60)+' 分 '+String(s%60).padStart(2,'0')+' 秒'
 export const lines = (p:Page) => p.body.split(/\r?\n/).map(s=>s.trim()).filter(Boolean)
-export const noteSeconds = (p:Page) =>
+export const noteSeconds = (p:Pick<Page,'notes'>) =>
   Math.ceil((p.notes.match(/[\u3400-\u9fff]|[a-zA-Z]+|\d+(?:\.\d+)?/g)?.length??0)/3)
 
 

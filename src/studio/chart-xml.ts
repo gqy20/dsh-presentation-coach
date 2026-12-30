@@ -1,3 +1,4 @@
+import {writeStory} from './chart-native'
 import {chartFrame,barLabels,lineLabels,linePlot,radialLabels} from './chart-labels'
 import {DOMParser,XMLSerializer} from '@xmldom/xmldom'
 import JSZip from 'jszip'
@@ -24,6 +25,7 @@ export async function styleCharts(zip:JSZip,sheets:Sheet[]){
   const parts=zip.file(/^ppt\/charts\/chart\d+\.xml$/).sort((a,b)=>id(a.name)-id(b.name))
   if(parts.length!==nodes.length)throw Error('导出图表数量与排版不一致')
   for(const [i,source] of nodes.entries()){
+    if(source.story){await writeStory(zip,parts[i].name,source);continue}
     const {chart:node}=chartFrame(source)
     const {inside,show,colors,gap,pos,max}=chartStyle(node)
     const circular=node.chartType==='pie'||node.chartType==='donut'

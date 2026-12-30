@@ -1,4 +1,5 @@
 import {units,legendLayout,chartFrame,barLabels,lineLabels,linePlot,radialLabels} from './chart-labels'
+import {chartDrawing} from './chart-drawing'
 import theme from './theme.json'
 import type {ChartType,ChartSort,ChartLabelPos,ChartFormat} from './chart-options'
 import {chartStyle,labelInk} from './chart-options'
@@ -7,7 +8,7 @@ export type Element = {categoryIndex?:number;seriesIndex?:number;role?:string;re
   | {kind:'rect';stroke?:string;radius?:number;path?:import('./diagram').PathPoint[];solid?:boolean;shape?:'circle'|'diamond'|'square'|'dash';x:number;y:number;w:number;h:number;color:string;
      route?:import('./route').Route;gradient?:{to:string;fromOpacity:number;toOpacity:number};opacity?:number;arrow?:'left'|'right'|'both';vertical?:boolean}
   | {kind:'image';usage?:'resource'|'figure'|'logo'|'icon'|'background'|'title'|'inset'|'illustration';x:number;y:number;w:number;h:number;data:string;svg?:string;crop?:{x:number;y:number;size:number;sizeY:number}}
-  | {kind:'chart';font?:string;x:number;y:number;w:number;h:number;name:string;labels:string[];series:{name:string;values:number[];color:string}[];chartType?:ChartType;sort?:ChartSort;labelPos?:ChartLabelPos;format?:ChartFormat;digits?:number;gap?:number;grid?:boolean;colors?:string[]}
+  | {kind:'chart';ink?:string;story?:import('./chart-story').Story;font?:string;x:number;y:number;w:number;h:number;name:string;labels:string[];series:{name:string;values:number[];color:string}[];chartType?:ChartType;sort?:ChartSort;labelPos?:ChartLabelPos;format?:ChartFormat;digits?:number;gap?:number;grid?:boolean;colors?:string[]}
   | {kind:'table';paddingX?:number;font?:string;score?:number;three?:boolean;x:number;y:number;w:number;h:number;widths:number[];heights:number[];cells:Cell[][];line:string})
 export type Cell={lines:string[];runs?:(Run[]|undefined)[];size:number;bold:boolean;color:string;align?:'center'|'right'}
 export type Run={text:string;italic?:boolean;doi?:string;bold:boolean;font?:string;color?:string;size?:number;tracking?:number}
@@ -32,6 +33,11 @@ export function drawables(items:Element[]):Drawable[]{
   const result:Drawable[]=[]
   for(const node of items){
     if(node.kind==='chart'){
+      if(node.story){
+        const {under,marks,over}=chartDrawing(node)
+        result.push(...under,...marks,...over)
+        continue
+      }
       const {chart,key}=chartFrame(node)
       const start=result.length
       drawChart(chart,result)
@@ -67,14 +73,14 @@ function drawChart(node:Extract<Element,{kind:'chart'}>,result:Drawable[]){
   const {x,y,w,h,labels,series}=node
   const type=node.chartType??'bar',style=chartStyle(node)
   const {max,step,pos,show,colors,gap,inside}=style
-  const text=(value:string,cx:number,cy:number,width:number,size=18,color=typography.ink,bold=false)=>{
+  const text=(value:string,cx:number,cy:number,width:number,size=18,color=(node.ink??typography.ink),bold=false)=>{
     const fitted=Math.min(size,width/Math.max(units(value),1))
     result.push({kind:'text',id:node.id,x:cx-width/2,y:cy-fitted*.7,w:width,h:fitted*1.4,value,size:fitted,color,bold,align:'center'})
   }
   const rect=(left:number,top:number,width:number,height:number,color:string)=>{
     result.push({kind:'rect',id:node.id,x:left,y:top,w:width,h:height,color})
   }
-  if(node.name)text(node.name,x+w/2,y+16,w,21,typography.ink,true)
+  if(node.name)text(node.name,x+w/2,y+16,w,21,(node.ink??typography.ink),true)
   if(series.length>1){
     const {cols,slot,height}=legendLayout(node)
     series.forEach((s,i)=>{
@@ -107,7 +113,7 @@ function drawChart(node:Extract<Element,{kind:'chart'}>,result:Drawable[]){
           annotations.push({kind:'rect',id:node.id,categoryIndex:i,seriesIndex:0,color:'72818A',x:startX,y:startY,w:0,h:0,
             path:[{x:0,y:0},{x:px-sign*endGap-startX,y:py-startY}],solid:false})
         }
-        const ink=inside&&!external?labelInk(color):typography.ink
+        const ink=inside&&!external?labelInk(color):(node.ink??typography.ink)
         const width=inside&&!external?r-inner:140
         text(labels[i],px,py-10,width,17,ink)
         text(style.display(value/total),px,py+10,width,17,ink)
@@ -166,7 +172,7 @@ function drawChart(node:Extract<Element,{kind:'chart'}>,result:Drawable[]){
       const value=s.values[i],length=(horizontal?width:height)*value/max
       // PowerPoint lays out horizontal series bottom to top.
       const cross=center+((horizontal?count-1-j:j)-(count-1)/2)*thickness
-      const ink=inside?labelInk(s.color):typography.ink
+      const ink=inside?labelInk(s.color):(node.ink??typography.ink)
       const labelText=style.display(value)
       if(horizontal){
         const cy=stacked?center:cross

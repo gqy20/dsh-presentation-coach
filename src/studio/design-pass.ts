@@ -1,3 +1,5 @@
+import {storyMotion} from './story-motion'
+import {systemFor} from './systems'
 import type {Element} from './geometry'
 import type {Deck} from './model'
 import {layout} from './layout'
@@ -50,6 +52,30 @@ function soften(ink:string,bg:string,limit:number){
 }
 export function designPass(deck:Deck,index:number,operation:DesignOperation,focus?:string){
   const page=deck.pages[index],sheet=layout(deck,index),items=sheet.items
+  if(operation==='narrate')return storyMotion(page,items,systemFor(deck.design?.visual)?.seconds)
+  if(operation==='repair'){
+    // Re-layout each candidate. Keep improvements only when they do not add
+    // errors or new findings, and never touch source values or speaker notes.
+    let candidate=page,current=sheet
+    function attempt(next:typeof page){
+      if(next===candidate)return
+      const checked=layout({...deck,pages:deck.pages.map((p,i)=>i===index?next:p)},index)
+      if(checked.errors.length||checked.findings.length>=current.findings.length)return
+      if(checked.findings.some(f=>!current.findings.some(old=>old.code===f.code&&old.element===f.element)))return
+      candidate=next
+      current=checked
+    }
+    if(!current.findings.length)return page
+    attempt(designPass(deck,index,'polish'))
+    if(current.findings.some(f=>f.code==='CHART_PRECISION')&&candidate.chart?.digits!==undefined){
+      const {digits,...chart}=candidate.chart
+      attempt({...candidate,chart})
+    }
+    if(current.findings.some(f=>f.code==='CHART_LABEL_OVERLAP'||f.code==='CHART_TEXT_SMALL')){
+      attempt({...candidate,chart:{...candidate.chart,labelPos:'none'}})
+    }
+    return candidate
+  }
   const locked=new Set(page.canvas?.items.filter(n=>n.locked).map(canvasId))
   const legacy=new Set([...sheet.adjustments.aliases].filter(([alias])=>page.adjustments?.[alias]).map(([,id])=>id))
   const patches:ElementPatch[]=[]

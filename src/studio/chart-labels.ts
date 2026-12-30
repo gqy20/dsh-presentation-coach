@@ -56,9 +56,9 @@ export function chartFrame(source:Chart){
     let y=source.y+(h-used-spacing*(labels.length-1))/2
     const common={kind:'text' as const,id:source.id,h:lineH,size}
     lines.forEach((rows,i)=>{
-      key.push({...common,categoryIndex:i,x:x+4,y,w:38,value:String(i+1),bold:true,color:'356887',align:'right'})
+      key.push({...common,categoryIndex:i,x:x+4,y,w:38,value:String(i+1),bold:true,color:source.ink??'356887',align:'right'})
       for(const value of rows){
-        key.push({...common,categoryIndex:i,x:x+52,y,w:panel-54,value,bold:false,color:'192E33'})
+        key.push({...common,categoryIndex:i,x:x+52,y,w:panel-54,value,bold:false,color:source.ink??'192E33'})
         y+=lineH
       }
       y+=spacing

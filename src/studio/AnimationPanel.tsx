@@ -1,3 +1,5 @@
+import {supportsParts} from './chart-story'
+import {hasFocus} from './story-motion'
 import {useState,type PointerEvent} from 'react'
 import type {Animation,AnimationDirection,AnimationTrigger} from './animations'
 import {compatibleEffect,pageTimeline,phase,animationDirections,animationEffects,animationTriggers,directional} from './animations'
@@ -107,8 +109,9 @@ export function AnimationPanel({page,items,update,play,playing,step,manual}:Prop
           {chart?.kind==='chart'&&phase(a.effect)===0&&<label>图表
             <select aria-label={'第 '+(index+1)+' 个动画的图表播放方式'} value={a.build??'one'} onChange={e=>change(index,{build:e.target.value as Animation['build']})}>
               <option value="one">整图</option>
-              {chart.series.length>1&&<option value="series">按系列</option>}
-              <option value="category">按类别</option>
+              {hasFocus(chart)&&<option value="focus">先图表，后结论</option>}
+              {supportsParts(chart)&&chart.series.length>1&&<option value="series">按系列</option>}
+              {supportsParts(chart)&&<option value="category">按类别</option>}
             </select></label>}
       </div>
       <div className="draft-motion-times" onKeyDown={e=>{if(e.key==='Enter'&&e.target instanceof HTMLInputElement)e.target.blur()}}>

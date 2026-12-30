@@ -6,7 +6,7 @@ import type {RectElement} from './geometry'
 
 const NS={p:'http://schemas.openxmlformats.org/presentationml/2006/main',a:'http://schemas.openxmlformats.org/drawingml/2006/main',
   r:'http://schemas.openxmlformats.org/officeDocument/2006/relationships'}
-export type SlideEnhance={routes?:Set<string>;gradients?:Map<string,RectElement>;charts?:Map<string,{series:number;category:number;reverse:boolean;keyRows:number[]}>;title:string;link?:string;transition?:Transition;animations?:Animation[];legacyAppear?:boolean}
+export type SlideEnhance={routes?:Set<string>;gradients?:Map<string,RectElement>;charts?:Map<string,{series:number;category:number;reverse:boolean;keyRows:number[];pieces?:import('./geometry').Drawable[]}>;title:string;link?:string;transition?:Transition;animations?:Animation[];legacyAppear?:boolean}
 
 // Post-processes one slide with a real DOM: object ids are renumbered so animation targets
 // resolve reliably, and transition/timing are inserted in CT_Slide order (cSld, clrMapOvr,
@@ -103,13 +103,26 @@ export function enhanceSlide(xml:string,opts:SlideEnhance):string{
     const spid=nameToId.get('coach-'+a.target)
     if(!spid){missing.push(a.target);continue}
     const info=opts.charts?.get(a.target)
-    const build=info&&a.build&&a.build!=='one'&&phase(a.effect)===0?a.build:undefined
+    const build=info&&a.build&&a.build!=='focus'&&a.build!=='one'&&phase(a.effect)===0?a.build:undefined
     const steps=info&&build?info[build]:1
     for(let i=0;i<steps;i++){
       const part=build==='category'&&info?.reverse?steps-1-i:i
       const effect:ResolvedAnimation={spid,effect:a.effect,trigger:i?'click':a.trigger??'click',direction:a.direction,
         duration:a.duration??.5,delay:a.delay,repeat:a.repeat,isChart:a.target.startsWith('chart-'),build,part:build?part:undefined}
       resolved.push(effect)
+      if(info?.pieces&&phase(a.effect)!==1){
+        const focus=a.build==='focus'&&phase(a.effect)===0
+        let clicked=false
+        const pieces=info.pieces.map((piece,k)=>({piece,k,late:focus&&piece.role==='chartFocus'}))
+        for(const {piece,k,late} of pieces.sort((a,b)=>Number(a.late)-Number(b.late))){
+          const at=build==='category'?piece.categoryIndex:build==='series'?piece.seriesIndex:0
+          if((at??0)!==i)continue
+          const key=nameToId.get('coach-'+a.target+'-key-'+k)
+          if(!key)continue
+          resolved.push({spid:key,effect:phase(a.effect)===2?'fadeOut':'fade',duration:effect.duration,trigger:late&&!clicked?'click':'with',delay:a.delay})
+          if(late)clicked=true
+        }
+      }
       info?.keyRows.forEach((row,k)=>{
         if(build==='category'?row!==i:i!==0)return
         const key=nameToId.get('coach-'+a.target+'-key-'+k)

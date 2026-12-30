@@ -1,6 +1,8 @@
 import {pageTimeline,type Animation} from './animations'
 import {bounds} from './elements'
 import {barLabels,chartFrame,lineLabels,linePlot} from './chart-labels'
+import {chartDrawing} from './chart-drawing'
+import {storyStats} from './chart-story'
 import {chartStyle} from './chart-options'
 import {drawables,units} from './geometry'
 import type {Element} from './geometry'
@@ -42,7 +44,7 @@ export function inspectLayout(page:number,items:Element[],policy?:Scale){
         const zeros=values.filter(v=>v!==0&&style.display(v)===style.display(0)).length
         if(lost||zeros)add('CHART_PRECISION','不同数值显示相同或非零值显示为零，请增加小数位或改用科学计数',Math.max(lost,zeros),0)
       }
-      if(chart.labelPos!=='none'&&chart.chartType!=='pie'&&chart.chartType!=='donut'){
+      if(!node.story&&chart.labelPos!=='none'&&chart.chartType!=='pie'&&chart.chartType!=='donut'){
         const {max,gap}=style
         const plan=chart.chartType==='line'?lineLabels(chart,max,linePlot(chart)):barLabels(chart,gap,max).show
         const skipped=plan.flat().filter(p=>!p).length
@@ -138,7 +140,7 @@ export function elementReport(items:Element[],animations:Animation[],offset:numb
     id:item.id,kind:item.kind,role:item.role,...bounds(item),
     ...(item.kind==='text'&&{text:item.value.slice(0,160),size:item.size,font:item.font,align:item.align??'left',bold:!!item.bold}),
     ...((item.kind==='text'||item.kind==='rect')&&{color:item.color}),
-    ...(item.kind==='chart'&&{chartType:item.chartType,labels:item.labels,series:item.series,font:item.font}),
+    ...(item.kind==='chart'&&{chartType:item.chartType,labels:item.labels,series:item.series,font:item.font,...(item.story&&{insight:chartDrawing(item).summary,statistics:storyStats(item)})}),
     ...(item.kind==='table'&&{rows:item.cells.length,columns:item.widths.length})
   }))
   return {total:items.length,elements,nextOffset:offset+60<items.length?offset+60:undefined,

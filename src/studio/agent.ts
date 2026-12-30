@@ -14,6 +14,10 @@ import { Commands } from './commands'
 import {canRebase} from './studio-merge'
 import {consistencySpec} from './consistency-spec'
 import {categories} from './batch'
+import {designPass} from './design-pass'
+import {briefCreation,prepareCreation} from './brief'
+import {systems} from './systems'
+import {chartTypes,intents,highlights} from './chart-options'
 import {operationLabels} from './design-operations'
 import {choicePage,type DesignChoice} from './design-comparison'
 import {elementFields,diagramFrames,supports} from './element-contract'
@@ -182,7 +186,7 @@ export class SlideBridge {
   workspace?:WorkspaceFiles
   readonly commands=new Commands()
   projections?:unknown
-  private launchTurns=new Map<string,{expires:number;created:boolean;restored?:boolean;waiting?:Turn;library?:Map<string,{source:'projects'|'examples';item:string}>;agent:WeakRef<Agent & {status?:string}>}>()
+  private launchTurns=new Map<string,{explicitChart?:boolean;expires:number;created:boolean;restored?:boolean;waiting?:Turn;library?:Map<string,{source:'projects'|'examples';item:string}>;agent:WeakRef<Agent & {status?:string}>}>()
   private active=new Map<string,Focus>()
   private queue=new Map<string,QueuedFocus>()
   private turns=new Map<string,Turn>()
@@ -426,6 +430,7 @@ export class SlideBridge {
         consistency:{categories,actions:['audit','preview','batch'],elementAlign:elementFields.align.values,elementFont:supports('text','font')},
         preview:{pages:['all','changed','number[]'],columns:[1,8],commit:true,review:true,help:'preview'},
         audit:{story:true,rehearsal:true,viewing:{inches:120,meters:8,width:1920},help:'quality'},
+        charts:{types:Object.keys(chartTypes),intents:Object.keys(intents),highlights:Object.keys(highlights),build:'focus',help:'chart'},visualSystems:Object.keys(systems),
         batch:{restyle:true,restyleOperations:Object.keys(operationLabels),reference:['style','layout','both'],compare:[2,3],transform:true,sections:true,renumber:true},
         cloud:{scope:'all',payload:{action:['status','check','sync']},sync:'仅当前项目，需用户明确要求、直接保存授权和本轮读取'},
         elementStyles:{fields:elementFields,diagramFrames,unit:'px'},
@@ -486,7 +491,13 @@ export class SlideBridge {
           if(!this.workspace||!exec.agent)throw Error('宿主未提供会话工作区文件服务，请直接提交 Markdown 或 pages')
           creation=await fromWorkspace(this.workspace,exec.agent,exec.signal,input)
         }else{
-          const deck=createDeck(input)
+          const deck=createDeck(input?.brief!==undefined?briefCreation(input):prepareCreation(input,turn.explicitChart))
+          if(input?.brief!==undefined){
+            // Limit automatic repair to the new brief before the first save.
+            // The repair pass re-renders candidates and rejects regressions.
+            deck.pages=deck.pages.map((page,i)=>layout(deck,i).findings.some(f=>f.level!=='suggestion')
+              ?designPass(deck,i,'repair'):page)
+          }
           if(deck.pages.some(autoGraph))await arrangeGraphs(deck.pages)
           if([...imageLimits(deck).keys()].some(ref=>!deck.assets?.[ref]))throw Error('需要配图，请指定 directory 或提供内嵌 assets')
           checkDeck(deck)
@@ -908,10 +919,23 @@ export class SlideBridge {
       const saving=item?.saving??(item&&this.saving(id,agent,item))
       this.commands.revoke(id)
       this.answers.delete(id)
-      this.launchTurns.set(id,{expires:Date.now()+300000,created:false,agent:new WeakRef(agent)})
+      const last=user.at(-1)!
+      const direct=Array.isArray(last.content)?last.content.map(part=>{
+        const value=part as {type?:string;text?:unknown}
+        return value?.type==='text'&&typeof value.text==='string'?value.text:''
+      }).join(' '):''
+      const explicitChart=/折线图?|柱状图?|条形图?|line chart|column chart|bar chart/i.test(direct)
+      this.launchTurns.set(id,{expires:Date.now()+300000,created:false,agent:new WeakRef(agent),explicitChart})
       stamps.delete(agent)
       this.retire(id,'REF_SUPERSEDED')
       const live=this.active.get(id)
+      // Supply just the data-brief contract on a new, unlinked creation request.
+      // Never use material from a file, a tool, or a prior project to infer the task.
+      if(!item&&!saving&&!live&&!explicitChart&&/ppt|幻灯片|演示文稿/i.test(direct)&&/新建|生成|制作|做一|做个|create|make/i.test(direct)
+        &&/数据|图表|简报|研究汇报|chart|data brief/i.test(direct)){
+        return {...decision,messages:[...decision.messages,{role:'user',id:randomUUID(),source:{kind:'ppt-studio'},
+          content:[{type:'text',text:promptText.studio.help!.brief}]}]}
+      }
       if(item&&saving&&item.sender?.deref()===agent&&item.expires>Date.now()&&live&&live.expires>Date.now()&&
         live.grantId===item.grantId&&live.grantId===saving.grantId&&(!ctx.agents?.get||ctx.agents.get(id)===agent)){
         if(live.suspended||saving.result!=='saved'||live.target.revision===saving.target.revision){

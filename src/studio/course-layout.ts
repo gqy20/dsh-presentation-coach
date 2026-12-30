@@ -1,5 +1,8 @@
+import {briefEnds} from './brief-layout'
+import {systemFor,systems} from './systems'
+import {selectChart,storyError,storyTypes,supportsStory} from './chart-story'
 import {spanWidth} from './measure'
-import { blocks, richLines, tableNode, type Group } from './course-blocks'
+import { chartSource,blocks, richLines, tableNode, type Group } from './course-blocks'
 import { palettes, paperStyle, typography as style, units, type Element } from './geometry'
 import { box, drawCode, drawContext, drawCoverText, type Box, type Line } from './course-panels'
 import type { Deck, Page, Picture } from './model'
@@ -12,12 +15,16 @@ type Role=Course['images'][number]['role']
 export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],errors:string[],warnings:string[]){
   const {kind='text',images:original=[]}=page.course??{}
   const brand=deck.design?.brand
-  const images=brand&&kind!=='poster'?[...original.filter(i=>i.role!=='logo'&&i.role!=='background'),
+  const images:Course['images']=brand&&kind!=='poster'?[...original.filter(i=>i.role!=='logo'&&i.role!=='background'),
     ...(['logo','background'] as const).flatMap(role=>brand[role]?[{role,ref:brand[role],slot:undefined}]:[])]:original
-  const {groups,intro,table,alignments,keyword,conclusion,caption,code,hasCode,fenced}=blocks(page.body,kind==='context')
+  // Permit direct spreadsheet paste and unwrapped pipe rows on chart pages.
+  // Keep the original body verbatim for source round-trips and local edits.
+  const source=kind!=='chart'?page.body:chartSource(page.body)
+  const {groups,intro,table,alignments,keyword,conclusion,caption,code,hasCode,fenced}=blocks(source,kind==='context')
   const [accent,wash]=palettes[deck.theme]
   const paragraphGap=page.paragraphGap===undefined?undefined:page.paragraphGap/.75
-  const {ink,margin,top,bottom}=style
+  const system=systemFor(deck.design?.visual)
+  const {ink,top,bottom}=style,margin=system?.margin??style.margin
   const width=1280-2*margin
   const refs=(role:Role)=>images.filter(image=>image.role===role)
   const picture=(role:Role,index=0)=>{
@@ -90,6 +97,33 @@ export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],er
   if(kind==='poster'||kind==='plate'&&!pictures.length&&!all.length)errors.push('配图缺失 · 添加原稿图片')
   if(special)fit(picture('background'),box(0,0,1280,720),'background')
   fit(picture('logo'),kind==='cover'?box(1108,47,82,40):box(1110,24,86,40),'logo')
+  if(system&&deck.design?.visual?.style==='research-brief'&&(kind==='cover'||kind==='closing')&&!images.length&&!page.picture){
+    briefEnds(page,kind,system,items,errors)
+    return
+  }
+  if(system&&special&&!picture('background')&&pictures.length<=1){
+    const photo=picture('title')??pictures[0]
+    const x=margin,w=photo?628-margin:width
+    if(photo){
+      const crop=box(684,100,596-margin,500)
+      const frame=refs('title')[0]??refs('figure')[0]
+      const scale=Math.max(crop.w/photo.ratio,crop.h)*(frame?.zoom??100)/100
+      const size=crop.w/(scale*photo.ratio),sizeY=crop.h/scale
+      items.push({kind:'image',usage:'title',data:photo.data,...crop,crop:{x:(1-size)*(frame?.x??50)/100,y:(1-sizeY)*(frame?.y??50)/100,size,sizeY}})
+    }
+    const closing=kind==='closing'
+    const lead={...headline(page.title,system.title+(closing?9:23)),font:system.display}
+    const org=kind==='cover'&&brand?.organization&&!intro.includes(brand.organization)?[headline(brand.organization,21)]:[]
+    rect(box(x,100,66,5),system.palette.accent)
+    // Prefer a slightly smaller single line over isolating a unit or two glyphs.
+    const lines=[lead,...all,...(conclusion?[headline(conclusion.replace(/<br\s*\/?>/gi,' '),32)]:[]),...org]
+    stack(lines.map(line=>{
+      const size=line.size??style.body
+      const fit=Math.floor(w/(units(line.value)+.9))
+      return fit>=size*.75&&fit<size?{...line,size:fit}:line
+    }),box(x,130,w,462),false,23)
+    return
+  }
   if(kind==='cover'){
     fit(pictures.at(-1),box(755,96,455,455))
     if(pictures.length>1)fit(pictures[0],box(957,deck.footer==='source'||deck.footer==='ruled'?550:590,233,82),'logo')
@@ -143,10 +177,10 @@ export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],er
   }
   const icon=picture('title')
   fit(icon,box(92,39,54,54),'icon')
-  const titleStart=92+(icon?69:0)
-  const titleEnd=keyword?820:1090
-  const title=deck.design?.numbering!==false&&!/^\d+\.0$/.test(section)&&(page.section||!images.length)?section+'　'+page.title:page.title
-  stack([headline(title,style.title,ink)],box(titleStart,17,titleEnd-titleStart,104))
+  const titleStart=(system?margin:92)+(icon?69:0)
+  const titleEnd=keyword?820:system&&!picture('logo')?1280-margin:1090
+  const title=(deck.design?.numbering??!system)&&!/^\d+\.0$/.test(section)&&(page.section||!images.length)?section+'　'+page.title:page.title
+  stack([{...headline(title,system?.title??style.title,ink),font:system?.display}],box(titleStart,17,titleEnd-titleStart,104))
   if(keyword)stack([{value:keyword,color:accent,size:24,right:true}],box(810,34,258,72))
   if(!page.body.trim()&&!pictures.length)errors.push('正文缺失 · 填写正文')
   function gallery(area:Box){
@@ -157,25 +191,33 @@ export function drawCourse(deck:Deck,page:Page,section:string,items:Element[],er
   }
   if(kind==='chart'){
     const opts:ChartOptions=page.chart??{}
-    const chartType=opts.type??'bar'
-    const maxRows=chartType==='line'?20:chartType==='pie'||chartType==='donut'?8:10
+    const chartType=selectChart(opts,table[0]??[],page.title,!!system)
+    const story=supportsStory(chartType)&&(!!system||storyTypes.includes(chartType)||opts.type==='auto'||!!opts.intent||opts.highlight!==undefined||!!opts.interval||opts.reference!==undefined||!!opts.unit)
+    const maxRows=chartType==='line'||story&&chartType==='column'||['scatter','bubble','confidence','difference','error','combo'].includes(chartType)?20:chartType==='pie'||chartType==='donut'?8:10
     const cols=table[0]?.length??0
     if(table.length<2||table.length>maxRows+1||cols<2||table.some(r=>r.length!==cols)||all.length||hasCode||pictures.length){
-      errors.push('图表需要表格：首列类别，其余列为数值系列，首行表头；'+(chartType==='line'?'折线最多 20 行':chartType==='pie'||chartType==='donut'?'饼图最多 8 行':'最多 10 行'));return
+      errors.push('图表需要表格：首列类别，其余列为数值系列，首行表头；'+(maxRows===20?'最多 20 行':chartType==='pie'||chartType==='donut'?'饼图最多 8 行':'最多 10 行'));return
     }
+    if(story&&cols>9){errors.push('分析图表最多支持 8 个数值列，请拆图');return}
     const dataRows=table.slice(1)
-    if(dataRows.some(r=>r.slice(1).some(v=>!/^\d+(?:\.\d+)?$/.test(v)||!Number.isFinite(+v)||+v<0))){
-      errors.push('图表数值列须为非负数');return
+    if(dataRows.some(r=>r.slice(1).some(v=>!/^[-+]?\d+(?:\.\d+)?$/.test(v)||Math.abs(+v)>1e100||(!story&&+v<0)))){
+      errors.push(story?'图表数值列须为有效数字':'图表数值列须为非负数');return
     }
+    const issue=storyError(chartType,opts,dataRows.map(row=>row.slice(1).map(Number)))
+    if(issue){errors.push(issue);return}
+    const palette={...(system??systems.story).palette,...deck.design?.visual?.paint?.palette,...page.paint?.palette}
+    if(!system&&!deck.design?.visual?.paint?.palette?.background&&!page.paint?.palette?.background)palette.background='FFFFFF'
+    const colors=story||system?[palette.accent,palette.highlight,palette.secondary,...defaultPalette]:defaultPalette
     if((chartType==='pie'||chartType==='donut')&&cols>2){errors.push('饼图和环形图只用一个数值列');return}
     const labels=dataRows.map(r=>r[0])
-    const series=table[0].slice(1).map((name,j)=>({name,values:dataRows.map(r=>+r[j+1]),color:opts.colors?.[j]??defaultPalette[j%defaultPalette.length]}))
+    const series=table[0].slice(1).map((name,j)=>({name,values:dataRows.map(r=>+r[j+1]),color:opts.colors?.[j]??colors[j%colors.length]}))
     if((chartType==='pie'||chartType==='donut')&&!series[0].values.some(v=>v>0)){
       errors.push('数值合计为零，无法计算占比。请修改数据或改用柱状图。');return
     }
     const sorted=sortSeries(labels,series,opts.sort)
+    const intent=opts.intent??(chartType==='slope'&&/名次|排名|rank/i.test(page.title+' '+table[0].join(' '))?'rank':undefined)
     items.push({kind:'chart',...area,name:table[0].slice(1).join(' / '),labels:sorted.labels,series:sorted.series,
-      chartType,sort:opts.sort,labelPos:opts.labelPos,format:opts.format,digits:opts.digits,gap:opts.gap,grid:opts.grid,colors:opts.colors})
+      ...(system&&{ink:palette.text}),...(story&&{story:{...opts,intent,palette,system:deck.design?.visual?.system}}),chartType,sort:opts.sort,labelPos:opts.labelPos,format:opts.format,digits:opts.digits,gap:opts.gap,grid:opts.grid,colors:opts.colors??(system?colors.slice(0,8):undefined)})
     return
   }
   if(kind==='pivot'){
