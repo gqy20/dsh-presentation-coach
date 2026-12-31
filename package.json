@@ -1,6 +1,7 @@
 {
   "name": "@gqy20/dsh-presentation-coach",
   "version": "0.5.5",
+  "engines": { "dsh": ">=0.2.3" },
   "license": "MIT",
   "icon": "./icon.png",
   "description": "DeepSeek Harness (DSH) plugin for editable PowerPoint slides, rehearsal, live captions and AI follow-up questions. PPT 演讲搭子：制作、试讲、追问与改稿。",

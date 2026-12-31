@@ -223,7 +223,7 @@ async function dshVersion(){
   }
 }
 type Host = Native & Partial<ConversationHost> & {sessionProjections?:ProjectionService} & { credentials: Credentials; effect: (setup: () => () => void) => void; webServer: { register: (route: {
-  kind: string; path: string; auth:'required'; handler: (req: IncomingMessage, res: ServerResponse, peer?:{principal:{kind:string}}) => Promise<void>
+  kind: string; path: string; auth:'required'; handler: (req: IncomingMessage, res: ServerResponse, peer?:{principal:{kind:string};signal?:AbortSignal}) => Promise<void>
 }) => () => void } }
 declare const coachBuild:string
 export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:HostLogger=silentLogger) {
@@ -293,8 +293,8 @@ export function apply(ctx: Host, logger: HostLogger = silentLogger, metrics:Host
       }
       // A DSH remote connection may also arrive via the loopback bridge.
       // The caller identity belongs to DSH, never to a request-supplied header.
-      if(peer && peer.principal?.kind!=='owner'){
-        reqLog.warn('route', 'forbidden', { principal: peer.principal.kind })
+      if(peer?.principal?.kind!=='owner'||peer.signal?.aborted){
+        reqLog.warn('route', 'forbidden', { reason: 'owner required' })
         json({error:'请在工作区所有者的连接中操作演讲项目。'},403);return
       }
       const origin = req.headers.origin

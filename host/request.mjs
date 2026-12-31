@@ -22,7 +22,7 @@ export function statusCode(status){
   return ({400:'BAD_REQUEST',403:'FORBIDDEN',404:'NOT_FOUND',405:'METHOD_NOT_ALLOWED',409:'CONFLICT',413:'PAYLOAD_TOO_LARGE'})[status] ?? 'REQUEST_FAILED'
 }
 export function traced(handler, { log, category = 'route' } = {}) {
-  return async (req, res) => {
+  return async (req, res, peer) => {
     const requestId = newRequestId()
     const started = Date.now()
     beginRequest(res, requestId)
@@ -30,6 +30,12 @@ export function traced(handler, { log, category = 'route' } = {}) {
       if(res.statusCode>=400&&res.statusCode<500)log?.warn?.(category,'request failed',{requestId,traceId:requestId,code:statusCode(res.statusCode),durationMs:Date.now()-started})
     })
     try {
+      // Loopback can also carry remote connections through the DSH bridge.
+      if (peer?.principal?.kind !== 'owner' || peer.signal?.aborted) {
+        res.writeHead(403, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+        res.end(JSON.stringify({ error: '需要工作区所有者身份', code: 'FORBIDDEN', requestId, traceId: requestId }))
+        return
+      }
       return await handler(req, res, requestId)
     } catch (error) {
       log?.error(category, 'request failed', {

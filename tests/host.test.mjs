@@ -1,6 +1,10 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
+import {applyHost} from '../host/render.mjs'
+import {applyDefinitions} from '../host/definitions.mjs'
+import {applyReports} from '../host/reports.mjs'
+import pkg from '../package.json' with {type:'json'}
 import workspace from '../workspace-assets/host.cjs'
 
 const valid={text:'现场观察到混合信号',evidence:[{id:'P1',quote:'观察到混合信号'}]}
@@ -32,7 +36,8 @@ function harness(t,drive,metrics,sessionProjections,resolve=async()=>({value:'of
       },dispose:async()=>{disposed=true}}
     }}
   },undefined,metrics)
-  return {ids,disposed:()=>disposed,route:()=>route,request:async (input,path='research',peer,remoteAddress,origin)=>{
+  return {ids,disposed:()=>disposed,route:()=>route,request:async function(input,path='research',peer,remoteAddress,origin){
+    if(arguments.length<3)peer={principal:{kind:'owner'}}
     const req=Object.assign(Readable.from([Buffer.from(JSON.stringify(input))]),{
       method:'POST',url:route.path+'/'+path,socket:{remoteAddress},headers:{'x-presentation-coach':'1',origin}})
     let status,body
@@ -158,11 +163,33 @@ test('追问与独立核查都走原生 Agent，追问长度有硬上限',async 
   assert.equal(seen.at(-1),'coach_question')
 })
 
-test('0.3 连接身份来自宿主，非所有者不能管理凭据或更换页面关联',async t=>{
+const deniedPeers=[undefined,{}, {principal:{kind:'guest'}}, {principal:{kind:'owner'},signal:AbortSignal.abort()}]
+
+test('所有课件、规则与试讲路由要求宿主准入，回环地址不能替代所有者身份',async()=>{
+  assert.equal(pkg.engines.dsh,'>=0.2.3')
+  const routes=[]
+  const ctx={webServer:{register:route=>{routes.push(route);return ()=>{}}}}
+  for(const apply of [applyHost,applyDefinitions,applyReports])apply(ctx)
+  assert.deepEqual(routes.map(r=>r.path.split('/').pop()).sort(),
+    ['audio','deck','definitions','refs','render','report','rules','session','sessions','slide'])
+  for(const route of routes){
+    assert.equal(route.auth,'required')
+    for(const peer of deniedPeers){
+      const req={method:'GET',url:route.path,headers:{},socket:{remoteAddress:'127.0.0.1'}}
+      let status,body
+      await route.handler(req,{writeHead:s=>{status=s},end:b=>{body=JSON.parse(b)}},peer)
+      assert.equal(status,403,route.path)
+      assert.equal(body.code,'FORBIDDEN')
+      assert.ok(body.requestId)
+    }
+  }
+})
+
+test('连接身份来自宿主，非所有者不能管理凭据或更换页面关联',async t=>{
   const host=harness(t)
-  const peer={principal:{kind:'guest'}}
-  for(const op of ['speech-forget','speech-status','studio-focus','studio-command','studio-result','research','import','export-pdf']){
-    assert.equal((await host.request({owner:true},op,peer)).status,403)
+  assert.equal(host.route().auth,'required')
+  for(const peer of deniedPeers) for(const op of ['speech-forget','speech-status','studio-focus','studio-command','studio-result','research','import','export-pdf']){
+    assert.equal((await host.request({owner:true},op,peer,'127.0.0.1')).status,403)
   }
   assert.equal((await host.request({},'speech-status',{principal:{kind:'owner'}})).status,200)
 })

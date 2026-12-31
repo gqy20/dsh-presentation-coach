@@ -170,7 +170,7 @@ test('traced 为回环路由生成请求 ID，失败时返回同一 ID', async (
     end(body) { calls.push(['end', body]) },
   }
   const log = { error(category, message, fields) { calls.push(['error', category, message, fields]) } }
-  await traced(async () => { throw new Error('offline') }, { log, category: 'report' })({}, res)
+  await traced(async () => { throw new Error('offline') }, { log, category: 'report' })({}, res, {principal:{kind:'owner'}})
   assert.equal(calls[0][0], 'header')
   assert.equal(calls[0][1], 'x-coach-request-id')
   const body = JSON.parse(calls.at(-1)[1])
